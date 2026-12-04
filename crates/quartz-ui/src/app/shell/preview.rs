@@ -114,11 +114,9 @@ pub(super) enum SettingsPreviewSection {
 
 #[derive(Debug)]
 pub(super) struct PreviewDay {
-    pub overview: Option<PreviewOverview>,
-    pub snapshot: StateSnapshot,
-    pub phase: LoadPhase,
-    pub failure: Option<LoadDataError>,
     pub timeline_overlay: Option<PreviewTimelineOverlay>,
+    pub last_selection: Option<RangeSelectGesture>,
+    pub last_menu: Option<SegmentContextMenu>,
 }
 
 /// The web design supplies independent overview totals and timeline intervals.
@@ -289,11 +287,19 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.configure_selfreg_preview(cx);
-        self.component_gallery = state == PreviewState::Components;
-        self.templates_gallery = state == PreviewState::Templates;
-        self.preview_scroll = crate::app::preview::initial_scroll_handle(scroll_y);
+        if matches!(state, PreviewState::Ruling(_)) {
+            self.categories.update(cx, |store, cx| {
+                store.load_preview(fixture_categories_response(), cx)
+            });
+        }
+        self.preview.gallery = match state {
+            PreviewState::Components => Some(Gallery::Components),
+            PreviewState::Templates => Some(Gallery::Templates),
+            _ => None,
+        };
+        self.preview.scroll = crate::app::preview::initial_scroll_handle(scroll_y);
         self.rules_page().update(cx, |page, cx| {
-            page.prepare_preview(state, self.formatter, self.preview_scroll.clone(), cx)
+            page.prepare_preview(state, self.formatter, self.preview.scroll.clone(), cx)
         });
         let scenario = match state {
             PreviewState::TodayData(scenario) => Some(scenario),
@@ -504,7 +510,7 @@ impl AppShell {
             page.prepare_preview(
                 state,
                 window,
-                self.preview_scroll.clone(),
+                self.preview.scroll.clone(),
                 self.page,
                 self.selfreg_enabled,
                 cx,
@@ -515,12 +521,12 @@ impl AppShell {
             page.prepare_preview(
                 state,
                 &mut settings_section,
-                self.preview_scroll.clone(),
+                self.preview.scroll.clone(),
                 cx,
             )
         });
         self.week_screen.update(cx, |page, cx| {
-            page.prepare_preview(self.preview_scroll.clone(), cx)
+            page.prepare_preview(self.preview.scroll.clone(), cx)
         });
         self.today_page().update(cx, |page, cx| {
             page.prepare_preview(
@@ -530,7 +536,7 @@ impl AppShell {
                     scenario,
                     timeline_overlay,
                     stop_reason,
-                    preview_scroll: self.preview_scroll.clone(),
+                    preview_scroll: self.preview.scroll.clone(),
                 },
                 cx,
             )
@@ -551,3 +557,61 @@ impl AppShell {
 
 #[cfg(test)]
 mod tests;
+
+impl AppShell {
+    pub(crate) fn show_tooltip(
+        &mut self,
+        segment: crate::model::SegmentId,
+        position: gpui_kit::Point<gpui_kit::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.today_page()
+            .update(cx, |page, cx| page.preview_tooltip(segment, position, cx));
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct ShellPreview {
+    gallery: Option<Gallery>,
+    scroll: Option<gpui_kit::ScrollHandle>,
+}
+#[derive(Debug, Clone, Copy)]
+enum Gallery {
+    Components,
+    Templates,
+}
+impl AppShell {
+    pub(super) fn render_gallery(
+        &self,
+        ui: &crate::app::widgets::Widgets<'_>,
+        font_family: gpui_kit::SharedString,
+        window: &mut Window,
+    ) -> Option<gpui_kit::Div> {
+        use gpui_kit::{
+            ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+            prelude::FluentBuilder as _, px,
+        };
+        let gallery = self.preview.gallery?;
+        let title = match gallery {
+            Gallery::Components => "Quartz · 组件库",
+            Gallery::Templates => "Quartz · 页面模板",
+        };
+        let gallery = match gallery {
+            Gallery::Components => ui.component_gallery(),
+            Gallery::Templates => ui.templates_gallery(),
+        };
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .font_family(font_family)
+                .child(ui.title_bar(title.into(), window))
+                .child(div().flex_1().min_h(px(0.)).child(
+                    gallery.when_some(self.preview.scroll.as_ref(), |gallery, scroll| {
+                        gallery.track_scroll(scroll)
+                    }),
+                )),
+        )
+    }
+}

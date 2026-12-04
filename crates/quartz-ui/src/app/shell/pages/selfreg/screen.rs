@@ -32,6 +32,7 @@ pub(in crate::app::shell) struct SelfRegScreen<Focus = gpui_kit::FocusHandle> {
     pub(super) placement: crate::layout::PanelPlacement,
     /// Current host selection, supplied by the shell before rendering or dispatching actions.
     pub(super) side_panel: Option<crate::app::shell::side_panel::SidePanel>,
+    #[cfg(feature = "preview")]
     pub(super) preview_scroll: Option<gpui_kit::ScrollHandle>,
     pub(super) selfreg: SelfRegPage,
     pub(super) selfreg_view: View,
@@ -60,6 +61,7 @@ impl<Focus> SelfRegScreen<Focus> {
             focus_two_columns: false,
             placement: crate::layout::PanelPlacement::Closed,
             side_panel: None,
+            #[cfg(feature = "preview")]
             preview_scroll: None,
             selfreg: Default::default(),
             selfreg_view: Default::default(),

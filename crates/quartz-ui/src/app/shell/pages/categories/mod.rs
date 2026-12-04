@@ -37,6 +37,8 @@ use crate::{
 use gpui_kit::{Entity, EventEmitter, FocusHandle, component::ActiveTheme as _};
 
 mod panel;
+#[cfg(feature = "preview")]
+mod preview;
 
 #[derive(Debug)]
 pub(in crate::app::shell) enum CategoryEvent {
@@ -67,8 +69,7 @@ pub(in crate::app::shell) struct CategoryStore {
     link: Option<Link>,
     active: bool,
     panel_focus: FocusHandle,
-    #[cfg(feature = "preview")]
-    preview: bool,
+    hovered_category: Option<Uuid>,
 }
 impl CategoryStore {
     pub(in crate::app::shell) fn sync_layout(
@@ -92,30 +93,6 @@ impl CategoryStore {
         }
     }
 
-    #[cfg(feature = "preview")]
-    pub(in crate::app::shell) fn load_preview(
-        &mut self,
-        response: quartz_protocol::categories::CategoriesListResponse,
-        cx: &mut Context<Self>,
-    ) {
-        let CategoryEffect::LoadCategories { generation } = self.model.reload_categories() else {
-            unreachable!("reload categories");
-        };
-        self.model.apply_categories_loaded(generation, Ok(response));
-        self.preview = true;
-        cx.emit(CategoryEvent::Changed);
-        cx.notify();
-    }
-    #[cfg(feature = "preview")]
-    pub(in crate::app::shell) fn preview_edit(
-        &mut self,
-        edit: impl FnOnce(&mut Categories),
-        cx: &mut Context<Self>,
-    ) {
-        edit(&mut self.model);
-        cx.notify();
-    }
-
     pub(in crate::app::shell) fn new(formatter: Formatter, cx: &mut Context<Self>) -> Self {
         Self {
             model: Categories::new(),
@@ -131,8 +108,7 @@ impl CategoryStore {
             link: None,
             active: false,
             panel_focus: cx.focus_handle(),
-            #[cfg(feature = "preview")]
-            preview: false,
+            hovered_category: None,
         }
     }
     pub(in crate::app::shell) fn model(&self) -> &Categories {

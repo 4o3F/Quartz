@@ -11,6 +11,8 @@ macro_rules! messages {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub(crate) enum Msg {
             $($(#[$doc])* $variant,)+
+            #[cfg(any(test, feature = "preview"))]
+            Fixture(super::preview::Msg),
         }
 
         impl Msg {
@@ -23,6 +25,8 @@ macro_rules! messages {
             pub(crate) const fn key(self) -> MessageKey<'static> {
                 MessageKey::new(match self {
                     $( $(#[$doc])* Self::$variant => $key,)+
+                    #[cfg(any(test, feature = "preview"))]
+                    Self::Fixture(message) => return message.key(),
                 })
             }
 
@@ -31,6 +35,8 @@ macro_rules! messages {
             pub(crate) const fn args(self) -> &'static [Arg] {
                 match self {
                     $( $(#[$doc])* Self::$variant => &[$($(Arg::$arg),+)?],)+
+                    #[cfg(any(test, feature = "preview"))]
+                    Self::Fixture(message) => message.args(),
                 }
             }
         }
@@ -81,7 +87,6 @@ messages! {
     PolicyUnselected => "selfreg.policy.unselected" [Name],
     PolicySuggestMet => "selfreg.policy.suggest_met",
     PolicySuggestUnknown => "selfreg.policy.suggest_unknown",
-    PolicyEvidence => "selfreg.policy.evidence" [Duration],
     PolicyEvidenceMissing => "selfreg.policy.evidence_missing",
     PolicyExtinguish => "selfreg.policy.extinguish",
     PolicyExtinguishTitle => "selfreg.policy.extinguish_title",
@@ -89,18 +94,6 @@ messages! {
     PolicyExtinguishCount => "selfreg.policy.extinguish_count" [Count],
     PolicyPreviewTime => "selfreg.policy.preview_time" [Value],
     PolicyExpired => "selfreg.policy.expired",
-    #[cfg(feature = "preview")]
-    SamplePolicyBedtime => "preview.sample.policy_bedtime",
-    #[cfg(feature = "preview")]
-    SamplePolicyShower => "preview.sample.policy_shower",
-    #[cfg(feature = "preview")]
-    SamplePolicyWorkVideoRestriction => "preview.sample.policy_work_video_restriction",
-    #[cfg(feature = "preview")]
-    SamplePolicyDailyReading => "preview.sample.policy_daily_reading",
-    #[cfg(feature = "preview")]
-    SamplePolicyBedtimeDescription => "preview.sample.policy_bedtime_description",
-    #[cfg(feature = "preview")]
-    SamplePolicyWorkVideoRestrictionDescription => "preview.sample.policy_work_video_restriction_description",
     PolicyGroupNew => "selfreg.policy.group.new",
     PolicyGroupDialogTitle => "selfreg.policy.group.dialog_title",
     PolicyGroupName => "selfreg.policy.group.name",
@@ -118,14 +111,6 @@ messages! {
     PolicyGroupReturn => "selfreg.policy.group.return",
     PolicyGroupExpand => "selfreg.policy.group.expand",
     PolicyGroupCollapse => "selfreg.policy.group.collapse",
-    #[cfg(feature = "preview")]
-    SamplePolicyGroupEveningRoutine => "preview.sample.policy_group_evening_routine",
-    #[cfg(feature = "preview")]
-    SamplePolicyGroupBedtime => "preview.sample.policy_group_bedtime",
-    #[cfg(feature = "preview")]
-    SamplePolicyGroupShower => "preview.sample.policy_group_shower",
-    #[cfg(feature = "preview")]
-    SamplePolicyGroupPhoneRestriction => "preview.sample.policy_group_phone_restriction",
     PolicyStrengthenField => "selfreg.policy.strengthen.field",
     PolicyStrengthenEnabled => "selfreg.policy.strengthen.enabled",
     PolicyStrengthenDescription => "selfreg.policy.strengthen.description",
@@ -178,8 +163,6 @@ messages! {
     FocusReservationChain => "selfreg.focus.reservation_chain" [Count],
 
     FocusMinutes => "selfreg.focus.minutes",
-    #[cfg(feature = "preview")]
-    SampleAdjudicateBriefBody => "preview.sample.adjudicate_brief_body",
     FocusGenerationLabel => "selfreg.focus.generation_label" [Value],
     FocusHierarchyLabel => "selfreg.focus.hierarchy_label" [Count, Value],
     FocusPendingLabel => "selfreg.focus.pending_label" [Count],
@@ -196,40 +179,10 @@ messages! {
     FocusStageOne => "selfreg.focus.stage_one",
     FocusStageTwo => "selfreg.focus.stage_two",
     FocusPerCount => "selfreg.focus.per_count",
-    #[cfg(feature = "preview")]
-    SampleFocusReviewNode => "preview.sample.focus_review_node",
-    #[cfg(feature = "preview")]
-    SampleFocusReviewRuling => "preview.sample.focus_review_ruling",
-    #[cfg(feature = "preview")]
-    SampleFocusReviewProtocol => "preview.sample.focus_review_protocol",
-    #[cfg(feature = "preview")]
-    SampleFocusReviewTimer => "preview.sample.focus_review_timer",
-    #[cfg(feature = "preview")]
-    SampleFocusReviewUser => "preview.sample.focus_review_user",
-    #[cfg(feature = "preview")]
-    SampleFocusReviewSettled => "preview.sample.focus_review_settled",
-    #[cfg(feature = "preview")]
-    SampleAdjudicateActivityList => "preview.sample.adjudicate_activity_list",
-    #[cfg(feature = "preview")]
-    SampleAdjudicateOtherApplications => "preview.sample.adjudicate_other_applications",
 
     FocusDiscardTitle => "selfreg.focus.discard_title",
     FocusDiscardBody => "selfreg.focus.discard_body" [Name],
     FocusCopyHelp => "selfreg.focus.copy_help",
-    #[cfg(feature = "preview")]
-    SampleFocusDeepWorkRitual => "preview.sample.focus_deep_work_ritual",
-    #[cfg(feature = "preview")]
-    SampleFocusRunningRitual => "preview.sample.focus_running_ritual",
-    #[cfg(feature = "preview")]
-    SampleFocusVocabulary => "preview.sample.focus_vocabulary",
-    #[cfg(feature = "preview")]
-    SampleFocusVocabularyRitual => "preview.sample.focus_vocabulary_ritual",
-    #[cfg(feature = "preview")]
-    SampleFocusDocumentationPrecedent => "preview.sample.focus_documentation_precedent",
-    #[cfg(feature = "preview")]
-    SampleFocusAdvisorPrecedent => "preview.sample.focus_advisor_precedent",
-    #[cfg(feature = "preview")]
-    SampleFocusTimelineGoal => "preview.sample.focus_timeline_goal",
     AdjudicateOperationFailed => "selfreg.adjudicate.operation_failed",
     AdjudicateCheckRetry => "selfreg.adjudicate.check_retry",
     FocusEventDomain => "selfreg.focus.event.domain" [Name, Minutes, Value, Duration, Count],
@@ -260,12 +213,6 @@ messages! {
     AdjudicateAlreadyHandled => "selfreg.adjudicate.already_handled",
     AdjudicatePreviewExpired => "selfreg.adjudicate.preview_expired",
     AdjudicatePreviewAgain => "selfreg.adjudicate.preview_again",
-    #[cfg(feature = "preview")]
-    SampleAdjudicateReviewGoal => "preview.sample.adjudicate_review_goal",
-    #[cfg(feature = "preview")]
-    SampleFocusAssaultTask => "preview.sample.focus_assault_task",
-    #[cfg(feature = "preview")]
-    SampleAdjudicateTalkPrecedent => "preview.sample.adjudicate_talk_precedent",
     FocusBasics => "selfreg.focus.basics",
     FocusRitualHelp => "selfreg.focus.ritual_help",
     FocusTask => "selfreg.focus.task",
@@ -288,8 +235,6 @@ messages! {
     FocusCreateHint => "selfreg.focus.create_hint",
     FocusFixed => "selfreg.focus.fixed",
     FocusPendingItems => "selfreg.focus.pending_items",
-    FocusMonitorActivity => "selfreg.focus.monitor_activity",
-    FocusReportedActivity => "selfreg.focus.reported_activity",
     FocusRuleThis => "selfreg.focus.rule_this",
     FocusAutoRecord => "selfreg.focus.auto_record",
     FocusAsOpened => "selfreg.focus.as_opened",
@@ -581,8 +526,6 @@ messages! {
     RankingApps => "today.ranking.apps",
     RankingDomains => "today.ranking.domains",
     RankingDocuments => "today.ranking.documents",
-    #[cfg(any(test, feature = "preview"))]
-    RankingMixed => "today.ranking.mixed",
     RankingHiddenDocument => "today.ranking.hidden_document",
     RankingTruncated => "today.ranking.truncated" [Count],
     RankingDocumentsEmptyTitle => "today.ranking.documents_empty.title",
@@ -646,27 +589,11 @@ messages! {
     DetailsDelete => "details.action.delete",
     DetailsWeek => "details.week",
     DetailsTitles => "details.titles",
-    #[cfg(any(test, feature = "preview"))]
-    DetailsSegmentCount => "details.segment_count" [Count],
-    #[cfg(any(test, feature = "preview"))]
-    DetailsMergedHint => "details.merged_hint",
     TodayPausedBody => "today.paused.body",
     TodayPausedScheduled => "today.paused.scheduled" [Value],
-    #[cfg(any(test, feature = "preview"))]
-    DetailsWhyCategory => "details.why_category" [Name],
     DetailsToday => "details.today",
     DetailsRuleLine => "details.rule_line" [Condition],
-    #[cfg(any(test, feature = "preview"))]
-    DetailsRulePriority => "details.rule_priority" [Rule, Priority],
-    #[cfg(any(test, feature = "preview"))]
-    DetailsEffective => "details.effective",
-    #[cfg(any(test, feature = "preview"))]
-    DetailsRuleSet => "details.rule_set" [Name],
-    #[cfg(any(test, feature = "preview"))]
-    DetailsActual => "details.actual" [Value],
     DetailsCondition => "details.condition" [Field, Operator, Value],
-    #[cfg(any(test, feature = "preview"))]
-    DetailsNoShadowed => "details.no_shadowed",
     DetailsNoRule => "details.no_rule",
     DetailsClassify => "details.action.classify",
     DetailsPrivacy => "details.action.privacy",
@@ -947,18 +874,6 @@ messages! {
     WeekSharesNote => "week.shares.note",
     WeekTimeout => "week.timeout",
     TodayAnnotationsSubtitle => "today.annotations.subtitle" [Value, Count],
-    #[cfg(feature = "preview")]
-    PreviewAnnotationLunch => "preview.annotation.lunch",
-    #[cfg(feature = "preview")]
-    PreviewAnnotationDiscussion => "preview.annotation.discussion",
-    #[cfg(feature = "preview")]
-    PreviewAnnotationTalk => "preview.annotation.talk",
-    #[cfg(feature = "preview")]
-    PreviewAnnotationReboot => "preview.annotation.reboot",
-    #[cfg(feature = "preview")]
-    PreviewCategoryBrowsing => "preview.category.browsing",
-    #[cfg(feature = "preview")]
-    PreviewAnnotationReading => "preview.annotation.reading",
     WeekThisWeek => "week.this_week",
     WeekTotal => "week.total" [Duration],
     WeekColumnsTitle => "week.columns.title",
@@ -990,7 +905,6 @@ messages! {
     SettingsBrowserViewLogs => "settings.browser.view_logs",
     SettingsOn => "settings.toggle.on",
     SettingsOff => "settings.toggle.off",
-    SettingsAutostartFailed => "settings.general.autostart.failed",
     SettingsRetentionDialogTitle => "settings.recording.dialog.title",
     SettingsRetentionDialogChange => "settings.recording.dialog.change" [Start, End],
     SettingsRetentionDialogHelp => "settings.recording.dialog.help",
@@ -1002,10 +916,6 @@ messages! {
     SelfregSecretSaved => "settings.selfreg.sources.secret_saved",
     SelfregSecretClose => "settings.selfreg.sources.secret_close",
     SampleFocusDeepWork => "preview.sample.focus_deep_work",
-    #[cfg(feature = "preview")]
-    SampleFocusRunning => "preview.sample.focus_running",
-    #[cfg(feature = "preview")]
-    SampleFocusPhoneSource => "preview.sample.focus_phone_source",
     SettingsGroupGeneral => "settings.group.general",
     SettingsLoadFailedTitle => "settings.load_failed.title",
     SettingsLoadFailedMessage => "settings.load_failed.message",

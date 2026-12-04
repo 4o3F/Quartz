@@ -279,15 +279,11 @@ impl SelfRegScreen {
             .child(format!(
                 "{} · {}",
                 self.deadline_time(pending.at),
-                if self.selfreg_view.is_focus_preview() {
-                    if index == 0 {
-                        self.formatter.text(Msg::FocusMonitorActivity)
-                    } else {
-                        self.formatter.text(Msg::FocusReportedActivity)
-                    }
-                } else {
-                    self.formatter.text(Msg::SelfregPhasePending)
-                }
+                self.selfreg_view
+                    .pending_labels
+                    .get(object_id(state))
+                    .cloned()
+                    .unwrap_or_else(|| self.formatter.text(Msg::SelfregPhasePending))
             ));
         let target = pending.target.clone();
         actions = actions.child(
@@ -317,12 +313,11 @@ impl SelfRegScreen {
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
         let id = object_id(state);
-        #[cfg(not(feature = "preview"))]
-        let display_at = self.selfreg.display_at;
-        #[cfg(feature = "preview")]
         let display_at = self
             .selfreg_view
-            .preview_task_at
+            .task_times
+            .get(id)
+            .copied()
             .unwrap_or(self.selfreg.display_at);
         let mut well = self.focus_well(ui);
         let mut actions = div().flex().flex_wrap().gap(ui.metrics.space.s);

@@ -214,11 +214,19 @@ fn m4_rule_editor_import_and_unclassified_fixtures_satisfy_invariants() {
     assert!(!preview.rules.is_empty());
     assert!(!preview.totals.before.categories.is_empty());
     assert!(!preview.totals.after.categories.is_empty());
-    assert!(preview.samples.iter().any(|sample| matches!(
-        &sample.after,
-        wire::rules::RulePreviewOutput::Extraction { extraction }
-            if extraction == &wire::query::TitleExtraction::default()
-    )));
+    assert!(
+        preview
+            .samples
+            .as_ref()
+            .expect("sample table")
+            .rows
+            .iter()
+            .any(|sample| matches!(
+                &sample.after,
+                wire::rules::RulePreviewOutput::Extraction { extraction }
+                    if extraction == &wire::query::TitleExtraction::default()
+            ))
+    );
 
     // Paste import targeting replace existing.
     let mut import = RuleImport::new();
@@ -551,7 +559,7 @@ fn settings_data_delete_confirm_and_about_fixtures_satisfy_invariants() {
 #[test]
 fn today_selection_and_context_share_the_normal_fixture() {
     use crate::model::{BuiltinCategory, CategoryName, RankingKind};
-    let normal = crate::sample::SampleDay::new().day;
+    let normal = crate::model::preview::sample::SampleDay::new().day;
     let interactive = sample_live_day();
     assert_eq!(normal.main_track(), interactive.main_track());
     assert_eq!(normal.hourly(), interactive.hourly());

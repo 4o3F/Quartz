@@ -116,6 +116,23 @@ pub(crate) struct Ready {
     pub previewing: bool,
     pub continuous: String,
     pub cumulative: String,
+    pub activity_rows: Vec<ActivityRow>,
+    pub activity_summary: Option<String>,
+}
+/// A display row in the affected-activity summary. Debug redacts titles.
+#[derive(Clone)]
+pub(crate) struct ActivityRow {
+    pub date: String,
+    pub title: String,
+    pub duration: String,
+}
+impl std::fmt::Debug for ActivityRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ActivityRow")
+            .field("date", &self.date)
+            .field("duration", &self.duration)
+            .finish_non_exhaustive()
+    }
 }
 impl Ready {
     pub(crate) fn new(loaded: Loaded, new_id: wire::selfreg::PrecedentId) -> Self {
@@ -158,6 +175,8 @@ impl Ready {
             previewing: false,
             continuous: String::new(),
             cumulative: String::new(),
+            activity_rows: Vec::new(),
+            activity_summary: None,
         }
     }
     fn preselect(&mut self, target: &Target) {

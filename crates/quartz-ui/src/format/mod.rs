@@ -3,6 +3,8 @@
 mod bytes;
 mod formatter;
 mod message;
+#[cfg(any(test, feature = "preview"))]
+pub(crate) mod preview;
 
 pub(crate) use formatter::Formatter;
 #[cfg(windows)]

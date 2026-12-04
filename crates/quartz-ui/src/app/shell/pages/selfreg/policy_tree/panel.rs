@@ -330,11 +330,9 @@ impl SelfRegScreen {
                 self.formatter.text(Msg::PolicyEvidenceMissing)
             } else {
                 self.formatter.text_with(
-                    if self.selfreg_view.is_policy_preview() {
-                        Msg::PolicyEvidence
-                    } else {
-                        Msg::SelfregEvidenceDuration
-                    },
+                    self.selfreg_view
+                        .suggestion_caption
+                        .unwrap_or(Msg::SelfregEvidenceDuration),
                     &[Arg::Duration.with(
                         &self
                             .formatter
@@ -523,12 +521,6 @@ impl SelfRegScreen {
                 .preview_requested_at()
                 .map(|at| self.deadline_time(at))
                 .unwrap_or_default();
-            #[cfg(feature = "preview")]
-            let time = if self.selfreg_view.is_policy_preview() {
-                "21:14".to_owned()
-            } else {
-                time
-            };
             body = body.child(
                 div()
                     .ramp(ui, Ramp::Caption)

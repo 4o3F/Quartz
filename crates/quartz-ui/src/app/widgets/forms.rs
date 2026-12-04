@@ -155,18 +155,6 @@ impl Widgets<'_> {
         self.control(body, options.state)
     }
 
-    #[cfg(feature = "preview")]
-    pub(crate) fn input_value(&self, value: &str, placeholder: &str) -> Div {
-        div()
-            .flex_1()
-            .min_w(px(0.))
-            .truncate()
-            .when(value.is_empty(), |body| {
-                body.text_color(self.palette.text_tertiary)
-            })
-            .child(if value.is_empty() { placeholder } else { value }.to_owned())
-    }
-
     /// `TextArea` shares the input border and accepts live multiline editor content.
     pub(crate) fn text_area(
         &self,

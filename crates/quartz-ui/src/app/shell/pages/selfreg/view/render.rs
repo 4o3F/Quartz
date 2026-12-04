@@ -1,8 +1,5 @@
 use super::*;
 use crate::app::metrics::{Density, Ramp};
-#[cfg(feature = "preview")]
-use crate::app::preview::FocusPreviewState;
-#[cfg(feature = "preview")]
 use crate::app::widgets::ChipTone;
 use crate::app::widgets::{ButtonContent, ButtonStyle};
 use crate::{
@@ -14,7 +11,7 @@ use crate::{
 };
 use gpui_kit::{
     AnyElement, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
 impl SelfRegScreen {
@@ -28,13 +25,6 @@ impl SelfRegScreen {
         if self.selfreg_view.tab == Tab::Policies {
             return self.render_policy_page(ui, head, cx);
         }
-        #[cfg(not(feature = "preview"))]
-        let show_pending_banner = true;
-        #[cfg(feature = "preview")]
-        let show_pending_banner = !matches!(
-            self.selfreg_view.preview,
-            Some(FocusPreviewState::Cards | FocusPreviewState::Loading | FocusPreviewState::Empty)
-        );
         let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
         if self.selfreg.page_error.is_some() {
             banners = banners.child(
@@ -88,27 +78,10 @@ impl SelfRegScreen {
                 None,
                 None,
             ));
-        } else if show_pending_banner
-            && let Some((state, pending)) = self
-                .selfreg
-                .chains
-                .iter()
-                .flat_map(|state| state.pending.iter().map(move |pending| (state, pending)))
-                .max_by_key(|(_, pending)| pending.at)
-        {
-            let count = self
-                .selfreg
-                .chains
-                .iter()
-                .map(|s| s.pending.len())
-                .sum::<usize>();
+        } else if let Some(pending) = &self.selfreg.pending_notice {
+            let count = pending.count;
             let target = pending.target.clone();
-            let name = match &state.definition {
-                wire::selfreg::FocusDefinitionView::Chain { definition } => {
-                    definition.name.as_str()
-                }
-                _ => "",
-            };
+            let name = &pending.name;
             banners = banners.child(
                 ui.info_bar_with_icon(
                     InfoBarOptions {
@@ -175,7 +148,7 @@ impl SelfRegScreen {
             || self.selfreg.conflicted
             || self.adjudication.state.notice.is_some()
             || self.selfreg.chains.iter().any(|s| !s.history_complete)
-            || (show_pending_banner && self.selfreg.chains.iter().any(|s| !s.pending.is_empty()));
+            || self.selfreg.pending_notice.is_some();
         let mut content = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
         if !self.selfreg_visible() {
             content = content.child(self.formatter.text(Msg::SelfregPageDisabled));
@@ -203,12 +176,14 @@ impl SelfRegScreen {
         } else {
             content = content.child(self.render_focus_cards(ui, cx));
         }
-        div()
-            .id("selfreg-scroll")
-            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
-                body.track_scroll(scroll)
-            })
-            .flex_1()
+        let body = div().id("selfreg-scroll");
+        #[cfg(feature = "preview")]
+        let body = if let Some(scroll) = self.preview_scroll.as_ref() {
+            body.track_scroll(scroll)
+        } else {
+            body
+        };
+        body.flex_1()
             .min_h(px(0.))
             .min_w(px(0.))
             .w_full()
@@ -363,8 +338,7 @@ impl SelfRegScreen {
     }
     fn render_daily_review(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
         let space = &ui.metrics.space;
-        #[cfg(feature = "preview")]
-        if self.selfreg_view.is_focus_preview() {
+        if let Some(review) = &self.selfreg_view.review_timeline {
             let mut card = ui
                 .card()
                 .flex()
@@ -388,7 +362,7 @@ impl SelfRegScreen {
                             div()
                                 .ramp(ui, Ramp::Caption)
                                 .text_color(ui.palette.text_secondary)
-                                .child(self.formatter.text(Msg::SampleFocusReviewSettled)),
+                                .child(review.settlement.clone()),
                         )
                         .child(
                             self.selfreg_button(
@@ -402,26 +376,11 @@ impl SelfRegScreen {
                             })),
                         ),
                 );
-            for (time, kind, text, source) in [
-                (
-                    "19:12",
-                    Msg::SelfregHistoryComplete,
-                    Msg::SampleFocusReviewNode,
-                    Msg::SampleFocusReviewTimer,
-                ),
-                (
-                    "17:40",
-                    Msg::SelfregHistoryJudgment,
-                    Msg::SampleFocusReviewRuling,
-                    Msg::SampleFocusReviewUser,
-                ),
-                (
-                    "08:12",
-                    Msg::SelfregHistoryRecord,
-                    Msg::SampleFocusReviewProtocol,
-                    Msg::SampleFocusPhoneSource,
-                ),
-            ] {
+            for entry in &review.entries {
+                let time = entry.time.clone();
+                let kind = entry.kind;
+                let text = entry.text.clone();
+                let source = entry.source.clone();
                 card = card.child(
                     div()
                         .flex()
@@ -436,12 +395,12 @@ impl SelfRegScreen {
                                 .child(time),
                         )
                         .child(ui.chip(ChipTone::Neutral, self.formatter.text(kind)))
-                        .child(div().flex_1().child(self.formatter.text(text)))
+                        .child(div().flex_1().child(text))
                         .child(
                             div()
                                 .ramp(ui, Ramp::Caption)
                                 .text_color(ui.palette.text_tertiary)
-                                .child(self.formatter.text(source)),
+                                .child(source),
                         ),
                 );
             }
@@ -606,29 +565,6 @@ impl SelfRegScreen {
         } else {
             ui.disabled_button(id, Density::Compact, label)
         }
-    }
-    pub(in crate::app::shell) fn deadline_time(&self, at: i64) -> String {
-        #[cfg(feature = "preview")]
-        if self.selfreg_view.is_focus_preview() {
-            let minutes = at.div_euclid(60_000).rem_euclid(24 * 60);
-            return format!("{:02}:{:02}", minutes / 60, minutes % 60);
-        }
-        let cycle = self.hour_cycle;
-        self.formatter
-            .backup_timestamp(at, &jiff::tz::TimeZone::system(), cycle)
-            .unwrap_or_else(|| at.to_string())
-    }
-    pub(in crate::app::shell) fn deadline_label(&self, at: i64) -> String {
-        let minutes = u64::try_from(at.saturating_sub(self.selfreg.display_at).max(0))
-            .unwrap_or(0)
-            .div_ceil(60_000);
-        self.formatter.text_with(
-            Msg::SelfregDeadline,
-            &[
-                Arg::End.with(&self.deadline_time(at)),
-                Arg::Minutes.with(&minutes.to_string()),
-            ],
-        )
     }
 }
 fn source_msg(source: &wire::selfreg::SelfregSignalSource) -> Msg {

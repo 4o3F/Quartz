@@ -50,11 +50,9 @@ pub(crate) struct SettingsScreen<Focus = FocusHandle> {
     pub(super) panel_focus: Focus,
     pub(super) arrangement: crate::layout::ChartArrangement,
     pub(super) placement: crate::layout::PanelPlacement,
+    #[cfg(feature = "preview")]
     pub(super) preview_scroll: Option<ScrollHandle>,
-    #[cfg(feature = "preview")]
-    pub(super) preview: bool,
-    #[cfg(feature = "preview")]
-    pub(super) preview_item_failed: bool,
+    pub(super) time_zone: Option<jiff::tz::TimeZone>,
     pub(super) settings_scroll: ScrollHandle,
     pub(super) settings_active_group: usize,
     pub(super) settings_scroll_target: Option<usize>,
@@ -133,11 +131,9 @@ impl<Focus> SettingsScreen<Focus> {
             panel_focus,
             arrangement: crate::layout::ChartArrangement::Stacked,
             placement: crate::layout::PanelPlacement::Closed,
+            #[cfg(feature = "preview")]
             preview_scroll: None,
-            #[cfg(feature = "preview")]
-            preview: false,
-            #[cfg(feature = "preview")]
-            preview_item_failed: false,
+            time_zone: None,
             settings_scroll: ScrollHandle::new(),
             settings_active_group: 0,
             settings_scroll_target: None,

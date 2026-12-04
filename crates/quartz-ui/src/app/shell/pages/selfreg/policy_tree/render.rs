@@ -112,14 +112,14 @@ impl SelfRegScreen {
                         .is_some_and(|event| event.logical_day.date == snapshot.logical_day.date)
                 })
         });
-        let name = if lit && !self.selfreg_view.is_policy_preview() {
-            live_lit.map(|policy| policy.definition.name.as_str())
-        } else if lit {
+        let name = if lit {
             self.selfreg
                 .policies
                 .rows
-                .last()
-                .map(|r| r.policy.definition.name.as_str())
+                .iter()
+                .find(|row| self.policy_lit_today(&row.policy))
+                .map(|row| row.policy.definition.name.as_str())
+                .or_else(|| live_lit.map(|policy| policy.definition.name.as_str()))
         } else {
             self.selfreg
                 .policy_parent()
@@ -305,11 +305,7 @@ impl SelfRegScreen {
             .latest_activation(&policy.definition.id)
             .zip(self.selfreg.snapshot.as_ref())
             .is_some_and(|(event, snapshot)| event.logical_day.date == snapshot.logical_day.date);
-        if self.selfreg.policies.lit_today
-            && (lit_today
-                || self.selfreg_view.is_policy_preview()
-                    && index + 1 == self.selfreg.policies.rows.len())
-        {
+        if self.selfreg.policies.lit_today && (lit_today || self.policy_lit_today(policy)) {
             title =
                 title.child(ui.chip(ChipTone::Accent, self.formatter.text(Msg::PolicyTodayLit)));
         }
@@ -481,6 +477,11 @@ impl SelfRegScreen {
         } else {
             review_result
         };
+        let result = self
+            .selfreg_view
+            .policy_cards
+            .get(&policy.definition.id)
+            .map_or(result, |card| card.today_result);
         let suggestion = self
             .selfreg
             .policies
@@ -500,21 +501,17 @@ impl SelfRegScreen {
                 Some(wire::selfreg::PolicyCheckResult::Satisfied) => {
                     (ChipTone::Neutral, Msg::PolicyTodayMet, DesignIcon::Circle)
                 }
-                Some(wire::selfreg::PolicyCheckResult::Unknown)
-                    if suggestion.is_some() || !self.selfreg_view.is_policy_preview() =>
-                {
-                    (
-                        ChipTone::Muted,
-                        Msg::SelfregUnknown,
-                        DesignIcon::QuestionCircle,
-                    )
-                }
+                Some(wire::selfreg::PolicyCheckResult::Unknown) => (
+                    ChipTone::Muted,
+                    Msg::SelfregUnknown,
+                    DesignIcon::QuestionCircle,
+                ),
                 Some(wire::selfreg::PolicyCheckResult::Unsatisfied) => (
                     ChipTone::Outline,
                     Msg::SelfregUnsatisfied,
                     DesignIcon::Circle,
                 ),
-                None | Some(wire::selfreg::PolicyCheckResult::Unknown) => (
+                None => (
                     ChipTone::Outline,
                     Msg::PolicyTodayPending,
                     DesignIcon::Circle,
@@ -556,8 +553,7 @@ impl SelfRegScreen {
             .pb(ui.metrics.space.s);
         for (index, policy) in self.selfreg.policies.library_policies().enumerate() {
             let content = ButtonContent::Label(String::new());
-            let enabled = self.selfreg.policies.can_light()
-                && (self.selfreg_write_ready() || self.selfreg_view.is_policy_preview());
+            let enabled = self.selfreg.policies.can_light() && self.selfreg_write_ready();
             let join = if enabled {
                 ui.accent_button(("policy-join", index), Density::Compact, content)
             } else {
@@ -821,7 +817,12 @@ impl SelfRegScreen {
                     .child(policy.definition.description.clone()),
             )
             .child(stats);
-        if self.selfreg_view.is_policy_preview() || self.selfreg.policies.history.is_some() {
+        if self.selfreg.policies.history.is_some()
+            || self
+                .selfreg_view
+                .policy_cards
+                .contains_key(&policy.definition.id)
+        {
             card = card.child(self.render_policy_history(ui, policy));
         }
         card.into_any_element()
@@ -880,12 +881,11 @@ impl SelfRegScreen {
             .policies
             .latest_activation(&policy.definition.id);
         let activation_date = activation.map(|event| event.logical_day.date.to_string());
-        #[cfg(feature = "preview")]
-        let activation_date = if self.selfreg_view.is_policy_preview() {
-            Some("2026-09-28".to_owned())
-        } else {
-            activation_date
-        };
+        let activation_date = self
+            .selfreg_view
+            .policy_cards
+            .get(&policy.definition.id)
+            .map_or(activation_date, |card| card.activation_date.clone());
         if let Some(date) = activation_date {
             let parent = policy
                 .parent
@@ -962,12 +962,11 @@ impl SelfRegScreen {
                     .recent_results(&policy.definition.id, snapshot.logical_day.date)
             })
             .unwrap_or_default();
-        #[cfg(feature = "preview")]
-        let states = if self.selfreg_view.is_policy_preview() {
-            vec![0, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 3]
-        } else {
-            states
-        };
+        let states = self
+            .selfreg_view
+            .policy_cards
+            .get(&policy.definition.id)
+            .map_or(states, |card| card.recent_results.clone());
         for state in states {
             strip = strip.child(self.policy_history_cell(ui, state));
         }
@@ -1067,5 +1066,24 @@ impl SelfRegScreen {
                 .size(px(12.))
             }))
             .child(label)
+    }
+}
+
+impl SelfRegScreen {
+    pub(in crate::app::shell::pages::selfreg) fn policy_lit_today(
+        &self,
+        policy: &wire::selfreg::PolicyState,
+    ) -> bool {
+        let today = self
+            .selfreg
+            .snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.logical_day.date);
+        self.selfreg_view
+            .policy_cards
+            .get(&policy.definition.id)
+            .and_then(|card| card.lit_on)
+            .zip(today)
+            .is_some_and(|(lit, today)| lit == today)
     }
 }

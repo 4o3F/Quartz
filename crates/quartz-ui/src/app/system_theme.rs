@@ -4,6 +4,10 @@
 //! Contrast broadcasts: https://learn.microsoft.com/windows/win32/winmsg/wm-settingchange
 
 mod notification_window;
+#[cfg(feature = "preview")]
+pub(crate) mod preview;
+#[cfg(all(test, feature = "preview"))]
+use preview::PreviewTheme;
 
 use notification_window::NotificationWindow;
 
@@ -397,8 +401,8 @@ pub(crate) struct SystemTheme {
     subscriptions: Option<SettingsEvents>,
     notifications: Option<NotificationWindow>,
     listener: Option<Task<()>>,
-    #[cfg(feature = "preview")]
-    preview_colors: SystemColors,
+    contrast: Option<SystemColors>,
+    preferred_material: Option<Material>,
 }
 impl Global for SystemTheme {}
 impl SystemTheme {
@@ -440,9 +444,11 @@ impl SystemTheme {
             subscriptions: Some(subscriptions),
             notifications,
             listener: None,
-            #[cfg(feature = "preview")]
-            preview_colors: PreviewTheme::load_colors(),
+            contrast: None,
+            preferred_material: None,
         });
+        #[cfg(feature = "preview")]
+        preview::install(cx);
         cx.on_app_quit(|cx| {
             cx.global_mut::<Self>().shutdown();
             std::future::ready(())
@@ -492,9 +498,8 @@ impl SystemTheme {
         Ok(setting.dwFlags.contains(HCF_HIGHCONTRASTON))
     }
     fn contrast_colors(&self, _cx: &App) -> windows::core::Result<Option<SystemColors>> {
-        #[cfg(feature = "preview")]
-        if *_cx.global::<PreviewTheme>() == PreviewTheme::HighContrast {
-            return Ok(Some(self.preview_colors.clone()));
+        if let Some(colors) = &self.contrast {
+            return Ok(Some(colors.clone()));
         }
         Self::high_contrast().map(|enabled| enabled.then(SystemColors::read))
     }
@@ -558,9 +563,8 @@ impl SystemTheme {
                 tracing::warn!(%error,"could not read energy saver; using bg.base");
             }
         }
-        #[cfg(feature = "preview")]
-        if *cx.global::<PreviewTheme>() == PreviewTheme::Fallback {
-            material = Material::Solid;
+        if let Some(preferred) = state.preferred_material {
+            material = preferred;
         }
         if contrast.is_some() || state.support != BackdropSupport::Supported {
             material = Material::Solid;
@@ -613,111 +617,6 @@ impl SystemTheme {
         #[cfg(feature = "preview")]
         Self::diagnose_next_frame(window);
         window.refresh();
-    }
-    #[cfg(feature = "preview")]
-    fn diagnose_next_frame(window: &Window) {
-        let Some(path) = std::env::var_os("QUARTZ_PREVIEW_DIAGNOSTICS") else {
-            return;
-        };
-        window.on_next_frame(move |window, cx| {
-            let report = PreviewDiagnostics::capture(window, cx);
-            if let Err(error) = report.write(&std::path::PathBuf::from(path)) {
-                tracing::warn!(%error,"could not write preview diagnostics");
-            }
-        });
-    }
-}
-
-#[cfg(feature = "preview")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PreviewTheme {
-    #[default]
-    System,
-    Fallback,
-    HighContrast,
-}
-#[cfg(feature = "preview")]
-impl Global for PreviewTheme {}
-#[cfg(feature = "preview")]
-impl PreviewTheme {
-    fn load_colors() -> SystemColors {
-        serde_json::from_str(include_str!("../../themes/preview-high-contrast.json"))
-            .expect("preview-only high contrast colors")
-    }
-}
-
-#[cfg(feature = "preview")]
-#[derive(Debug, serde::Serialize)]
-struct PaintLayer {
-    name: &'static str,
-    color: Hsla,
-    alpha: f32,
-    paint_transparent: bool,
-}
-#[cfg(feature = "preview")]
-impl PaintLayer {
-    fn color(name: &'static str, color: Hsla) -> Self {
-        Self {
-            name,
-            color,
-            alpha: color.a,
-            paint_transparent: color.a == 0.,
-        }
-    }
-}
-#[cfg(feature = "preview")]
-#[derive(Debug, serde::Serialize)]
-struct PreviewDiagnostics {
-    active: bool,
-    material: &'static str,
-    bg_base: Hsla,
-    frame_extended: bool,
-    layers: [PaintLayer; 6],
-}
-#[cfg(feature = "preview")]
-#[derive(Debug, Snafu)]
-enum WritePreviewDiagnosticsError {
-    #[snafu(display("could not encode preview diagnostics"))]
-    EncodeDiagnostics { source: serde_json::Error },
-    #[snafu(display("could not write preview diagnostics"))]
-    WriteDiagnostics { source: std::io::Error },
-}
-#[cfg(feature = "preview")]
-impl PreviewDiagnostics {
-    fn capture(window: &Window, cx: &App) -> Self {
-        let theme = Theme::global(cx);
-        let state = cx.global::<SystemTheme>();
-        let palette = state.tokens.palette(theme.mode);
-        let root = PaintLayer {
-            name: "gpui-component Root",
-            color: theme.tokens.background.color,
-            alpha: theme.tokens.background.color.a,
-            paint_transparent: theme.tokens.background.background.is_transparent(),
-        };
-        Self {
-            active: window.is_window_active(),
-            material: match state.material {
-                Material::Mica => "Mica",
-                Material::Solid => "Solid",
-            },
-            bg_base: palette.bg_base,
-            frame_extended: state.material == Material::Mica,
-            layers: [
-                PaintLayer::color("Quartz root / custom TitleBar", palette.window_background),
-                root,
-                PaintLayer::color("component theme.background", theme.background),
-                PaintLayer::color("component theme.title_bar", theme.title_bar),
-                PaintLayer::color("component theme.sidebar", theme.sidebar),
-                PaintLayer::color(
-                    "gpui-base background",
-                    gpui_kit::base::Theme::global(cx).tokens.colors.background,
-                ),
-            ],
-        }
-    }
-    fn write(&self, path: &std::path::Path) -> Result<(), WritePreviewDiagnosticsError> {
-        let bytes = serde_json::to_vec_pretty(self).context(EncodeDiagnosticsSnafu)?;
-        std::fs::write(path, bytes).context(WriteDiagnosticsSnafu)
     }
 }
 
@@ -792,8 +691,8 @@ mod tests {
             subscriptions: Some(subscriptions),
             notifications: Some(NotificationWindow::for_shutdown_test(Rc::clone(&released))),
             listener: Some(Task::ready(())),
-            #[cfg(feature = "preview")]
-            preview_colors: PreviewTheme::load_colors(),
+            contrast: None,
+            preferred_material: None,
         };
 
         state.shutdown();
@@ -919,7 +818,8 @@ mod tests {
                 subscriptions: None,
                 notifications: None,
                 listener: None,
-                preview_colors: PreviewTheme::load_colors(),
+                contrast: None,
+                preferred_material: None,
             };
             let reads = Cell::new(0);
             let component_updates = Cell::new(0);

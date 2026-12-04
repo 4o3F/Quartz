@@ -20,6 +20,23 @@ impl crate::app::shell::pages::today::TodayScreen {
         else {
             return;
         };
+        let preview = self.preview.as_ref().expect("overlay has preview data");
+        let changed = match overlay {
+            PreviewTimelineOverlay::DragSelect(_) => {
+                self.state.range_select != preview.last_selection
+                    || self.state.selected_range.is_some()
+            }
+            PreviewTimelineOverlay::ClassifyMenu { .. } => {
+                preview.last_menu.is_some() && self.state.segment_menu != preview.last_menu
+            }
+        };
+        if changed {
+            self.preview
+                .as_mut()
+                .expect("preview data")
+                .timeline_overlay = None;
+            return;
+        }
         let view = self.state.view();
         match overlay {
             PreviewTimelineOverlay::DragSelect(span) => {
@@ -32,6 +49,17 @@ impl crate::app::shell::pages::today::TodayScreen {
                 let _ = gesture.move_to(current_x);
                 if self.state.range_select != Some(gesture) {
                     self.state.range_select = Some(gesture);
+                    let range = self.current_selection();
+                    if let (Some(range), Some(parts)) = (range, selection_breakdown(span)) {
+                        self.state.selection_summary =
+                            Some(crate::app::shell::pages::today::state::SelectionSummary {
+                                range,
+                                parts,
+                            });
+                    }
+                    if let Some(preview) = &mut self.preview {
+                        preview.last_selection = Some(gesture);
+                    }
                     cx.notify();
                 }
             }
@@ -54,7 +82,10 @@ impl crate::app::shell::pages::today::TodayScreen {
                         .and_then(|segment| segment.domain.as_deref()),
                 );
                 if self.state.segment_menu.as_ref() != Some(&menu) {
-                    self.state.segment_menu = Some(menu);
+                    self.state.segment_menu = Some(menu.clone());
+                    if let Some(preview) = &mut self.preview {
+                        preview.last_menu = Some(menu);
+                    }
                     cx.notify();
                 }
             }
@@ -74,7 +105,10 @@ impl crate::app::shell::pages::today::TodayScreen {
                     let mut response = fixture_categories_response();
                     for category in &mut response.entities {
                         if category.uuid == parse_uuid(CAT_BROWSE_UUID) {
-                            category.name = Some(self.formatter.text(Msg::PreviewCategoryBrowsing));
+                            category.name =
+                                Some(self.formatter.text(
+                                    crate::format::preview::Msg::PreviewCategoryBrowsing.into(),
+                                ));
                         }
                     }
                     response
@@ -108,11 +142,17 @@ impl crate::app::shell::pages::today::TodayScreen {
                 let mut response = fixture_annotations_response(day_start);
                 for (item, (label, note)) in response.entities.iter_mut().zip([
                     (
-                        Msg::PreviewAnnotationLunch,
-                        Some(Msg::PreviewAnnotationDiscussion),
+                        crate::format::preview::Msg::PreviewAnnotationLunch.into(),
+                        Some(crate::format::preview::Msg::PreviewAnnotationDiscussion.into()),
                     ),
-                    (Msg::PreviewAnnotationTalk, None),
-                    (Msg::PreviewAnnotationReboot, None),
+                    (
+                        crate::format::preview::Msg::PreviewAnnotationTalk.into(),
+                        None,
+                    ),
+                    (
+                        crate::format::preview::Msg::PreviewAnnotationReboot.into(),
+                        None,
+                    ),
                 ]) {
                     item.label = Some(self.formatter.text(label));
                     item.note = note.map(|message| self.formatter.text(message));
@@ -132,9 +172,10 @@ impl crate::app::shell::pages::today::TodayScreen {
             self.state
                 .annotation_editor
                 .set_kind(wire::annotations::AnnotationKind::OfflineActivity);
-            self.state
-                .annotation_editor
-                .set_label_input(self.formatter.text(Msg::PreviewAnnotationReading));
+            self.state.annotation_editor.set_label_input(
+                self.formatter
+                    .text(crate::format::preview::Msg::PreviewAnnotationReading.into()),
+            );
             self.state
                 .annotation_editor
                 .set_end_input("15:05".to_owned());
@@ -166,7 +207,7 @@ impl crate::app::shell::pages::today::TodayScreen {
         let segment = self
             .state
             .day
-            .segment(crate::sample::SampleDay::new().details_segment)
+            .segment(crate::model::preview::sample::SampleDay::new().details_segment)
             .expect("classify sample segment exists");
         let span = segment.span;
         let range = self
@@ -261,9 +302,68 @@ impl TodayScreen {
             preview_scroll,
         } = data;
 
+        if matches!(self.state.day.source(), crate::model::DaySource::Fixture) {
+            let day = self.state.day.clone();
+            if let (Some(apps), Some(documents), Some(sites)) = (
+                today_rankings(&day, crate::model::RankingKind::Apps),
+                today_rankings(&day, crate::model::RankingKind::Documents),
+                today_rankings(&day, crate::model::RankingKind::Domains),
+            ) {
+                self.state
+                    .day
+                    .set_preview_rankings([apps, documents, sites]);
+            }
+        }
+        if let Some(overview) = today_overview(&self.state.day) {
+            self.state
+                .day
+                .set_preview_overview(overview.summary, overview.categories);
+        }
+        if self.state.annotation_editor.list().is_none() {
+            let annotation_date = self.state.day.date();
+            let day_start = annotation_date
+                .at(0, 0, 0, 0)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .expect("preview day has a UTC midnight")
+                .timestamp()
+                .as_millisecond();
+            let context = crate::model::DayTimeContext {
+                date: annotation_date,
+                bounds: UtcRange {
+                    start: day_start,
+                    end: day_start + 24 * HOUR_MS,
+                },
+                zone: jiff::tz::TimeZone::UTC,
+            };
+            let _ = self
+                .state
+                .annotation_editor
+                .set_day_context(Some(context), crate::model::PageVisibility::Hidden);
+            if let AnnotationEditorEffect::Query {
+                date, generation, ..
+            } = self.state.annotation_editor.load_if_needed()
+            {
+                self.state.annotation_editor.apply_loaded(
+                    generation,
+                    date,
+                    Ok(fixture_annotations_response(day_start)),
+                );
+            }
+        }
         self.preview_scroll = preview_scroll;
-        self.preview = Some(PreviewDay {
-            overview: today_overview(&self.state.day),
+        self.live = Some(crate::app::shell::live::LivePage {
+            link: None,
+            generation: Default::default(),
+            request: None,
+            actions: Default::default(),
+            indicator: if scenario == Some(TodayPreviewState::Refreshing) {
+                crate::app::shell::live::Indicator::Visible
+            } else {
+                crate::app::shell::live::Indicator::Hidden
+            },
+            timer: None,
+            load_task: None,
+            resume_task: None,
             snapshot: StateSnapshot {
                 ui_resident: wire::settings::ResidentEnabled::Disabled,
                 logical_date: today,
@@ -293,7 +393,32 @@ impl TodayScreen {
             },
             failure: (scenario == Some(TodayPreviewState::QueryFailed))
                 .then_some(LoadDataError::InvalidData),
+        });
+        self.preview = Some(PreviewDay {
             timeline_overlay,
+            last_selection: None,
+            last_menu: None,
+        });
+        cx.notify();
+    }
+}
+
+impl TodayScreen {
+    pub(in crate::app::shell) fn selected_date(&self) -> quartz_protocol::topic::LocalDate {
+        self.state.day.date()
+    }
+}
+
+impl TodayScreen {
+    pub(in crate::app::shell) fn preview_tooltip(
+        &mut self,
+        segment: crate::model::SegmentId,
+        position: gpui_kit::Point<gpui_kit::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.hover = Some(crate::app::shell::Hover {
+            target: crate::app::shell::HoverTarget::Segment(segment),
+            position,
         });
         cx.notify();
     }

@@ -19,7 +19,7 @@ use quartz_protocol::{
     ErrorKind,
     rules::{
         PREVIEW_MAX_SAMPLES, RuleKind, RulePreviewSample, RulePreviewStatistics,
-        RuleSetIdentityField, RuleSetSource, RuleView, RulesPreviewResponse,
+        RuleSetIdentityField, RuleSetSource, RuleView,
     },
     topic::LocalDate,
 };

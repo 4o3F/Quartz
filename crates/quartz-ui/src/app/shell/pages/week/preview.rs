@@ -83,7 +83,8 @@ impl<Focus> WeekScreen<Focus> {
             for category in &mut data.categories {
                 if category.name == crate::model::CategoryName::Custom("浏览".into()) {
                     category.name = crate::model::CategoryName::Custom(
-                        self.formatter.text(Msg::PreviewCategoryBrowsing),
+                        self.formatter
+                            .text(crate::format::preview::Msg::PreviewCategoryBrowsing.into()),
                     );
                 }
             }
@@ -124,6 +125,10 @@ impl<Focus> WeekScreen<Focus> {
             result,
             self.categories.as_ref(),
         );
+        if !empty {
+            self.week
+                .set_failure_total(std::time::Duration::from_secs((32 * 60 + 3) * 60));
+        }
     }
 
     pub(in crate::app::shell) fn configure_week_loading_preview(
@@ -197,7 +202,6 @@ impl WeekScreen {
         preview_scroll: Option<gpui_kit::ScrollHandle>,
         cx: &mut Context<Self>,
     ) {
-        self.preview = true;
         self.preview_scroll = preview_scroll;
         cx.notify();
     }

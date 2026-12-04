@@ -226,7 +226,7 @@ impl AppShell {
             .read(cx)
             .live
             .as_ref()
-            .map(|live| live.link.clone())
+            .and_then(|live| live.link.clone())
     }
     pub(in crate::app::shell) fn day_snapshot<'a>(&self, cx: &'a App) -> Option<&'a StateSnapshot> {
         self.today_page().read(cx).day_snapshot()
@@ -361,21 +361,6 @@ impl AppShell {
     ) -> bool {
         self.today_page()
             .update(cx, |page, cx| page.dismiss_timeline_transient(cx))
-    }
-    #[cfg(feature = "preview")]
-    pub(crate) fn show_tooltip(
-        &mut self,
-        segment: crate::model::SegmentId,
-        position: gpui_kit::Point<gpui_kit::Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        self.today_page().update(cx, |page, cx| {
-            page.state.hover = Some(crate::app::shell::Hover {
-                target: crate::app::shell::HoverTarget::Segment(segment),
-                position,
-            });
-            cx.notify();
-        });
     }
 }
 

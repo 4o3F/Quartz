@@ -77,11 +77,48 @@ pub(crate) struct SelfRegPage {
 
     pub snapshot: Option<wire::selfreg::SelfregSnapshot>,
     pub chains: Vec<wire::selfreg::FocusObjectState>,
+    pub pending_notice: Option<PendingNotice>,
     pub history: Option<wire::selfreg::SelfregHistoryResponse>,
     pub review: Option<wire::selfreg::PolicyReviewResponse>,
     pub loading: bool,
     pub error: Option<crate::link::LoadDataErrorCode>,
     pub conflicted: bool,
+}
+/// Latest pending focus judgment and the number of outstanding judgments.
+#[derive(Clone)]
+pub(crate) struct PendingNotice {
+    pub target: wire::selfreg::FocusSuspectRefView,
+    pub at: i64,
+    pub name: String,
+    pub count: usize,
+}
+impl std::fmt::Debug for PendingNotice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingNotice")
+            .field("at", &self.at)
+            .field("count", &self.count)
+            .finish_non_exhaustive()
+    }
+}
+impl SelfRegPage {
+    pub(crate) fn refresh_pending_notice(&mut self) {
+        self.pending_notice = self
+            .chains
+            .iter()
+            .flat_map(|state| state.pending.iter().map(move |pending| (state, pending)))
+            .max_by_key(|(_, pending)| pending.at)
+            .map(|(state, pending)| PendingNotice {
+                target: pending.target.clone(),
+                at: pending.at,
+                name: match &state.definition {
+                    wire::selfreg::FocusDefinitionView::Chain { definition } => {
+                        definition.name.clone()
+                    }
+                    _ => String::new(),
+                },
+                count: self.chains.iter().map(|state| state.pending.len()).sum(),
+            });
+    }
 }
 impl SelfRegPage {
     pub fn apply_snapshot(&mut self, snapshot: wire::selfreg::SelfregSnapshot) {
@@ -98,6 +135,7 @@ impl SelfRegPage {
         {
             self.conflicted = false;
             self.chains.clear();
+            self.pending_notice = None;
             self.history = None;
             self.review = None;
         }
@@ -116,6 +154,7 @@ impl SelfRegPage {
             snapshot.version = response.version;
         }
         self.chains = response.chains;
+        self.refresh_pending_notice();
         self.loading = false;
         self.error = None;
     }

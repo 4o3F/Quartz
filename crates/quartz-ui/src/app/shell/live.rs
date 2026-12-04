@@ -20,7 +20,7 @@ pub(super) enum Indicator {
 }
 #[derive(Debug)]
 pub(super) struct LivePage {
-    pub(super) link: Link,
+    pub(super) link: Option<Link>,
     pub snapshot: StateSnapshot,
     pub generation: DayGeneration,
     pub phase: LoadPhase,
@@ -192,12 +192,27 @@ pub(super) const fn stop_reason_msg(reason: StopReason) -> Msg {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_loaded_day_can_be_presented_without_an_ipc_connection() {
+        let mut page = page();
+        page.link = None;
+        page.phase = LoadPhase::Refreshing;
+        page.indicator = Indicator::Visible;
+        page.failure = Some(LoadDataError::InvalidData);
+        assert!(page.link.is_none());
+        assert_eq!(page.phase, LoadPhase::Refreshing);
+        assert!(matches!(page.failure, Some(LoadDataError::InvalidData)));
+        page.change_date();
+        assert!(page.load_task.is_none());
+        assert!(page.resume_task.is_none());
+    }
+
     use super::*;
     use crate::link::{AwayAction, RequestCoreError, UtcRange};
 
     pub(super) fn page() -> LivePage {
         LivePage {
-            link: Link::closed_for_test(),
+            link: Some(Link::closed_for_test()),
             snapshot: StateSnapshot {
                 logical_date: "1970-01-01".parse().expect("date"),
                 foreground: None,
@@ -326,7 +341,7 @@ mod tests {
             locale: None,
         };
         let mut live = LivePage {
-            link: Link::closed_for_test(),
+            link: Some(Link::closed_for_test()),
             snapshot,
             generation: DayGeneration::default(),
             phase: LoadPhase::Ready,

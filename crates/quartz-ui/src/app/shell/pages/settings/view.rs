@@ -716,11 +716,9 @@ impl SettingsScreen {
     }
 
     pub(super) fn backup_time_zone(&self) -> Option<jiff::tz::TimeZone> {
-        #[cfg(feature = "preview")]
-        if self.preview {
-            return Some(jiff::tz::TimeZone::UTC);
-        }
-        jiff::tz::TimeZone::try_system().ok()
+        self.time_zone
+            .clone()
+            .or_else(|| jiff::tz::TimeZone::try_system().ok())
     }
 
     /// Renders the group index and full-width setting cards.
@@ -761,10 +759,9 @@ impl SettingsScreen {
         if matches!(self.settings.state(), SettingsLoadState::Failed(_)) {
             cards.truncate(1);
         }
-        let scroll = self
-            .preview_scroll
-            .as_ref()
-            .unwrap_or(&self.settings_scroll);
+        let scroll = &self.settings_scroll;
+        #[cfg(feature = "preview")]
+        let scroll = self.preview_scroll.as_ref().unwrap_or(scroll);
         let index_items = div().flex().flex_col().gap(ui.metrics.space.xs).children(
             [
                 Msg::SettingsGroupGeneral,

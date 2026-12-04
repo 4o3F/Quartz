@@ -24,8 +24,6 @@ pub mod link;
 mod model;
 #[cfg(any(windows, test))]
 mod prewarm;
-#[cfg(all(feature = "preview", any(windows, test)))]
-mod sample;
 #[cfg(any(windows, test))]
 mod text_scale;
 #[cfg(any(windows, test))]

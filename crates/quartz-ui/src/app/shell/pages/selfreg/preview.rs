@@ -22,9 +22,9 @@ impl SelfRegScreen {
             PreviewState::Ruling(_) => Focus::Normal,
             _ => return,
         };
-        self.selfreg_view.preview = Some(focus);
+        self.selfreg_view.time_pattern = Some("%H:%M".into());
         self.selfreg.display_at = 75_780_000;
-        self.selfreg_view.preview_task_at = (focus == Focus::Cards).then_some(76_620_000);
+
         self.selfreg.loaded_version = Some(wire::selfreg::SelfregVersion(1));
         self.selfreg.instance = Some(wire::InstanceId("preview".into()));
         if let Ok(chains) = fixture_focus_chains(
@@ -34,6 +34,59 @@ impl SelfRegScreen {
         ) {
             self.selfreg.chains = chains;
         }
+        if focus == Focus::Cards {
+            for state in &self.selfreg.chains {
+                self.selfreg_view
+                    .task_times
+                    .insert(chains::object_id(state).clone(), 76_620_000);
+            }
+        }
+        for (index, state) in self.selfreg.chains.iter().enumerate() {
+            self.selfreg_view.pending_labels.insert(
+                chains::object_id(state).clone(),
+                self.formatter.text(if index == 0 {
+                    crate::format::preview::Msg::FocusMonitorActivity.into()
+                } else {
+                    crate::format::preview::Msg::FocusReportedActivity.into()
+                }),
+            );
+        }
+        self.selfreg_view.review_timeline =
+            Some(crate::app::shell::pages::selfreg::view::ReviewTimeline {
+                settlement: self
+                    .formatter
+                    .text(crate::format::preview::Msg::SampleFocusReviewSettled.into()),
+                entries: [
+                    (
+                        "19:12",
+                        Msg::SelfregHistoryComplete,
+                        crate::format::preview::Msg::SampleFocusReviewNode,
+                        crate::format::preview::Msg::SampleFocusReviewTimer,
+                    ),
+                    (
+                        "17:40",
+                        Msg::SelfregHistoryJudgment,
+                        crate::format::preview::Msg::SampleFocusReviewRuling,
+                        crate::format::preview::Msg::SampleFocusReviewUser,
+                    ),
+                    (
+                        "08:12",
+                        Msg::SelfregHistoryRecord,
+                        crate::format::preview::Msg::SampleFocusReviewProtocol,
+                        crate::format::preview::Msg::SampleFocusPhoneSource,
+                    ),
+                ]
+                .into_iter()
+                .map(|(time, kind, text, source)| {
+                    crate::app::shell::pages::selfreg::view::ReviewEntry {
+                        time: time.into(),
+                        kind,
+                        text: self.formatter.text(text.into()),
+                        source: self.formatter.text(source.into()),
+                    }
+                })
+                .collect(),
+            });
         if let Some(snapshot) = &mut self.selfreg.snapshot {
             snapshot.focus = self.selfreg.chains.iter().map(|s| serde_json::from_value(serde_json::json!({"object":chains::object_id(s),"generation":s.generation,"node_number":s.node_number,"deadline":null,"pending_count":s.pending.len()}))).filter_map(Result::ok).collect();
         }
@@ -62,7 +115,9 @@ impl SelfRegScreen {
                     if let Some(input) = self.selfreg_view.goals.get(&id) {
                         input.update(cx, |input, cx| {
                             input.set_value(
-                                self.formatter.text(Msg::SampleAdjudicateReviewGoal),
+                                self.formatter.text(
+                                    crate::format::preview::Msg::SampleAdjudicateReviewGoal.into(),
+                                ),
                                 window,
                                 cx,
                             );
@@ -95,7 +150,9 @@ impl SelfRegScreen {
                         "3,3"
                     }
                     .into();
-                    form.unit_type = self.formatter.text(Msg::SampleFocusAssaultTask);
+                    form.unit_type = self
+                        .formatter
+                        .text(crate::format::preview::Msg::SampleFocusAssaultTask.into());
                     form.reservation = ReservationMode::Single;
                     self.show_selfreg_form(Form::Chain(Box::new(form)), window, cx);
                     if focus == Focus::ChainFormError {
@@ -110,6 +167,9 @@ impl SelfRegScreen {
                 }
             }
             _ => {}
+        }
+        if !matches!(focus, Focus::Cards | Focus::Loading | Focus::Empty) {
+            self.selfreg.refresh_pending_notice();
         }
         if let PreviewState::Ruling(state) = state {
             self.configure_ruling_fixture(state, window, cx);
@@ -130,6 +190,8 @@ impl SelfRegScreen {
         let Ok(id) = "00000000-0000-4000-8000-000000000080".parse() else {
             return;
         };
+        self.categories =
+            crate::model::CategoryCatalog::from_protocol(fixture_categories_response()).ok();
         let mut ready = ruling::Ready::new(
             Loaded {
                 state: chain,
@@ -168,11 +230,30 @@ impl SelfRegScreen {
             _ => None,
         };
         ready.evidence_loading = state == Ruling::EvLoading;
-        ready.new_text = self.formatter.text(Msg::SampleAdjudicateTalkPrecedent);
+        ready.new_text = self
+            .formatter
+            .text(crate::format::preview::Msg::SampleAdjudicateTalkPrecedent.into());
         ready
             .model
             .write_new(ready.new_id.clone(), ready.new_text.clone());
         if matches!(state, Ruling::Preview | Ruling::Expired) {
+            ready.activity_rows = self
+                .formatter
+                .text(crate::format::preview::Msg::SampleAdjudicateActivityList.into())
+                .lines()
+                .map(|row| {
+                    let mut parts = row.split(" · ");
+                    ruling::ActivityRow {
+                        date: parts.next().unwrap_or_default().into(),
+                        title: parts.next().unwrap_or_default().into(),
+                        duration: parts.next().unwrap_or_default().into(),
+                    }
+                })
+                .collect();
+            ready.activity_summary = Some(
+                self.formatter
+                    .text(crate::format::preview::Msg::SampleAdjudicateOtherApplications.into()),
+            );
             ready.machine = true;
             ready.continuous = "20".into();
             ready
@@ -225,7 +306,9 @@ impl SelfRegScreen {
         }
         if state == Ruling::Brief {
             self.preview_review_copy(window, cx);
-            let text = self.formatter.text(Msg::SampleAdjudicateBriefBody);
+            let text = self
+                .formatter
+                .text(crate::format::preview::Msg::SampleAdjudicateBriefBody.into());
             self.adjudication.state.copy_text = Some(text.clone());
             if let Some(input) = &self.adjudication.copy {
                 input.update(cx, |input, cx| {
@@ -252,23 +335,23 @@ pub(in crate::app::shell) fn fixture_focus_chains(
         (
             1,
             formatter.text(Msg::SampleFocusDeepWork),
-            formatter.text(Msg::SampleFocusDeepWorkRitual),
+            formatter.text(crate::format::preview::Msg::SampleFocusDeepWorkRitual.into()),
             12,
             3,
             "45",
         ),
         (
             2,
-            formatter.text(Msg::SampleFocusRunning),
-            formatter.text(Msg::SampleFocusRunningRitual),
+            formatter.text(crate::format::preview::Msg::SampleFocusRunning.into()),
+            formatter.text(crate::format::preview::Msg::SampleFocusRunningRitual.into()),
             5,
             1,
             "",
         ),
         (
             3,
-            formatter.text(Msg::SampleFocusVocabulary),
-            formatter.text(Msg::SampleFocusVocabularyRitual),
+            formatter.text(crate::format::preview::Msg::SampleFocusVocabulary.into()),
+            formatter.text(crate::format::preview::Msg::SampleFocusVocabularyRitual.into()),
             31,
             1,
             "20",
@@ -306,8 +389,8 @@ pub(in crate::app::shell) fn fixture_focus_chains(
                 serde_json::json!([{"target":{"object":id,"generation":generation,"event_id":index},"evidence":{"kind":"none"},"at":at - if index == 1 { 60000 } else { 1380000 }}]),
             )?;
             state.precedents = serde_json::from_value(serde_json::json!([
-                {"id":"00000000-0000-4000-8000-000000000071","text":formatter.text(Msg::SampleFocusDocumentationPrecedent),"machine_condition":null,"reuse_count":4,"generation":generation},
-                {"id":"00000000-0000-4000-8000-000000000072","text":formatter.text(Msg::SampleFocusAdvisorPrecedent),"machine_condition":null,"reuse_count":1,"generation":generation}
+                {"id":"00000000-0000-4000-8000-000000000071","text":formatter.text(crate::format::preview::Msg::SampleFocusDocumentationPrecedent.into()),"machine_condition":null,"reuse_count":4,"generation":generation},
+                {"id":"00000000-0000-4000-8000-000000000072","text":formatter.text(crate::format::preview::Msg::SampleFocusAdvisorPrecedent.into()),"machine_condition":null,"reuse_count":1,"generation":generation}
             ]))?;
             if cards {
                 state.pending.clear();
@@ -315,7 +398,7 @@ pub(in crate::app::shell) fn fixture_focus_chains(
             if index == 1 {
                 let deadline = if cards { 78_000_000 } else { at + 1_380_000 };
                 state.phase = serde_json::from_value(
-                    serde_json::json!({"kind":"running","task":{"session_uuid":"00000000-0000-4000-8000-000000000050","started_at":deadline-2700000,"deadline":deadline,"goal":formatter.text(Msg::SampleFocusTimelineGoal),"unit_type":formatter.text(Msg::SampleFocusAssaultTask),"task":{"kind":"fixed","duration_ms":2700000}}}),
+                    serde_json::json!({"kind":"running","task":{"session_uuid":"00000000-0000-4000-8000-000000000050","started_at":deadline-2700000,"deadline":deadline,"goal":formatter.text(crate::format::preview::Msg::SampleFocusTimelineGoal.into()),"unit_type":formatter.text(crate::format::preview::Msg::SampleFocusAssaultTask.into()),"task":{"kind":"fixed","duration_ms":2700000}}}),
                 )?;
             }
         }
@@ -374,7 +457,9 @@ impl SelfRegScreen {
             return;
         };
         self.selfreg_view.tab = Tab::Policies;
-        self.selfreg_view.policy_preview_state = Some(state);
+        self.selfreg_view.time_pattern = Some("%H:%M".into());
+        self.selfreg_view.suggestion_caption =
+            Some(crate::format::preview::Msg::PolicyEvidence.into());
         self.selfreg.loaded_version = Some(wire::selfreg::SelfregVersion(1));
         self.selfreg.instance = Some(wire::InstanceId("preview".into()));
         self.selfreg.chains.clear();
@@ -498,8 +583,9 @@ impl SelfRegScreen {
             Policy::GroupCreate => {
                 self.selfreg.policies.parent = None;
                 self.open_policy_group(window, cx);
-                self.selfreg.policies.group_name =
-                    self.formatter.text(Msg::SamplePolicyGroupEveningRoutine);
+                self.selfreg.policies.group_name = self
+                    .formatter
+                    .text(crate::format::preview::Msg::SamplePolicyGroupEveningRoutine.into());
                 self.selfreg.policies.group_members = policies
                     .iter()
                     .take(3)
@@ -559,10 +645,13 @@ impl SelfRegScreen {
             Policy::Form => {
                 if let Some(p) = policies.get(2) {
                     let mut form = PolicyForm::new(p.definition.id.clone());
-                    form.name = self.formatter.text(Msg::SamplePolicyWorkVideoRestriction);
-                    form.description = self
+                    form.name = self
                         .formatter
-                        .text(Msg::SamplePolicyWorkVideoRestrictionDescription);
+                        .text(crate::format::preview::Msg::SamplePolicyWorkVideoRestriction.into());
+                    form.description = self.formatter.text(
+                        crate::format::preview::Msg::SamplePolicyWorkVideoRestrictionDescription
+                            .into(),
+                    );
                     form.evaluation = Evaluation::Suggestion;
                     form.rule_name = "user.study-sites/study-video-portals".into();
                     form.rule_version = "3".into();
@@ -584,26 +673,26 @@ pub(in crate::app::shell) fn fixture_policy_states(
 ) -> Result<Vec<wire::selfreg::PolicyState>, serde_json::Error> {
     let fixtures = [
         (
-            Msg::SamplePolicyBedtime,
-            Msg::SamplePolicyBedtimeDescription,
+            crate::format::preview::Msg::SamplePolicyBedtime.into(),
+            crate::format::preview::Msg::SamplePolicyBedtimeDescription.into(),
             "passive",
             41,
         ),
         (
-            Msg::SamplePolicyShower,
-            Msg::SamplePolicyShower,
+            crate::format::preview::Msg::SamplePolicyShower.into(),
+            crate::format::preview::Msg::SamplePolicyShower.into(),
             "semi_passive",
             12,
         ),
         (
-            Msg::SamplePolicyWorkVideoRestriction,
-            Msg::SamplePolicyWorkVideoRestrictionDescription,
+            crate::format::preview::Msg::SamplePolicyWorkVideoRestriction.into(),
+            crate::format::preview::Msg::SamplePolicyWorkVideoRestrictionDescription.into(),
             "passive",
             7,
         ),
         (
-            Msg::SamplePolicyDailyReading,
-            Msg::SamplePolicyDailyReading,
+            crate::format::preview::Msg::SamplePolicyDailyReading.into(),
+            crate::format::preview::Msg::SamplePolicyDailyReading.into(),
             "active",
             3,
         ),
@@ -635,9 +724,9 @@ pub(in crate::app::shell) fn fixture_group_policies(
     for (index, (member, name)) in members
         .iter_mut()
         .zip([
-            Msg::SamplePolicyGroupBedtime,
-            Msg::SamplePolicyGroupShower,
-            Msg::SamplePolicyGroupPhoneRestriction,
+            crate::format::preview::Msg::SamplePolicyGroupBedtime.into(),
+            crate::format::preview::Msg::SamplePolicyGroupShower.into(),
+            crate::format::preview::Msg::SamplePolicyGroupPhoneRestriction.into(),
         ])
         .enumerate()
     {
@@ -655,7 +744,7 @@ pub(in crate::app::shell) fn fixture_group_policies(
         return Ok(members);
     }
     let mut group: wire::selfreg::PolicyState = serde_json::from_value(serde_json::json!({
-        "definition": { "version":1, "id":"00000000-0000-4000-8000-000000000105", "name":formatter.text(Msg::SamplePolicyGroupEveningRoutine), "description":"", "kind":"active", "evaluation":{"kind":"manual"}},
+        "definition": { "version":1, "id":"00000000-0000-4000-8000-000000000105", "name":formatter.text(crate::format::preview::Msg::SamplePolicyGroupEveningRoutine.into()), "description":"", "kind":"active", "evaluation":{"kind":"manual"}},
         "configuration_version":1, "generation":1, "parent":null, "lit":true, "archived":false, "internalized_days":41
     }))?;
     for member in &mut members {
@@ -673,9 +762,10 @@ pub(in crate::app::shell) fn fixture_group_policies(
         let mut library = child.clone();
         library.definition.id =
             serde_json::from_value(serde_json::json!("00000000-0000-4000-8000-000000000106"))?;
-        library.definition.name = formatter.text(Msg::SamplePolicyWorkVideoRestriction);
-        library.definition.description =
-            formatter.text(Msg::SamplePolicyWorkVideoRestrictionDescription);
+        library.definition.name =
+            formatter.text(crate::format::preview::Msg::SamplePolicyWorkVideoRestriction.into());
+        library.definition.description = formatter
+            .text(crate::format::preview::Msg::SamplePolicyWorkVideoRestrictionDescription.into());
         library.parent = None;
         library.lit = false;
         policies.push(library);
@@ -697,8 +787,97 @@ impl SelfRegScreen {
         self.active = shell_page == crate::app::shell::Page::SelfReg;
         self.preview_scroll = preview_scroll;
         self.enabled = enabled;
+        self.selfreg.pending_notice = None;
+        self.selfreg_view.time_pattern = None;
+        self.selfreg_view.time_labels.clear();
+        self.selfreg_view.task_times.clear();
+        self.selfreg_view.pending_labels.clear();
+        self.selfreg_view.review_timeline = None;
+        self.selfreg_view.policy_cards.clear();
+        self.selfreg_view.suggestion_caption = None;
         self.configure_focus_preview(state, window, cx);
         self.configure_policy_preview(state, window, cx);
+        if matches!(state, PreviewState::Policy(_)) {
+            let today = self
+                .selfreg
+                .snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.logical_day.date);
+            let last = self
+                .selfreg
+                .policies
+                .rows
+                .last()
+                .map(|row| row.policy.definition.id.clone());
+            for policy in self
+                .selfreg
+                .policies
+                .rows
+                .iter()
+                .map(|row| &row.policy)
+                .chain(self.selfreg.policies.library.iter())
+            {
+                let result = self
+                    .selfreg
+                    .review
+                    .as_ref()
+                    .and_then(|review| {
+                        review
+                            .policies
+                            .iter()
+                            .find(|entry| entry.policy.definition.id == policy.definition.id)
+                    })
+                    .map(|entry| entry.result);
+                let suggestion = self
+                    .selfreg
+                    .policies
+                    .suggestions
+                    .iter()
+                    .any(|suggestion| suggestion.policy == policy.definition.id);
+                self.selfreg_view.policy_cards.insert(
+                    policy.definition.id.clone(),
+                    crate::app::shell::pages::selfreg::view::PolicyCard {
+                        activation_date: Some("2026-09-28".into()),
+                        lit_on: (self.selfreg.policies.lit_today
+                            && last.as_ref() == Some(&policy.definition.id))
+                        .then_some(today)
+                        .flatten(),
+                        recent_results: vec![0, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 3],
+                        today_result: if result == Some(wire::selfreg::PolicyCheckResult::Unknown)
+                            && !suggestion
+                        {
+                            None
+                        } else {
+                            result
+                        },
+                    },
+                );
+            }
+            if let Some(review) = &mut self.selfreg.review {
+                let members = self
+                    .selfreg
+                    .policies
+                    .rows
+                    .iter()
+                    .filter_map(|row| row.policy.group.as_ref())
+                    .flat_map(|group| group.members.iter())
+                    .map(|member| wire::selfreg::PolicyReviewEntry {
+                        policy: member.clone(),
+                        result: if member.latest_satisfied {
+                            wire::selfreg::PolicyCheckResult::Satisfied
+                        } else {
+                            wire::selfreg::PolicyCheckResult::Unknown
+                        },
+                        suggestions: Vec::new(),
+                        strength_reset: false,
+                    })
+                    .collect::<Vec<_>>();
+                review.policies.extend(members);
+            }
+            if let Some(at) = self.selfreg.policies.preview_requested_at() {
+                self.selfreg_view.time_labels.insert(at, "21:14".into());
+            }
+        }
         cx.notify();
     }
 }
@@ -732,7 +911,8 @@ mod tests {
                 let group = policies.first().expect("group root");
                 assert_eq!(
                     group.definition.name,
-                    formatter.text(Msg::SamplePolicyGroupEveningRoutine)
+                    formatter
+                        .text(crate::format::preview::Msg::SamplePolicyGroupEveningRoutine.into())
                 );
                 assert!(group.definition.description.is_empty());
                 let members = &group.group.as_ref().expect("group members").members;

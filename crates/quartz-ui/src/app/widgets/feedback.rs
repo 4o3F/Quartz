@@ -5,14 +5,7 @@ use gpui_kit::{
     StyledText, assets::IconName, canvas, div, point, prelude::FluentBuilder as _, px, relative,
 };
 
-#[cfg(feature = "preview")]
-use super::ControlState;
-#[cfg(feature = "preview")]
-use gpui_kit::{ElementId, InteractiveElement as _};
-
 use super::Button;
-#[cfg(feature = "preview")]
-use gpui_kit::base::Button as NativeButton;
 
 use super::{
     ContrastMode, Density, InfoBarColors, InfoBarStyle, Ramp, RampExt as _, SkeletonTone, Widgets,
@@ -60,14 +53,6 @@ pub(crate) enum RingTone {
     Accent,
     Muted,
     OnAccent,
-}
-
-#[derive(Debug, Clone, Copy)]
-#[cfg(feature = "preview")]
-pub(crate) struct StatOptions<'a> {
-    pub(crate) label: &'a str,
-    pub(crate) clickable: bool,
-    pub(crate) state: ControlState,
 }
 
 impl Widgets<'_> {
@@ -458,88 +443,5 @@ impl Widgets<'_> {
         )
         .size(diameter)
         .flex_shrink_0()
-    }
-
-    #[cfg(feature = "preview")]
-    pub(crate) fn stat(
-        &self,
-        id: impl Into<ElementId>,
-        options: StatOptions<'_>,
-        parts: impl IntoIterator<Item = (String, String)>,
-    ) -> Button {
-        let m = self.metrics;
-        let body = NativeButton::new(id)
-            .role(if options.clickable {
-                gpui_kit::Role::Button
-            } else {
-                gpui_kit::Role::Group
-            })
-            .focusable(options.clickable)
-            .tab_stop(options.clickable)
-            .flex()
-            .flex_col()
-            .items_start()
-            .justify_start()
-            .text_left()
-            .gap(m.space.xxs)
-            .py(m.space.xs)
-            .pr(m.space.l)
-            .when(options.clickable, |body| {
-                body.rounded(m.radius.control)
-                    .hover(self.subtle_hover())
-                    .pl(m.space.s)
-                    .ml(-m.space.s)
-                    .when(options.state == ControlState::Hover, |body| {
-                        body.bg(self.palette.fill_subtle_hover)
-                    })
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(m.space.xs)
-                    .ramp(self, Ramp::Body)
-                    .text_color(if options.clickable {
-                        self.palette.accent_text
-                    } else {
-                        self.palette.text_secondary
-                    })
-                    .child(options.label.to_owned())
-                    .when(options.clickable, |body| {
-                        body.child(self.icon(
-                            IconName::ChevronRight,
-                            Density::Compact,
-                            self.palette.accent_text,
-                        ))
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .flex_wrap()
-                    .gap(m.space.xxs)
-                    .children(parts.into_iter().map(|(value, unit)| {
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap(m.space.xxs)
-                            .child(div().ramp(self, Ramp::Title).tabular_figures().child(value))
-                            .when(!unit.is_empty(), |body| {
-                                body.child(
-                                    div()
-                                        .ramp(self, Ramp::BodyLarge)
-                                        .mr(m.space.xs)
-                                        .text_color(self.palette.text_secondary)
-                                        .child(unit),
-                                )
-                            })
-                    })),
-            );
-        if options.clickable {
-            self.control(body, options.state)
-        } else {
-            super::control::Control::plain(body)
-        }
     }
 }

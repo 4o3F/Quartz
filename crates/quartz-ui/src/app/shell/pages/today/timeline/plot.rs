@@ -24,42 +24,34 @@ impl TodayScreen {
                     .text_color(palette.text_secondary)
                     .child(self.formatter.text(Msg::TimelineMainTrack)),
             )
-            .children(
-                self.state
-                    .visible_lanes(
-                        #[cfg(feature = "preview")]
-                        self.preview.is_some(),
-                    )
-                    .into_iter()
-                    .map(|lane| {
-                        let app = self.state.day.app(lane.app);
+            .children(self.state.visible_lanes().into_iter().map(|lane| {
+                let app = self.state.day.app(lane.app);
+                div()
+                    .h(Self::lane_height(ui))
+                    .mt(sizes.lane_gap)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(ui.metrics.space.s)
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(palette.text_secondary)
+                    .child(div().flex_shrink_0().child(self.application_icon(
+                        ui,
+                        self.state.day.protocol_app(app.id),
+                        app.glyph.into(),
+                        Density::Compact,
+                        palette.text_secondary,
+                        cx,
+                    )))
+                    .child(
                         div()
-                            .h(Self::lane_height(ui))
-                            .mt(sizes.lane_gap)
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(ui.metrics.space.s)
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(div().flex_shrink_0().child(self.application_icon(
-                                ui,
-                                self.state.day.protocol_app(app.id),
-                                app.glyph.into(),
-                                Density::Compact,
-                                palette.text_secondary,
-                                cx,
-                            )))
-                            .child(
-                                div()
-                                    .min_w(px(0.))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .child(app.short_name.clone()),
-                            )
-                    }),
-            )
+                            .min_w(px(0.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(app.short_name.clone()),
+                    )
+            }))
     }
 
     /// The plot box. Its content is built from the bounds the layout gives the box in this
@@ -147,10 +139,7 @@ impl TodayScreen {
                 .child(self.main_track(ui, measure, &geometry, layer))
                 .children(
                     self.state
-                        .visible_lanes(
-                            #[cfg(feature = "preview")]
-                            self.preview.is_some(),
-                        )
+                        .visible_lanes()
                         .into_iter()
                         .map(|lane| self.lane_row(ui, measure, view, &geometry, lane, layer)),
                 );
@@ -287,10 +276,6 @@ impl TodayScreen {
                             gesture.move_to(f32::from(event.position.x));
                             this.state.range_select = Some(gesture);
                             this.state.selected_range = None;
-                            #[cfg(feature = "preview")]
-                            if let Some(preview) = &mut this.preview {
-                                preview.timeline_overlay = None;
-                            }
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -380,10 +365,6 @@ impl TodayScreen {
             if let Some(inputs) = &mut self.state.selection_inputs {
                 inputs.range = range;
             }
-            #[cfg(feature = "preview")]
-            if let Some(preview) = &mut self.preview {
-                preview.timeline_overlay = None;
-            }
         }
         cx.notify();
     }
@@ -400,49 +381,25 @@ impl TodayScreen {
             self.format_utc_range_hm(range),
             self.formatter.duration(span.duration())
         );
-        let mut breakdown = Vec::new();
-        for total in self.state.day.category_totals() {
-            let duration: std::time::Duration = self
-                .state
-                .day
-                .main_track()
-                .iter()
-                .filter_map(|block| {
-                    if let MainBlock::Active {
-                        category,
-                        span: block_span,
-                    } = block
-                    {
-                        (*category == total.category).then(|| block_span.overlap(span))
-                    } else {
-                        None
-                    }
-                })
-                .sum();
-            if !duration.is_zero() {
-                breakdown.push(format!(
-                    "{} {}",
-                    self.formatter
-                        .category_name(&self.state.day.category(total.category).name),
-                    self.formatter.duration(duration)
-                ));
-            }
-        }
-        #[cfg(feature = "preview")]
-        if self.preview.is_some()
-            && let Some(parts) = crate::app::shell::preview::selection_breakdown(span)
-        {
-            breakdown = parts
-                .into_iter()
-                .map(|(name, duration)| {
-                    format!(
-                        "{} {}",
-                        self.formatter.category_name(&name),
-                        self.formatter.duration(duration)
-                    )
-                })
-                .collect();
-        }
+        let breakdown = self
+            .state
+            .selection_summary
+            .as_ref()
+            .filter(|summary| summary.range == range)
+            .map(|summary| {
+                summary
+                    .parts
+                    .iter()
+                    .map(|(name, duration)| {
+                        format!(
+                            "{} {}",
+                            self.formatter.category_name(name),
+                            self.formatter.duration(*duration)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         let input_valid = self.state.selection_inputs.as_ref().is_none_or(|inputs| {
             self.state.day.live_time_context().is_some_and(|ctx| {
                 edited_selection_range(
@@ -546,10 +503,6 @@ impl TodayScreen {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.state.selected_range = None;
                         this.state.range_select = None;
-                        #[cfg(feature = "preview")]
-                        if let Some(preview) = &mut this.preview {
-                            preview.timeline_overlay = None;
-                        }
                         this.open_create_annotation_range(range, None, window, cx);
                     })),
                 ),
@@ -795,5 +748,55 @@ impl TodayScreen {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+impl TodayScreen {
+    pub(in crate::app::shell::pages::today) fn sync_selection_summary(&mut self) {
+        let range = self.current_selection();
+        if range
+            == self
+                .state
+                .selection_summary
+                .as_ref()
+                .map(|summary| summary.range)
+        {
+            return;
+        }
+        self.state.selection_summary = range.and_then(|range| {
+            let span = self.state.day.span_for_utc(range)?;
+            let parts = self
+                .state
+                .day
+                .category_totals()
+                .iter()
+                .filter_map(|total| {
+                    let duration: std::time::Duration = self
+                        .state
+                        .day
+                        .main_track()
+                        .iter()
+                        .filter_map(|block| {
+                            if let MainBlock::Active {
+                                category,
+                                span: block_span,
+                            } = block
+                            {
+                                (*category == total.category).then(|| block_span.overlap(span))
+                            } else {
+                                None
+                            }
+                        })
+                        .sum();
+                    (!duration.is_zero()).then(|| {
+                        (
+                            self.state.day.category(total.category).name.clone(),
+                            duration,
+                        )
+                    })
+                })
+                .collect();
+            Some(crate::app::shell::pages::today::state::SelectionSummary { range, parts })
+        });
     }
 }

@@ -228,7 +228,7 @@ impl WeekScreen {
         } else {
             match self.week.state() {
                 WeekLoadState::Loading => self.render_week_loading(ui),
-                WeekLoadState::Failed(error) => self.render_week_failure(ui, error, cx),
+                WeekLoadState::Failed { error, .. } => self.render_week_failure(ui, error, cx),
                 WeekLoadState::Ready(data) if data.is_empty() => {
                     self.render_week_empty(ui, today, cx)
                 }
@@ -248,12 +248,12 @@ impl WeekScreen {
         );
         let content = ui.dashboard_page(head, None).child(body);
 
-        div()
-            .id("week-scroll")
-            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
-                body.track_scroll(scroll)
-            })
-            .flex_1()
+        let body = div().id("week-scroll");
+        #[cfg(feature = "preview")]
+        let body = body.when_some(self.preview_scroll.as_ref(), |body, scroll| {
+            body.track_scroll(scroll)
+        });
+        body.flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()
             .child(content)

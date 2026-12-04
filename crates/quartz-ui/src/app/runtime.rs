@@ -64,7 +64,7 @@ pub(crate) struct ThemeBundle {
     pub(super) components: ThemeSet,
     pub(super) mapping: ComponentMapping,
     #[cfg(feature = "preview")]
-    pub(super) preview: super::system_theme::PreviewTheme,
+    pub(super) preview: super::system_theme::preview::PreviewTheme,
     pub(super) tokens: Rc<Tokens>,
 }
 
@@ -80,7 +80,7 @@ impl ThemeBundle {
             mapping,
             tokens: Rc::new(tokens),
             #[cfg(feature = "preview")]
-            preview: super::system_theme::PreviewTheme::System,
+            preview: super::system_theme::preview::PreviewTheme::System,
         })
     }
 

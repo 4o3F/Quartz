@@ -319,8 +319,13 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             SettingsPreviewSection::All | SettingsPreviewSection::Recording => None,
             _ => Some(self.settings_active_group),
         };
-        self.preview = true;
-        self.preview_item_failed = state == PreviewState::SettingsItemFailed;
+        self.time_zone = Some(jiff::tz::TimeZone::UTC);
+        self.settings.truncate_backup_rows(2);
+        if state == PreviewState::SettingsItemFailed {
+            self.settings.set_general_error_message(
+                crate::format::preview::Msg::SettingsAutostartFailed.into(),
+            );
+        }
         self.preview_scroll = preview_scroll;
         cx.notify();
     }

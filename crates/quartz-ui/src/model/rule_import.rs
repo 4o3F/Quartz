@@ -452,7 +452,7 @@ impl RuleImport {
         };
         match result {
             Ok(response) => {
-                session.preview = PreviewState::Ready(response);
+                session.preview = PreviewState::Ready(response.into());
             }
             Err(error) => {
                 if let LoadDataErrorCode::Protocol(ErrorKind::RuleSetStale {

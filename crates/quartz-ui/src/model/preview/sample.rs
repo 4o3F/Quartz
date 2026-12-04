@@ -1,5 +1,4 @@
-//! Mock data for one plausible workday, for the preview window and screenshots until the protocol
-//! mapping exists. It goes through the same [`Day::new`] validation real data will.
+//! Fixed workday data validated through the normal Day construction path.
 
 use std::{collections::BTreeMap, num::NonZeroU32, ops::Range, time::Duration};
 

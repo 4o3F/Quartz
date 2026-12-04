@@ -506,10 +506,6 @@ impl RulesScreen {
                         },
                     )
                     .child(right_pane);
-                #[cfg(not(feature = "preview"))]
-                let preview_conflict = false;
-                #[cfg(feature = "preview")]
-                let preview_conflict = self.preview_conflict;
                 let banners = if let LoadState::Failed(error) = self.state.rules.tree_state() {
                     Some(
                         self.render_rules_error_block(
@@ -522,19 +518,8 @@ impl RulesScreen {
                         )
                         .into_any_element(),
                     )
-                } else if preview_conflict
-                    || self
-                        .state
-                        .rule_editor
-                        .session()
-                        .is_some_and(|session| session.stale_notice.is_some())
-                {
-                    let version = self
-                        .state
-                        .rule_editor
-                        .session()
-                        .and_then(|session| session.stale_notice)
-                        .map_or(4, |notice| notice.current_version);
+                } else if let Some(notice) = self.state.rule_editor.stale_notice {
+                    let version = notice.current_version;
                     Some(
                         ui.info_bar(
                             InfoBarOptions {
@@ -570,10 +555,7 @@ impl RulesScreen {
                                                 if this.state.rule_editor.is_open() {
                                                     this.reload_rule_editor_stale(cx);
                                                 } else {
-                                                    #[cfg(feature = "preview")]
-                                                    {
-                                                        this.preview_conflict = false;
-                                                    }
+                                                    this.state.rule_editor.stale_notice = None;
                                                     this.reload_rules_tree(cx);
                                                 }
                                             }),
@@ -618,12 +600,12 @@ impl RulesScreen {
                 .child(self.render_unclassified_section(ui, cx)),
         };
 
-        div()
-            .id("rules-scroll")
-            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
-                body.track_scroll(scroll)
-            })
-            .flex_1()
+        let body = div().id("rules-scroll");
+        #[cfg(feature = "preview")]
+        let body = body.when_some(self.preview_scroll.as_ref(), |body, scroll| {
+            body.track_scroll(scroll)
+        });
+        body.flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()
             .child(content)

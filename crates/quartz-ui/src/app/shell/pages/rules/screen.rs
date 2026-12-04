@@ -1,8 +1,10 @@
 //! Rules page entity, with its own focus, inputs, tasks and rendering.
 
+#[cfg(feature = "preview")]
+use gpui_kit::ScrollHandle;
 use gpui_kit::{
-    Context, FocusHandle, IntoElement, ParentElement as _, Render, ScrollHandle, Styled as _,
-    Window, component::ThemeMode, div,
+    Context, FocusHandle, IntoElement, ParentElement as _, Render, Styled as _, Window,
+    component::ThemeMode, div,
 };
 use quartz_protocol::topic::LocalDate;
 
@@ -42,11 +44,8 @@ pub(crate) struct RulesScreen {
     pub(super) placement: PanelPlacement,
     pub(super) link: Option<Link>,
     pub(super) focus: FocusHandle,
+    #[cfg(feature = "preview")]
     pub(super) preview_scroll: Option<ScrollHandle>,
-    #[cfg(feature = "preview")]
-    pub(super) preview: bool,
-    #[cfg(feature = "preview")]
-    pub(super) preview_conflict: bool,
 }
 
 impl RulesScreen {
@@ -105,11 +104,8 @@ impl RulesScreen {
             placement: PanelPlacement::Closed,
             link: None,
             focus: cx.focus_handle(),
+            #[cfg(feature = "preview")]
             preview_scroll: None,
-            #[cfg(feature = "preview")]
-            preview: false,
-            #[cfg(feature = "preview")]
-            preview_conflict: false,
         }
     }
 

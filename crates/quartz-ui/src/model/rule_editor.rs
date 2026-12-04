@@ -2,6 +2,9 @@
 //! debounced validation generations, 7-day preview gating, stale-version recovery, and dirty-leave
 //! confirmation without GPUI dependencies.
 
+#[cfg(feature = "preview")]
+mod preview;
+
 use std::{fmt, time::Duration};
 
 use jiff::ToSpan as _;
@@ -483,8 +486,37 @@ pub(crate) enum ValidationState {
 pub(crate) enum PreviewState {
     Idle,
     Loading(LoadProgress),
-    Ready(wire::rules::RulesPreviewResponse),
+    Ready(RulePreviewReport),
     Failed(LoadDataError),
+}
+
+/// Sections of a rule preview report, including an optional sample table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RulePreviewReport {
+    pub(crate) rules: Vec<wire::rules::RulePreviewStatistics>,
+    pub(crate) totals: wire::rules::RulePreviewTotals,
+    pub(crate) document_change_count: u64,
+    pub(crate) further_hidden_count: u64,
+    pub(crate) samples: Option<RulePreviewSamples>,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RulePreviewSamples {
+    pub(crate) rows: Vec<wire::rules::RulePreviewSample>,
+    pub(crate) truncated: bool,
+}
+impl From<wire::rules::RulesPreviewResponse> for RulePreviewReport {
+    fn from(response: wire::rules::RulesPreviewResponse) -> Self {
+        Self {
+            rules: response.rules,
+            totals: response.totals,
+            document_change_count: response.document_change_count,
+            further_hidden_count: response.further_hidden_count,
+            samples: Some(RulePreviewSamples {
+                rows: response.samples,
+                truncated: response.samples_truncated,
+            }),
+        }
+    }
 }
 
 /// Inline stale-version conflict notice returned when `base_version` is outdated.
@@ -571,7 +603,6 @@ pub(crate) struct RuleEditorSession {
     pub(crate) preview: PreviewState,
     pub(crate) preview_range: Option<(LocalDate, LocalDate)>,
     pub(crate) saving: MutationActivity,
-    pub(crate) stale_notice: Option<StaleNotice>,
     pub(crate) save_error: Option<LoadDataError>,
     pub(crate) leave_confirm: LeaveConfirmation,
 }
@@ -588,7 +619,6 @@ impl fmt::Debug for RuleEditorSession {
             .field("preview", &self.preview)
             .field("preview_range", &self.preview_range)
             .field("saving", &self.saving)
-            .field("stale_notice", &self.stale_notice)
             .field("leave_confirm", &self.leave_confirm)
             .finish_non_exhaustive()
     }
@@ -636,6 +666,7 @@ impl RuleEditorSession {
 #[derive(Debug, Default)]
 pub(crate) struct RuleEditor {
     session: Option<RuleEditorSession>,
+    pub(crate) stale_notice: Option<StaleNotice>,
     load_generation: EditorGeneration,
     buffer_generation: EditorGeneration,
     preview_generation: EditorGeneration,
@@ -683,6 +714,7 @@ impl RuleEditor {
         self.preview_generation = self.preview_generation.next();
         self.save_generation = self.save_generation.next();
         let request_key = key.clone();
+        self.stale_notice = None;
         self.session = Some(RuleEditorSession {
             mode: RuleEditorMode::EditExisting {
                 key,
@@ -697,7 +729,6 @@ impl RuleEditor {
             preview: PreviewState::Idle,
             preview_range: None,
             saving: MutationActivity::Idle,
-            stale_notice: None,
             save_error: None,
             leave_confirm: LeaveConfirmation::Idle,
         });
@@ -716,6 +747,7 @@ impl RuleEditor {
         let parent = default_parent_for_kind(tree, kind);
         let key = DEFAULT_NEW_SET_KEY.to_owned();
         let template = template_for_kind(&key, kind, parent.as_deref());
+        self.stale_notice = None;
         self.session = Some(RuleEditorSession {
             mode: RuleEditorMode::CreateNew {
                 key,
@@ -733,7 +765,6 @@ impl RuleEditor {
             preview: PreviewState::Idle,
             preview_range: None,
             saving: MutationActivity::Idle,
-            stale_notice: None,
             save_error: None,
             leave_confirm: LeaveConfirmation::Idle,
         });
@@ -804,6 +835,7 @@ preset = "title_hidden"
         } else {
             ValidationState::Idle
         };
+        self.stale_notice = None;
         self.session = Some(RuleEditorSession {
             mode: RuleEditorMode::CreateNew {
                 key,
@@ -821,7 +853,6 @@ preset = "title_hidden"
             preview: PreviewState::Idle,
             preview_range: None,
             saving: MutationActivity::Idle,
-            stale_notice: None,
             save_error: None,
             leave_confirm: LeaveConfirmation::Idle,
         });
@@ -863,6 +894,7 @@ preset = "title_hidden"
         } else {
             ValidationState::Idle
         };
+        self.stale_notice = None;
         self.session = Some(RuleEditorSession {
             mode: RuleEditorMode::CreateNew {
                 key,
@@ -880,7 +912,6 @@ preset = "title_hidden"
             preview: PreviewState::Idle,
             preview_range: None,
             saving: MutationActivity::Idle,
-            stale_notice: None,
             save_error: None,
             leave_confirm: LeaveConfirmation::Idle,
         });
@@ -912,7 +943,7 @@ preset = "title_hidden"
                 session.saved_text = response.text;
                 session.dirty = DirtyState::Clean;
                 session.load_state = EditorLoadState::Ready;
-                session.stale_notice = None;
+                self.stale_notice = None;
                 session.save_error = None;
                 session.preview = PreviewState::Idle;
                 session.preview_range = None;
@@ -986,7 +1017,7 @@ preset = "title_hidden"
             session.text = rebuild_create_template(key, *kind, parent.as_deref(), template_source);
         }
         session.dirty = DirtyState::Dirty;
-        session.stale_notice = None;
+        self.stale_notice = None;
         session.save_error = None;
         session.preview = PreviewState::Idle;
         session.preview_range = None;
@@ -1048,7 +1079,7 @@ preset = "title_hidden"
             session.text = template_for_kind(key, *kind, parent.as_deref());
         }
         session.dirty = DirtyState::Dirty;
-        session.stale_notice = None;
+        self.stale_notice = None;
         session.save_error = None;
         session.preview = PreviewState::Idle;
         session.preview_range = None;
@@ -1108,7 +1139,7 @@ preset = "title_hidden"
             session.text = rebuild_create_template(key, *kind, parent.as_deref(), template_source);
         }
         session.dirty = DirtyState::Dirty;
-        session.stale_notice = None;
+        self.stale_notice = None;
         session.save_error = None;
         session.preview = PreviewState::Idle;
         session.preview_range = None;
@@ -1160,7 +1191,7 @@ preset = "title_hidden"
         session.leave_confirm = LeaveConfirmation::Idle;
         self.buffer_generation = self.buffer_generation.next();
         self.preview_generation = self.preview_generation.next();
-        if session.stale_notice.is_some() || !session.has_valid_key() {
+        if self.stale_notice.is_some() || !session.has_valid_key() {
             session.validation = ValidationState::Idle;
             return RuleEditorEffect::None;
         }
@@ -1180,7 +1211,7 @@ preset = "title_hidden"
             return RuleEditorEffect::None;
         };
         if !matches!(session.load_state, EditorLoadState::Ready)
-            || session.stale_notice.is_some()
+            || self.stale_notice.is_some()
             || !session.has_valid_key()
         {
             return RuleEditorEffect::None;
@@ -1223,7 +1254,7 @@ preset = "title_hidden"
                 LoadDataErrorCode::Protocol(ErrorKind::RuleSetStale {
                     current_version, ..
                 }) => {
-                    session.stale_notice = Some(StaleNotice {
+                    self.stale_notice = Some(StaleNotice {
                         current_version: current_version.0,
                     });
                     session.validation = ValidationState::Failed(error);
@@ -1252,7 +1283,7 @@ preset = "title_hidden"
         };
         matches!(session.load_state, EditorLoadState::Ready)
             && matches!(session.validation, ValidationState::Valid)
-            && session.stale_notice.is_none()
+            && self.stale_notice.is_none()
             && session.saving == MutationActivity::Idle
             && !matches!(session.preview, PreviewState::Loading(_))
             && session.has_valid_key()
@@ -1329,7 +1360,7 @@ preset = "title_hidden"
         };
         match result {
             Ok(response) => {
-                session.preview = PreviewState::Ready(response);
+                session.preview = PreviewState::Ready(response.into());
             }
             Err(error) => {
                 if let LoadDataErrorCode::Protocol(ErrorKind::RuleSetStale {
@@ -1337,7 +1368,7 @@ preset = "title_hidden"
                     ..
                 }) = error.code()
                 {
-                    session.stale_notice = Some(StaleNotice {
+                    self.stale_notice = Some(StaleNotice {
                         current_version: current_version.0,
                     });
                 }
@@ -1354,7 +1385,7 @@ preset = "title_hidden"
         };
         matches!(session.load_state, EditorLoadState::Ready)
             && session.saving == MutationActivity::Idle
-            && session.stale_notice.is_none()
+            && self.stale_notice.is_none()
             && !matches!(session.validation, ValidationState::Invalid { .. })
             && session.has_valid_key()
     }
@@ -1367,7 +1398,7 @@ preset = "title_hidden"
         };
         if !matches!(session.load_state, EditorLoadState::Ready)
             || session.saving == MutationActivity::Busy
-            || session.stale_notice.is_some()
+            || self.stale_notice.is_some()
             || matches!(session.validation, ValidationState::Invalid { .. })
         {
             return RuleEditorEffect::None;
@@ -1417,6 +1448,7 @@ preset = "title_hidden"
             Ok(_) => {
                 let saved_key = session.key().to_owned();
                 self.session = None;
+                self.stale_notice = None;
                 SaveOutcome::Saved { key: saved_key }
             }
             Err(error) => {
@@ -1425,7 +1457,7 @@ preset = "title_hidden"
                         current_version,
                         ..
                     }) => {
-                        session.stale_notice = Some(StaleNotice {
+                        self.stale_notice = Some(StaleNotice {
                             current_version: current_version.0,
                         });
                         session.save_error = None;
@@ -1465,7 +1497,7 @@ preset = "title_hidden"
                 self.buffer_generation = self.buffer_generation.next();
                 self.preview_generation = self.preview_generation.next();
                 session.load_state = EditorLoadState::Loading;
-                session.stale_notice = None;
+                self.stale_notice = None;
                 session.save_error = None;
                 session.validation = ValidationState::Idle;
                 session.preview = PreviewState::Idle;
@@ -1477,7 +1509,7 @@ preset = "title_hidden"
                 }
             }
             RuleEditorMode::CreateNew { .. } => {
-                session.stale_notice = None;
+                self.stale_notice = None;
                 session.save_error = None;
                 RuleEditorEffect::None
             }
@@ -1507,7 +1539,7 @@ preset = "title_hidden"
                 session.saved_text = response.text;
                 session.dirty = DirtyState::Clean;
                 session.load_state = EditorLoadState::Ready;
-                session.stale_notice = None;
+                self.stale_notice = None;
                 session.save_error = None;
                 session.preview = PreviewState::Idle;
                 session.preview_range = None;
@@ -1543,6 +1575,7 @@ preset = "title_hidden"
         match session.dirty {
             DirtyState::Clean => {
                 self.session = None;
+                self.stale_notice = None;
                 LeaveDecision::Proceed(target)
             }
             DirtyState::Dirty => {
@@ -1573,6 +1606,7 @@ preset = "title_hidden"
             }
         };
         self.session = None;
+        self.stale_notice = None;
         Some(target)
     }
 }
@@ -1660,6 +1694,20 @@ fn toml_basic_string(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn stale_notice_does_not_open_a_pane_and_opening_an_editor_clears_it() {
+        let mut editor = RuleEditor::new();
+        editor.stale_notice = Some(StaleNotice { current_version: 4 });
+        assert!(!editor.is_open());
+        let _ = editor.open_edit(
+            "user.example".into(),
+            wire::rules::RuleKind::Classification,
+            3,
+        );
+        assert!(editor.is_open());
+        assert!(editor.stale_notice.is_none());
+    }
+
     use super::*;
     #[test]
     fn privacy_draft_matches_selected_subject_and_requires_editor_save() {
@@ -2065,7 +2113,7 @@ mod tests {
         assert_eq!(outcome, SaveOutcome::Failed);
         assert!(editor.is_open(), "stale save keeps editor open");
         assert_eq!(
-            editor.session().expect("open").stale_notice,
+            editor.stale_notice,
             Some(StaleNotice { current_version: 4 })
         );
         assert!(!editor.can_save(), "save blocked until reloaded");
@@ -2094,7 +2142,7 @@ mod tests {
         );
         assert!(matches!(after_reload, RuleEditorEffect::Validate { .. }));
         assert_eq!(editor.session().expect("open").base_version(), 4);
-        assert_eq!(editor.session().expect("open").stale_notice, None);
+        assert_eq!(editor.stale_notice, None);
     }
 
     #[test]

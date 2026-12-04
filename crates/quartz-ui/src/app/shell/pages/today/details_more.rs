@@ -74,7 +74,7 @@ impl TodayScreen {
         if state.busy {
             return;
         }
-        let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
+        let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
             return;
         };
         state.busy = true;

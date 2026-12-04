@@ -630,3 +630,95 @@ Deno.test("architecture allows non-production tokio and core scheduling", () => 
     [],
   );
 });
+
+Deno.test("UI rejects is_preview outside preview modules, including feature-gated code", () => {
+  for (
+    const file of [
+      "app/shell/pages/today/state.rs",
+      "model/day.rs",
+      "app/preview_helpers.rs",
+      "app/shell/pages/rules/rule_editor/preview.rs",
+    ]
+  ) {
+    const path = `crates/quartz-ui/src/${file}`;
+    equal(
+      sourceViolations([{
+        path,
+        content: `#[cfg(feature = "preview")]
+fn render(is_preview: bool) {}`,
+      }]),
+      [
+        `${path}:2: is_preview belongs in preview modules; inject model fixtures instead`,
+      ],
+    );
+  }
+});
+
+Deno.test("UI accepts explicit preview modules and ignores comments, literals and inline tests", () => {
+  const paths = [
+    "app/preview.rs",
+    "app/preview/tests.rs",
+    "app/shell/preview.rs",
+    "app/shell/preview/fixtures.rs",
+    "app/system_theme/preview.rs",
+    "app/widgets/preview/gallery.rs",
+    "format/preview.rs",
+    "model/preview/sample.rs",
+    "app/shell/pages/today/preview.rs",
+    "model/day/live/preview.rs",
+  ];
+  equal(
+    sourceViolations(paths.map((path) => ({
+      path: `crates/quartz-ui/src/${path}`,
+      content: "fn render(is_preview: bool) {}",
+    }))),
+    [],
+  );
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-ui/src/app/shell/pages/today/state.rs",
+      content: `// is_preview
+const TEXT: &str = r#"is_preview"#;
+#[cfg(test)] mod tests { fn render(is_preview: bool) {} }
+fn render(is_previewing: bool) {}`,
+    }, {
+      path: "crates/quartz-core/src/core/app.rs",
+      content: "fn render(is_preview: bool) {}",
+    }]),
+    [],
+  );
+});
+
+Deno.test("UI guard still checks production code after an inline test module", () => {
+  const path = "crates/quartz-ui/src/app/shell/pages/today/state.rs";
+  equal(
+    sourceViolations([{
+      path,
+      content:
+        "#[cfg(test)] mod tests { fn render(is_preview: bool) {} }\nfn render(is_preview: bool) {}",
+    }]),
+    [`${path}:2: is_preview belongs in preview modules; inject model fixtures instead`],
+  );
+});
+
+Deno.test("UI guard rejects removed gallery switches under their former names", () => {
+  for (
+    const name of [
+      "is_focus_preview",
+      "is_policy_preview",
+      "preview_conflict",
+      "preview_item_failed",
+    ]
+  ) {
+    const path = "crates/quartz-ui/src/app/shell/pages/example/view.rs";
+    equal(
+      sourceViolations([{
+        path,
+        content: `fn render() { if self.${name} {} }`,
+      }]),
+      [
+        `${path}:1: ${name} belongs in preview modules; inject model fixtures instead`,
+      ],
+    );
+  }
+});

@@ -325,6 +325,37 @@ function moduleRemappingViolations(path: string, code: string): string[] {
   return violations;
 }
 
+/** Gallery fixtures are restricted to these modules and their child files. */
+const uiPreviewModules = [
+  "app/preview",
+  "app/shell/preview",
+  "app/system_theme/preview",
+  "app/widgets/preview",
+  "format/preview",
+  "app/shell/pages/categories/preview",
+  "app/shell/pages/rules/preview",
+  "app/shell/pages/selfreg/preview",
+  "app/shell/pages/settings/preview",
+  "app/shell/pages/settings/view/selfreg/preview",
+  "app/shell/pages/today/preview",
+  "app/shell/pages/week/preview",
+  "model/preview",
+  "model/day/preview",
+  "model/day/live/preview",
+  "model/rule_editor/preview",
+  "model/settings/preview",
+  "model/week/preview",
+];
+
+function isUiPreviewModule(path: string): boolean {
+  const prefix = "crates/quartz-ui/src/";
+  if (!path.startsWith(prefix)) return false;
+  const relative = path.slice(prefix.length);
+  return uiPreviewModules.some((module) =>
+    relative === `${module}.rs` || relative.startsWith(`${module}/`)
+  );
+}
+
 /** Check source boundaries, GPUI-free models, P3, root facades (G2) and shell size (G3). */
 export function sourceViolations(sources: readonly RustSource[]): string[] {
   const violations: string[] = [];
@@ -347,6 +378,20 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
     }
     const code = rustCode(source.content);
     violations.push(...moduleRemappingViolations(source.path, code));
+    if (crate === "quartz-ui" && !isUiPreviewModule(source.path)) {
+      const production = productionCode(code).code;
+      for (
+        const match of production.matchAll(
+          /\b(?:is_preview|is_focus_preview|is_policy_preview|preview_conflict|preview_item_failed)\b/g,
+        )
+      ) {
+        violations.push(
+          `${location(source.path, production, match.index)}: ${
+            match[0]
+          } belongs in preview modules; inject model fixtures instead`,
+        );
+      }
+    }
     const forbidden: { pattern: RegExp; reason: string }[] = [];
     if (source.path.startsWith("crates/quartz-ui/src/model/")) {
       forbidden.push({

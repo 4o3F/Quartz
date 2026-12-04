@@ -120,7 +120,12 @@ impl SelfRegScreen {
             .child(head)
             .child(self.render_policy_stats(ui, policy))
             .child(self.render_group_detail_members(ui, policy, cx));
-        if self.selfreg_view.is_policy_preview() || self.selfreg.policies.history.is_some() {
+        if self.selfreg.policies.history.is_some()
+            || self
+                .selfreg_view
+                .policy_cards
+                .contains_key(&policy.definition.id)
+        {
             card = card.child(self.render_policy_history(ui, policy));
         }
         card.into_any_element()

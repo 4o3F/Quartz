@@ -345,9 +345,9 @@ impl Widgets<'_> {
                     Density::Standard,
                     self.palette.text_primary,
                     if selected {
-                        super::super::icons::IconVariant::Selected
+                        crate::app::icons::IconVariant::Selected
                     } else {
-                        super::super::icons::IconVariant::Regular
+                        crate::app::icons::IconVariant::Regular
                     },
                 )
             })

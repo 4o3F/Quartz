@@ -2,8 +2,24 @@
 
 use quartz_protocol as wire;
 
-use crate::link::LoadDataError;
+use crate::{format::Msg, link::LoadDataError};
+#[cfg(feature = "preview")]
+mod preview;
 
+/// A settings failure keeps its technical cause and the message shown beside the control.
+#[derive(Debug)]
+struct SettingFailure {
+    error: LoadDataError,
+    message: Msg,
+}
+impl From<LoadDataError> for SettingFailure {
+    fn from(error: LoadDataError) -> Self {
+        Self {
+            error,
+            message: Msg::SettingsSaveFailed,
+        }
+    }
+}
 /// Maximum number of recent backups listed in the Data group.
 pub(crate) const MAX_VISIBLE_BACKUPS: usize = 5;
 /// Maximum number of logical days accepted by a single `data.delete_range` request (03 section 6).
@@ -258,15 +274,19 @@ pub(crate) struct DataInfoView {
     pub(crate) database_bytes: u64,
     pub(crate) logs_path: String,
     pub(crate) backups: Vec<wire::data::BackupEntry>,
+    pub(crate) backup_count: usize,
 }
 
 impl From<wire::data::DataInfoResponse> for DataInfoView {
     fn from(response: wire::data::DataInfoResponse) -> Self {
+        let backups = visible_backups(&response.backups);
+        let backup_count = backups.len();
         Self {
             database_path: response.database_path,
             database_bytes: response.database_bytes,
             logs_path: response.logs_path,
-            backups: visible_backups(&response.backups),
+            backups,
+            backup_count,
         }
     }
 }
@@ -498,7 +518,7 @@ pub(crate) struct SettingsPage {
     load_generation: SettingsGeneration,
     save_generation: SettingsGeneration,
     pending_save: PendingSave,
-    general_error: Option<LoadDataError>,
+    general_error: Option<SettingFailure>,
     general_change: Option<GeneralSettingChange>,
     recording_error: Option<LoadDataError>,
     retention_confirm: RetentionConfirm,
@@ -597,8 +617,13 @@ impl SettingsPage {
 
     /// Inline error shown inside the General card after a failed update.
     #[must_use]
-    pub(crate) const fn general_error(&self) -> Option<&LoadDataError> {
-        self.general_error.as_ref()
+    pub(crate) fn general_error(&self) -> Option<&LoadDataError> {
+        self.general_error.as_ref().map(|failure| &failure.error)
+    }
+    pub(crate) fn general_error_message(&self) -> Msg {
+        self.general_error
+            .as_ref()
+            .map_or(Msg::SettingsSaveFailed, |failure| failure.message)
     }
 
     /// Inline error shown inside the Recording card after a failed retention update.
@@ -769,7 +794,7 @@ impl SettingsPage {
             }
             Err(error) => {
                 if matches!(self.state, SettingsLoadState::Ready(_)) {
-                    self.general_error = Some(error);
+                    self.general_error = Some(error.into());
                 } else {
                     self.state = SettingsLoadState::Failed(error);
                 }
@@ -1010,7 +1035,7 @@ impl SettingsPage {
             Err(error) => {
                 self.state = SettingsLoadState::Ready(previous);
                 match group {
-                    SaveGroup::General => self.general_error = Some(error),
+                    SaveGroup::General => self.general_error = Some(error.into()),
                     SaveGroup::Recording => self.recording_error = Some(error),
                 }
             }

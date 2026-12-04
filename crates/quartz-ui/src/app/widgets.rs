@@ -26,16 +26,11 @@ mod buttons;
 mod control;
 mod feedback;
 mod forms;
-#[cfg(feature = "preview")]
-mod gallery;
 mod layout;
 mod navigation;
+#[cfg(feature = "preview")]
+mod preview;
 mod surfaces;
-#[cfg(feature = "preview")]
-mod templates;
-
-#[cfg(feature = "preview")]
-pub(crate) use feedback::StatOptions;
 
 pub(crate) use buttons::{ButtonStyle, ControlState};
 pub(crate) use control::{Button, ControlDiv};

@@ -481,3 +481,31 @@ fn navigation_guard_blocks_busy_selfreg_even_without_a_dirty_form() {
     );
     assert!(page.selfreg_view.leave.is_none());
 }
+
+#[test]
+fn an_injected_display_clock_and_labels_do_not_change_the_observed_time() {
+    let mut page = enabled();
+    page.selfreg.display_at = 75_780_000;
+    page.selfreg_view.time_pattern = Some("%H:%M".into());
+    assert_eq!(page.deadline_time(75_780_000), "21:03");
+    page.selfreg_view
+        .time_labels
+        .insert(75_780_000, "Observed at 21:14".into());
+    assert_eq!(page.deadline_time(75_780_000), "Observed at 21:14");
+    assert_eq!(page.selfreg.display_at, 75_780_000);
+}
+#[test]
+fn review_debug_does_not_expose_entry_text() {
+    let review = ReviewTimeline {
+        settlement: "private settlement".into(),
+        entries: vec![ReviewEntry {
+            time: "19:12".into(),
+            kind: Msg::SelfregHistoryRecord,
+            text: "private document title".into(),
+            source: "private source".into(),
+        }],
+    };
+    let debug = format!("{review:?}");
+    assert!(!debug.contains("private"));
+    assert!(debug.contains("entries: 1"));
+}

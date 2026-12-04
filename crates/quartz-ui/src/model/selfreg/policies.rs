@@ -957,11 +957,7 @@ impl SelfRegPage {
         }
         dates.into_iter().rev().take(7).collect()
     }
-    pub(crate) fn group_member_satisfied(
-        &self,
-        member: &wire::selfreg::PolicyState,
-        preview: bool,
-    ) -> bool {
+    pub(crate) fn group_member_satisfied(&self, member: &wire::selfreg::PolicyState) -> bool {
         let date = self.policy_date();
         let result = self.snapshot.as_ref().and_then(|snapshot| {
             self.policies
@@ -975,7 +971,6 @@ impl SelfRegPage {
                             && entry.result == wire::selfreg::PolicyCheckResult::Satisfied
                     })
             })
-            || preview && member.latest_satisfied
     }
     pub(crate) fn finish_rule_choices(
         &mut self,

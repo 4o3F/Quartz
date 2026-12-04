@@ -3,7 +3,7 @@
 use std::{num::NonZeroU32, time::Duration};
 
 #[cfg(any(test, feature = "preview"))]
-use super::rule::RuleId;
+use super::preview::rule::RuleId;
 
 use super::{application::AppId, category::CategoryId, time::TimeSpan};
 

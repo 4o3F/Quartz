@@ -28,8 +28,8 @@ use super::{
 use crate::{
     format::{Formatter, Msg},
     layout::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH},
+    model::preview::sample::SampleDay,
     model::{DetailsSubject, SegmentId},
-    sample::SampleDay,
     text_scale::{LiveTextScale, ReadTextScaleError, TextScale, TextScaleSource},
 };
 
@@ -524,7 +524,7 @@ pub struct PreviewOptions {
     /// Overrides the Windows "Text size" setting; `None` follows the system.
     pub text_scale: Option<TextScale>,
     /// Forces solid Mica fallback or fixed system high contrast colors for screenshots.
-    pub material: super::system_theme::PreviewTheme,
+    pub material: super::system_theme::preview::PreviewTheme,
 }
 
 /// A positive screenshot offset scrolls down; GPUI clamps it to the laid-out content range.

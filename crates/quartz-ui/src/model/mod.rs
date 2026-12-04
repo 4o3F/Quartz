@@ -9,9 +9,10 @@ mod day;
 mod details;
 pub(crate) mod live_details;
 mod palette;
+#[cfg(any(test, feature = "preview"))]
+pub(crate) mod preview;
 mod progress;
 mod ranking;
-mod rule;
 pub(crate) mod rule_editor;
 pub(crate) mod rule_import;
 pub(crate) mod rules;
@@ -39,29 +40,29 @@ pub(crate) use annotation_editor::{
 };
 pub(crate) use application::{AppId, AppInfo, Glyph};
 pub(crate) use category::{BuiltinCategory, Category, CategoryId, CategoryName, Tendency};
-#[cfg(feature = "preview")]
-pub(crate) use day::EARLIER_DAYS;
 #[cfg(windows)]
 pub(crate) use day::PendingAwaySpan;
-pub(crate) use day::{Day, DaySource};
+#[cfg(feature = "preview")]
+pub(crate) use day::preview::EARLIER_DAYS;
 #[cfg(any(test, feature = "preview"))]
-pub(crate) use day::{DayParts, EarlierDays};
+pub(crate) use day::preview::{DayParts, EarlierDays};
+pub(crate) use day::{Day, DaySource};
 pub(crate) use details::DetailsSubject;
-#[cfg(all(windows, any(test, feature = "preview")))]
-pub(crate) use details::{BarDay, Details};
 #[cfg(windows)]
 pub(crate) use palette::PaletteSlotMap;
 pub(crate) use palette::{CategoryColor, PaletteSlot};
+#[cfg(all(windows, any(test, feature = "preview")))]
+pub(crate) use preview::details::{BarDay, Details};
+#[cfg(all(windows, any(test, feature = "preview")))]
+pub(crate) use preview::rule::Explanation;
+#[cfg(any(test, feature = "preview"))]
+pub(crate) use preview::rule::RuleCondition;
+#[cfg(any(test, feature = "preview"))]
+pub(crate) use preview::rule::{Rule, RuleField, RuleId, RuleOperator};
 pub(crate) use progress::{LoadProgress, ProgressUpdate, QueryProgress};
 #[cfg(windows)]
 pub(crate) use ranking::RankKey;
 pub(crate) use ranking::{DocumentId, DocumentMeta, RankLabel, RankRow, RankingKind};
-#[cfg(all(windows, any(test, feature = "preview")))]
-pub(crate) use rule::Explanation;
-#[cfg(any(test, feature = "preview"))]
-pub(crate) use rule::RuleCondition;
-#[cfg(any(test, feature = "preview"))]
-pub(crate) use rule::{Rule, RuleField, RuleId, RuleOperator};
 pub(crate) use rule_editor::DiagnosticCodeKind;
 #[cfg(windows)]
 pub(crate) use rule_editor::{

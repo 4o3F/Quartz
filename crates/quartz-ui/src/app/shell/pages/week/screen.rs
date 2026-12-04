@@ -1,11 +1,11 @@
 //! Week page entity, including query state, focus and local rendering.
 
 #[cfg(feature = "preview")]
-use std::time::Duration;
+use gpui_kit::ScrollHandle;
 
 use gpui_kit::{
     Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    ScrollHandle, Styled as _, Window, div,
+    Styled as _, Window, div,
 };
 use quartz_protocol::topic::LocalDate;
 
@@ -42,9 +42,8 @@ pub(crate) struct WeekScreen<Focus = FocusHandle> {
     pub(super) categories: Option<CategoryCatalog>,
     pub(super) link: Option<Link>,
     focus: Focus,
-    pub(super) preview_scroll: Option<ScrollHandle>,
     #[cfg(feature = "preview")]
-    pub(super) preview: bool,
+    pub(super) preview_scroll: Option<ScrollHandle>,
 }
 
 impl WeekScreen {
@@ -178,9 +177,8 @@ impl<Focus> WeekScreen<Focus> {
             categories: None,
             link: None,
             focus,
-            preview_scroll: None,
             #[cfg(feature = "preview")]
-            preview: false,
+            preview_scroll: None,
         }
     }
 
@@ -226,21 +224,14 @@ impl<Focus> WeekScreen<Focus> {
                     Msg::WeekTotal,
                     &[Arg::Duration.with(&formatter.duration(data.total_active))],
                 ),
-                WeekLoadState::Failed(_) => {
-                    #[cfg(feature = "preview")]
-                    if self.preview {
-                        return format!(
-                            "{range} · {}",
-                            formatter.text_with(
-                                Msg::WeekTotal,
-                                &[Arg::Duration.with(
-                                    &formatter.duration(Duration::from_secs((32 * 60 + 3) * 60))
-                                )]
-                            )
-                        );
-                    }
-                    String::new()
-                }
+                WeekLoadState::Failed { total_active, .. } => total_active
+                    .map(|total| {
+                        formatter.text_with(
+                            Msg::WeekTotal,
+                            &[Arg::Duration.with(&formatter.duration(total))],
+                        )
+                    })
+                    .unwrap_or_default(),
             };
             if status.is_empty() {
                 range
@@ -386,12 +377,13 @@ mod tests {
         assert_eq!(page.subtitle(), Some(range));
         #[cfg(feature = "preview")]
         {
-            page.preview = true;
+            page.week
+                .set_failure_total(std::time::Duration::from_secs((32 * 60 + 3) * 60));
             assert!(
                 page.subtitle().expect("preview subtitle").contains(
                     &page
                         .formatter
-                        .duration(Duration::from_secs((32 * 60 + 3) * 60))
+                        .duration(std::time::Duration::from_secs((32 * 60 + 3) * 60))
                 )
             );
         }
@@ -405,7 +397,10 @@ mod tests {
         let WeekLoadState::Ready(data) = ready.week.state() else {
             panic!("week preview loads its fixture");
         };
-        assert_eq!(data.total_active, Duration::from_secs((32 * 60 + 3) * 60));
+        assert_eq!(
+            data.total_active,
+            std::time::Duration::from_secs((32 * 60 + 3) * 60)
+        );
         assert_eq!(data.days.len(), crate::model::WEEK_DAY_COUNT);
         assert!(data.days.first().expect("Monday").focus_share.is_some());
         assert_eq!(
@@ -428,7 +423,9 @@ mod tests {
 
         let mut failed = page();
         failed.configure_week_unavailable_preview(failed.today, Weekday::Monday, false);
-        assert!(matches!(failed.week.state(), WeekLoadState::Failed(error)
-            if error.code().to_string() == "timeout"));
+        assert!(
+            matches!(failed.week.state(), WeekLoadState::Failed { error, .. }
+            if error.code().to_string() == "timeout")
+        );
     }
 }

@@ -97,7 +97,7 @@ impl SettingsScreen {
                     .flex_col()
                     .w_full()
                     .child(self.render_db_location_row(ui, info, cx))
-                    .child(self.render_backups_section(ui, &info.backups, cx))
+                    .child(self.render_backups_section(ui, &info.backups, info.backup_count, cx))
                     .child(self.render_compact_section(ui, cx))
                     .child(self.render_delete_range_section(ui, cx)),
             )
@@ -156,6 +156,7 @@ impl SettingsScreen {
         &self,
         ui: &Widgets<'_>,
         backups: &[wire::data::BackupEntry],
+        backup_count: usize,
         cx: &Context<Self>,
     ) -> Div {
         let space = &ui.metrics.space;
@@ -221,98 +222,87 @@ impl SettingsScreen {
         let summary = self.formatter.text_with(
             Msg::SettingsBackupSummary,
             &[
-                Arg::Count.with(&backups.len().to_string()),
+                Arg::Count.with(&backup_count.to_string()),
                 Arg::Value.with(&latest),
             ],
         );
-        #[cfg(feature = "preview")]
-        let visible_count = if self.preview { 2 } else { backups.len() };
-        #[cfg(not(feature = "preview"))]
-        let visible_count = backups.len();
-        let list: AnyElement =
-            if backups.is_empty() {
-                div()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_tertiary)
-                    .child(self.formatter.text(Msg::SettingsDataBackupEmpty))
-                    .into_any_element()
-            } else {
-                div()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .bg(palette.fill_card_secondary)
-                    .children(backups.iter().take(visible_count).enumerate().map(
-                        |(index, entry)| {
-                            let kind_text = self.formatter.text(match entry.kind {
-                                wire::data::BackupKind::Manual => Msg::SettingsDataBackupKindManual,
-                                wire::data::BackupKind::Migration => {
-                                    Msg::SettingsDataBackupKindMigration
-                                }
-                            });
-                            let timestamp = zone.as_ref().and_then(|zone| {
-                                self.formatter
-                                    .backup_timestamp(entry.created_utc_ms, zone, hour_cycle)
-                                    .and_then(|text| {
-                                        text.split_once('-').map(|(_, rest)| rest.to_owned())
-                                    })
-                            });
-                            let mut row = div()
-                                .flex()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .justify_between()
-                                .gap_x(space.m)
-                                .gap_y(space.xxs)
-                                .pl(ui.metrics.rhythm.card_padding
-                                    + ui.metrics.density(Density::Standard).icon_size
-                                    + space.l)
-                                .pr(ui.metrics.rhythm.card_padding)
-                                .min_h(px(44.))
-                                .py(space.s);
-                            if index > 0 {
-                                row = row.border_t_1().border_color(palette.stroke_divider);
-                            }
-                            row.child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .ramp(ui, Ramp::Caption)
-                                    .font(ui.mono_font())
-                                    .text_color(palette.text_primary)
-                                    .child(entry.file_name.clone()),
-                            )
+        let list: AnyElement = if backups.is_empty() {
+            div()
+                .ramp(ui, Ramp::Caption)
+                .text_color(palette.text_tertiary)
+                .child(self.formatter.text(Msg::SettingsDataBackupEmpty))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .bg(palette.fill_card_secondary)
+                .children(backups.iter().enumerate().map(|(index, entry)| {
+                    let kind_text = self.formatter.text(match entry.kind {
+                        wire::data::BackupKind::Manual => Msg::SettingsDataBackupKindManual,
+                        wire::data::BackupKind::Migration => Msg::SettingsDataBackupKindMigration,
+                    });
+                    let timestamp = zone.as_ref().and_then(|zone| {
+                        self.formatter
+                            .backup_timestamp(entry.created_utc_ms, zone, hour_cycle)
+                            .and_then(|text| text.split_once('-').map(|(_, rest)| rest.to_owned()))
+                    });
+                    let mut row = div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_x(space.m)
+                        .gap_y(space.xxs)
+                        .pl(ui.metrics.rhythm.card_padding
+                            + ui.metrics.density(Density::Standard).icon_size
+                            + space.l)
+                        .pr(ui.metrics.rhythm.card_padding)
+                        .min_h(px(44.))
+                        .py(space.s);
+                    if index > 0 {
+                        row = row.border_t_1().border_color(palette.stroke_divider);
+                    }
+                    row.child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .ramp(ui, Ramp::Caption)
+                            .font(ui.mono_font())
+                            .text_color(palette.text_primary)
+                            .child(entry.file_name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(space.m)
+                            .flex_shrink_0()
+                            .child(ui.chip(ChipTone::Neutral, &kind_text))
                             .child(
                                 div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(space.m)
-                                    .flex_shrink_0()
-                                    .child(ui.chip(ChipTone::Neutral, &kind_text))
-                                    .child(
-                                        div()
-                                            .ramp(ui, Ramp::Caption)
-                                            .tabular_figures()
-                                            .text_color(palette.text_secondary)
-                                            .child(self.formatter.bytes(entry.bytes)),
-                                    )
-                                    .children(timestamp.map(|text| {
-                                        div()
-                                            .ramp(ui, Ramp::Caption)
-                                            .tabular_figures()
-                                            .text_color(palette.text_tertiary)
-                                            .child(text)
-                                    })),
+                                    .ramp(ui, Ramp::Caption)
+                                    .tabular_figures()
+                                    .text_color(palette.text_secondary)
+                                    .child(self.formatter.bytes(entry.bytes)),
                             )
-                        },
-                    ))
-                    .into_any_element()
-            };
+                            .children(timestamp.map(|text| {
+                                div()
+                                    .ramp(ui, Ramp::Caption)
+                                    .tabular_figures()
+                                    .text_color(palette.text_tertiary)
+                                    .child(text)
+                            })),
+                    )
+                }))
+                .into_any_element()
+        };
 
         div()
             .flex()

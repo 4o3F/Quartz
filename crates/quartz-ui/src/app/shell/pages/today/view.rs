@@ -324,12 +324,12 @@ impl TodayScreen {
                         ),
                 ),
         };
-        div()
-            .id("today-scroll")
-            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
-                body.track_scroll(scroll)
-            })
-            .flex_1()
+        let body = div().id("today-scroll");
+        #[cfg(feature = "preview")]
+        let body = body.when_some(self.preview_scroll.as_ref(), |body, scroll| {
+            body.track_scroll(scroll)
+        });
+        body.flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()
             .child(content)
@@ -445,10 +445,7 @@ impl TodayScreen {
                     format!(
                         "{} {}",
                         self.formatter.text(Msg::TodayAnnotationsButton),
-                        self.state.today_annotation_count(
-                            #[cfg(feature = "preview")]
-                            self.preview.is_some()
-                        )
+                        self.state.today_annotation_count()
                     ),
                 );
                 let button = ui.button("today-annotations-open", density, label);
@@ -479,26 +476,8 @@ impl TodayScreen {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let views: [StatCellView; STAT_CELL_COUNT] = {
-            let mut cells = stat_cells(&self.state.today_summary(
-                #[cfg(feature = "preview")]
-                self.preview.as_ref(),
-            ));
+            let mut cells = stat_cells(self.state.day.summary());
             let switches = self.state.day.switches_per_hour();
-            #[cfg(feature = "preview")]
-            let switches = if self
-                .preview
-                .as_ref()
-                .is_some_and(|preview| preview.overview.is_some())
-            {
-                self.state
-                    .today_summary(
-                        #[cfg(feature = "preview")]
-                        self.preview.as_ref(),
-                    )
-                    .switches_per_hour()
-            } else {
-                switches
-            };
             if let Some(cell) = cells.last_mut() {
                 cell.value = StatValue::SwitchesPerHour(switches);
             }

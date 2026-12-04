@@ -23,9 +23,11 @@ use crate::{
     text_scale::TextScale,
     timeline_scale::ScaleFactor,
 };
+#[cfg(feature = "preview")]
+use gpui_kit::ScrollHandle;
 use gpui_kit::{
     AnyElement, App, Bounds, Canvas, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, Styled as _, Window, canvas,
+    IntoElement, ParentElement as _, Pixels, Render, Styled as _, Window, canvas,
     component::ActiveTheme as _, div,
 };
 use std::rc::Rc;
@@ -44,6 +46,7 @@ pub(crate) struct TodayScreen {
     pub(super) live: Option<LivePage>,
     #[cfg(feature = "preview")]
     pub(super) preview: Option<crate::app::shell::preview::PreviewDay>,
+    #[cfg(feature = "preview")]
     pub(super) preview_scroll: Option<ScrollHandle>,
     pub(super) formatter: Formatter,
     pub(super) tokens: Rc<Tokens>,
@@ -104,6 +107,7 @@ impl TodayScreen {
             live: None,
             #[cfg(feature = "preview")]
             preview: None,
+            #[cfg(feature = "preview")]
             preview_scroll: None,
             formatter: context.formatter,
             tokens: context.tokens,
@@ -454,6 +458,7 @@ impl TodayLayerCx<'_> {
 }
 impl Render for TodayScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_selection_summary();
         self.sync_annotation_inputs_if_needed(window, cx);
         self.sync_selection_inputs(window, cx);
         let tokens = self.tokens.clone();
@@ -469,12 +474,5 @@ impl Render for TodayScreen {
             .size_full()
             .track_focus(&self.root_focus)
             .child(self.render_today(&ui, &frame, cx))
-    }
-}
-
-impl TodayScreen {
-    #[cfg(feature = "preview")]
-    pub(in crate::app::shell) fn selected_date(&self) -> quartz_protocol::topic::LocalDate {
-        self.state.day.date()
     }
 }

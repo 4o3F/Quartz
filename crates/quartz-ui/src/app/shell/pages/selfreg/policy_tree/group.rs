@@ -97,9 +97,7 @@ impl SelfRegScreen {
                 ),
             )
         } else {
-            let satisfied = self
-                .selfreg
-                .group_member_satisfied(member, self.selfreg_view.is_policy_preview());
+            let satisfied = self.selfreg.group_member_satisfied(member);
             (
                 ChipTone::Neutral,
                 self.formatter.text(if satisfied {

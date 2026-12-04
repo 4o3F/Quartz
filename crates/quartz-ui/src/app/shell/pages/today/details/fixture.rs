@@ -53,7 +53,7 @@ impl TodayScreen {
                 .child(
                     ui.panel_section(
                         Some(self.formatter.text_with(
-                            Msg::DetailsWhyCategory,
+                            crate::format::preview::Msg::DetailsWhyCategory.into(),
                             &[
                                 Arg::Name.with(&self.formatter.category_name(
                                     &self.state.day.category(details.category).name,
@@ -147,7 +147,7 @@ impl TodayScreen {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
                     .child(self.formatter.text_with(
-                        Msg::DetailsSegmentCount,
+                        crate::format::preview::Msg::DetailsSegmentCount.into(),
                         &[Arg::Count.with(&segments.len().to_string())],
                     ))
                     .into_any_element(),
@@ -217,7 +217,10 @@ impl TodayScreen {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_secondary)
-                .child(self.formatter.text(Msg::DetailsMergedHint)),
+                .child(
+                    self.formatter
+                        .text(crate::format::preview::Msg::DetailsMergedHint.into()),
+                ),
         )
     }
 
@@ -443,7 +446,7 @@ impl TodayScreen {
                                     .whitespace_normal()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(self.formatter.text_with(
-                                        Msg::DetailsRulePriority,
+                                        crate::format::preview::Msg::DetailsRulePriority.into(),
                                         &[
                                             Arg::Rule.with(&why.rule.name),
                                             Arg::Priority.with(&why.rule.priority.to_string()),
@@ -459,7 +462,9 @@ impl TodayScreen {
                                     .rounded(ui.metrics.radius.control)
                                     .bg(palette.status_success_bg)
                                     .text_color(palette.status_success)
-                                    .child(self.formatter.text(Msg::DetailsEffective)),
+                                    .child(self.formatter.text(
+                                        crate::format::preview::Msg::DetailsEffective.into(),
+                                    )),
                             ),
                     ),
             )
@@ -470,10 +475,10 @@ impl TodayScreen {
                     .whitespace_normal()
                     .pl(text_indent)
                     .text_color(palette.text_secondary)
-                    .child(
-                        self.formatter
-                            .text_with(Msg::DetailsRuleSet, &[Arg::Name.with(&why.rule.rule_set)]),
-                    ),
+                    .child(self.formatter.text_with(
+                        crate::format::preview::Msg::DetailsRuleSet.into(),
+                        &[Arg::Name.with(&why.rule.rule_set)],
+                    )),
             )
             .child(
                 div()
@@ -509,10 +514,10 @@ impl TodayScreen {
                             .whitespace_normal()
                             .pl(text_indent)
                             .text_color(palette.text_secondary)
-                            .child(
-                                self.formatter
-                                    .text_with(Msg::DetailsActual, &[Arg::Value.with(&why.actual)]),
-                            ),
+                            .child(self.formatter.text_with(
+                                crate::format::preview::Msg::DetailsActual.into(),
+                                &[Arg::Value.with(&why.actual)],
+                            )),
                     ),
             )
             .child(
@@ -521,7 +526,10 @@ impl TodayScreen {
                     .w_full()
                     .whitespace_normal()
                     .text_color(palette.text_secondary)
-                    .child(self.formatter.text(Msg::DetailsNoShadowed)),
+                    .child(
+                        self.formatter
+                            .text(crate::format::preview::Msg::DetailsNoShadowed.into()),
+                    ),
             )
     }
 }

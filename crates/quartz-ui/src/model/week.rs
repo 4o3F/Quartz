@@ -1,6 +1,9 @@
 //! Week page view model: effective week boundaries, clamped `query.range` requests, stacked
 //! daily category columns, per-day focus/distraction shares, and coalesced day-event refresh.
 
+#[cfg(feature = "preview")]
+mod preview;
+
 use std::{collections::BTreeMap, time::Duration};
 
 use jiff::{ToSpan as _, civil::Weekday};
@@ -549,7 +552,10 @@ enum LoadReset {
 pub(crate) enum WeekLoadState {
     Loading,
     Ready(WeekData),
-    Failed(LoadDataError),
+    Failed {
+        error: LoadDataError,
+        total_active: Option<std::time::Duration>,
+    },
 }
 
 /// Side effect emitted by [`WeekPage`] state transitions.
@@ -620,15 +626,6 @@ impl WeekPage {
             return true;
         }
         start >= today
-    }
-
-    /// Lets fixed preview fixtures supply independent chart series from the design data.
-    #[cfg(feature = "preview")]
-    pub(crate) fn preview_data_mut(&mut self) -> Option<&mut WeekData> {
-        match &mut self.state {
-            WeekLoadState::Ready(data) => Some(data),
-            _ => None,
-        }
     }
 
     /// Current load state of the Week page.
@@ -875,11 +872,17 @@ impl WeekPage {
                     self.state = WeekLoadState::Ready(data);
                 }
                 Err(_) => {
-                    self.state = WeekLoadState::Failed(LoadDataError::InvalidData);
+                    self.state = WeekLoadState::Failed {
+                        error: LoadDataError::InvalidData,
+                        total_active: None,
+                    };
                 }
             },
             Err(error) => {
-                self.state = WeekLoadState::Failed(error);
+                self.state = WeekLoadState::Failed {
+                    error,
+                    total_active: None,
+                };
             }
         }
         if self.pending_refresh == RefreshPending::Queued {
@@ -920,7 +923,10 @@ impl WeekPage {
                     self.state = WeekLoadState::Ready(empty);
                 }
                 Err(_) => {
-                    self.state = WeekLoadState::Failed(LoadDataError::InvalidData);
+                    self.state = WeekLoadState::Failed {
+                        error: LoadDataError::InvalidData,
+                        total_active: None,
+                    };
                 }
             }
             return WeekEffect::None;

@@ -109,22 +109,14 @@ impl SettingsScreen {
             GeneralSettingChange::HourCycle(_) => Msg::SettingsHourCycleLabel,
             GeneralSettingChange::FirstDayOfWeek(_) => Msg::SettingsFirstWeekdayLabel,
         });
-        #[cfg(feature = "preview")]
-        let registry_denied = self.preview_item_failed;
-        #[cfg(not(feature = "preview"))]
-        let registry_denied = false;
         let error = if message == Msg::SettingsTitleRetentionLabel {
             self.settings
                 .recording_error()
                 .map(|_| self.formatter.text(Msg::SettingsSaveFailed))
         } else if active == Some(message) {
-            self.settings.general_error().map(|_| {
-                if message == Msg::SettingsAutostartLabel && registry_denied {
-                    self.formatter.text(Msg::SettingsAutostartFailed)
-                } else {
-                    self.formatter.text(Msg::SettingsSaveFailed)
-                }
-            })
+            self.settings
+                .general_error()
+                .map(|_| self.formatter.text(self.settings.general_error_message()))
         } else {
             None
         };

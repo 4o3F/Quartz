@@ -116,7 +116,9 @@ impl TodayScreen {
         let Some(live) = &self.live else {
             return;
         };
-        let link = live.link.clone();
+        let Some(link) = live.link.clone() else {
+            return;
+        };
         cx.spawn(async move |this, cx| {
             if let Err(source) = link.select_details(request, generation).await {
                 let _ = this.update(cx, |this, cx| {

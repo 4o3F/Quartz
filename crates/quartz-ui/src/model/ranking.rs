@@ -223,10 +223,10 @@ impl RankRow {
 #[cfg(any(test, feature = "preview"))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub(super) struct Rankings {
-    apps: Vec<RankRow>,
-    domains: Vec<RankRow>,
-    documents: Vec<RankRow>,
-    mixed: Vec<RankRow>,
+    pub(super) apps: Vec<RankRow>,
+    pub(super) domains: Vec<RankRow>,
+    pub(super) documents: Vec<RankRow>,
+    pub(super) mixed: Vec<RankRow>,
 }
 
 #[cfg(any(test, feature = "preview"))]

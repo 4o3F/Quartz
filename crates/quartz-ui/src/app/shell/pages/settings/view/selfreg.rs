@@ -31,6 +31,9 @@ use gpui_kit::{
 };
 use quartz_protocol as wire;
 
+#[cfg(feature = "preview")]
+mod preview;
+
 #[derive(Debug, Default)]
 pub(in crate::app::shell) struct SelfregInputs {
     name: Option<Entity<InputState>>,
@@ -336,36 +339,6 @@ impl SettingsScreen {
         self.selfreg_inputs.name = Some(name);
         self.selfreg_inputs.rate = Some(rate);
         cx.notify();
-    }
-    #[cfg(feature = "preview")]
-    pub(in crate::app::shell) fn configure_source_draft_preview(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let name = self.formatter.text(Msg::SampleFocusPhoneSource);
-        if let Some(input) = &self.selfreg_inputs.name {
-            input.update(cx, |input, cx| input.set_value(name.clone(), window, cx));
-        }
-        if let Some(input) = &self.selfreg_inputs.rate {
-            input.update(cx, |input, cx| input.set_value("6", window, cx));
-        }
-        if let SourceDialog::Create(draft) = &mut self.selfreg_settings.dialog {
-            draft.name = name;
-            draft.rate = "6".into();
-            draft.kinds = vec![
-                wire::selfreg::ExternalSignalKind::Start,
-                wire::selfreg::ExternalSignalKind::Reserve,
-                wire::selfreg::ExternalSignalKind::Report,
-            ];
-            draft.objects = self
-                .selfreg_settings
-                .objects
-                .iter()
-                .skip(1)
-                .map(|(id, _)| id.clone())
-                .collect();
-        }
     }
     pub(in crate::app::shell) fn close_source_dialog(&mut self, cx: &mut Context<Self>) {
         if !self.close_source_dialog_state() {

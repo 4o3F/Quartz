@@ -18,10 +18,16 @@ use crate::{
     },
     link::{DetailData, DetailGeneration, DetailRequest, LoadDataError, UtcRange},
     model::{
-        AnnotationEditor, Day, DaySummary, DetailsSubject, Lane, LoadProgress, QueryProgress,
-        RankLabel, RankRow, RankingKind, unclassified::real_domain,
+        AnnotationEditor, Day, DetailsSubject, Lane, LoadProgress, QueryProgress, RankLabel,
+        RankRow, RankingKind, unclassified::real_domain,
     },
 };
+
+#[derive(Debug, Clone)]
+pub(super) struct SelectionSummary {
+    pub(super) range: UtcRange,
+    pub(super) parts: Vec<(crate::model::CategoryName, std::time::Duration)>,
+}
 
 /// Today data and interaction state, independent of the page entity.
 #[derive(Debug)]
@@ -48,6 +54,7 @@ pub(in crate::app::shell) struct TodayState {
     pub(super) today_menu: Option<TodayMenu>,
     pub(super) delete_related: Option<DeleteRelated>,
     pub(super) selected_range: Option<UtcRange>,
+    pub(super) selection_summary: Option<SelectionSummary>,
     pub(super) selection_inputs: Option<SelectionInputs>,
 }
 
@@ -83,6 +90,7 @@ impl TodayState {
             today_menu: None,
             delete_related: None,
             selected_range: None,
+            selection_summary: None,
             selection_inputs: None,
         }
     }
@@ -90,6 +98,7 @@ impl TodayState {
     /// Discard overlays and pointer gestures when leaving the current page or day.
     pub(in crate::app::shell) fn reset_navigation(&mut self) {
         self.calendar = None;
+        self.selection_summary = None;
         self.hover = None;
         self.pan = None;
         self.range_select = None;
@@ -126,28 +135,10 @@ impl TodayState {
         (!exe.is_empty()).then(|| wire::data::DataDeleteSubject::App { exe: exe.clone() })
     }
 
-    pub(in crate::app::shell) fn today_annotation_count(
-        &self,
-        #[cfg(feature = "preview")] is_preview: bool,
-    ) -> usize {
-        #[cfg(feature = "preview")]
-        if is_preview {
-            return 3;
-        }
+    pub(in crate::app::shell) fn today_annotation_count(&self) -> usize {
         self.annotation_editor
             .list()
             .map_or(0, |list| list.items.len())
-    }
-
-    pub(in crate::app::shell) fn today_summary(
-        &self,
-        #[cfg(feature = "preview")] preview: Option<&crate::app::shell::preview::PreviewDay>,
-    ) -> DaySummary {
-        #[cfg(feature = "preview")]
-        if let Some(overview) = preview.and_then(|preview| preview.overview.as_ref()) {
-            return overview.summary;
-        }
-        *self.day.summary()
     }
 
     pub(in crate::app::shell) fn open_live_details(
@@ -332,31 +323,11 @@ impl TodayState {
         self.hover = None;
     }
 
-    pub(in crate::app::shell) fn visible_lanes(
-        &self,
-        #[cfg(feature = "preview")] is_preview: bool,
-    ) -> Vec<&Lane> {
-        let lanes: Vec<_> = match self.lanes {
+    pub(in crate::app::shell) fn visible_lanes(&self) -> Vec<&Lane> {
+        match self.lanes {
             LaneMode::Swimlanes => self.day.lanes().iter().collect(),
             LaneMode::CategoryOnly => Vec::new(),
-        };
-        #[cfg(feature = "preview")]
-        let lanes = {
-            let mut lanes = lanes;
-            if is_preview
-                && let Some(rows) = crate::app::shell::preview::today_rankings(
-                    &self.day,
-                    crate::model::RankingKind::Apps,
-                )
-            {
-                lanes.sort_by_key(|lane| {
-                    rows.iter()
-                        .position(|row| row.key == crate::model::RankKey::App(lane.app))
-                });
-            }
-            lanes
-        };
-        lanes
+        }
     }
 
     pub(in crate::app::shell) fn ranking_rows(&self) -> &[RankRow] {
@@ -439,6 +410,61 @@ mod tests {
             AnnotationEditorEffect, DayTimeContext, MutationActivity, PageVisibility, SegmentId,
         },
     };
+
+    #[test]
+    fn annotation_count_reads_the_loaded_list() {
+        let mut page = today();
+        assert_eq!(page.today_annotation_count(), 0);
+        let date = page.day.date();
+        let start = date
+            .at(0, 0, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .expect("fixture midnight")
+            .timestamp()
+            .as_millisecond();
+        let context = DayTimeContext {
+            date,
+            bounds: UtcRange {
+                start,
+                end: start + 86_400_000,
+            },
+            zone: jiff::tz::TimeZone::UTC,
+        };
+        let _ = page
+            .annotation_editor
+            .set_day_context(Some(context), PageVisibility::Hidden);
+        let AnnotationEditorEffect::Query {
+            date, generation, ..
+        } = page.annotation_editor.load_if_needed()
+        else {
+            panic!("unloaded annotation list emits query");
+        };
+        page.annotation_editor.apply_loaded(
+            generation,
+            date,
+            Ok(wire::annotations::QueryAnnotationsResponse {
+                entities: vec![wire::annotations::SavedAnnotation {
+                    uuid: wire::annotations::AnnotationId(
+                        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+                            .parse()
+                            .expect("annotation id"),
+                    ),
+                    kind: wire::annotations::AnnotationKind::Note,
+                    start_utc_ms: start,
+                    end_utc_ms: start + 60_000,
+                    category: None,
+                    label_preset: None,
+                    label: Some("Note".into()),
+                    note: None,
+                    created_utc_ms: start,
+                    updated_utc_ms: start,
+                }],
+                versions: wire::query::QueryVersions("fixture".into()),
+                truncated: false,
+            }),
+        );
+        assert_eq!(page.today_annotation_count(), 1);
+    }
 
     #[test]
     pub(super) fn navigation_discards_today_menus_calendar_and_pointer_overlays() {

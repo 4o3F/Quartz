@@ -5,6 +5,7 @@ mod render;
 #[cfg(test)]
 mod tests;
 
+use crate::format::Arg;
 pub(in crate::app::shell) use crate::model::selfreg::policies::Evaluation;
 pub(in crate::app::shell) use crate::model::selfreg::policies::PolicyForm;
 pub(in crate::app::shell) use crate::model::selfreg::policies::PolicyPanel;
@@ -36,12 +37,13 @@ pub(in crate::app::shell) enum Tab {
 #[derive(Debug, Default)]
 pub(in crate::app::shell) struct View {
     pub tab: Tab,
-    #[cfg(feature = "preview")]
-    pub preview: Option<crate::app::preview::FocusPreviewState>,
-    #[cfg(feature = "preview")]
-    pub preview_task_at: Option<i64>,
-    #[cfg(feature = "preview")]
-    pub policy_preview_state: Option<crate::app::preview::PolicyPreviewState>,
+    pub time_pattern: Option<String>,
+    pub time_labels: BTreeMap<i64, String>,
+    pub task_times: BTreeMap<wire::selfreg::ProtocolObjectId, i64>,
+    pub pending_labels: BTreeMap<wire::selfreg::ProtocolObjectId, String>,
+    pub review_timeline: Option<ReviewTimeline>,
+    pub policy_cards: BTreeMap<wire::selfreg::ProtocolObjectId, PolicyCard>,
+    pub suggestion_caption: Option<Msg>,
     pub group_name_input: Option<Entity<InputState>>,
     pub freeze_until_input: Option<Entity<InputState>>,
     pub freeze_reason_input: Option<Entity<InputState>>,
@@ -58,26 +60,38 @@ pub(in crate::app::shell) struct View {
     pub leave: Option<Page>,
     pub dirty: bool,
 }
-impl View {
-    pub fn is_focus_preview(&self) -> bool {
-        #[cfg(feature = "preview")]
-        {
-            self.preview.is_some()
-        }
-        #[cfg(not(feature = "preview"))]
-        {
-            false
-        }
+/// Display facts associated with a policy card.
+#[derive(Debug, Clone)]
+pub(in crate::app::shell) struct PolicyCard {
+    pub activation_date: Option<String>,
+    pub lit_on: Option<wire::topic::LocalDate>,
+    pub recent_results: Vec<u8>,
+    pub today_result: Option<wire::selfreg::PolicyCheckResult>,
+}
+/// Compact review entries supplied by the page's read model.
+pub(in crate::app::shell) struct ReviewTimeline {
+    pub settlement: String,
+    pub entries: Vec<ReviewEntry>,
+}
+pub(in crate::app::shell) struct ReviewEntry {
+    pub time: String,
+    pub kind: Msg,
+    pub text: String,
+    pub source: String,
+}
+impl std::fmt::Debug for ReviewEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReviewEntry")
+            .field("time", &self.time)
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
     }
-    pub fn is_policy_preview(&self) -> bool {
-        #[cfg(feature = "preview")]
-        {
-            self.policy_preview_state.is_some()
-        }
-        #[cfg(not(feature = "preview"))]
-        {
-            false
-        }
+}
+impl std::fmt::Debug for ReviewTimeline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReviewTimeline")
+            .field("entries", &self.entries.len())
+            .finish_non_exhaustive()
     }
 }
 #[derive(Debug)]
@@ -477,4 +491,33 @@ async fn load_page(
         chains::append_history_page(&mut page.policy_history, next);
     }
     Ok(page)
+}
+
+impl<Focus> SelfRegScreen<Focus> {
+    pub(in crate::app::shell) fn deadline_time(&self, at: i64) -> String {
+        if let Some(label) = self.selfreg_view.time_labels.get(&at) {
+            return label.clone();
+        }
+        if let Some(pattern) = &self.selfreg_view.time_pattern {
+            return jiff::Timestamp::from_millisecond(at)
+                .map(|at| at.strftime(pattern).to_string())
+                .unwrap_or_else(|_| at.to_string());
+        }
+        let cycle = self.hour_cycle;
+        self.formatter
+            .backup_timestamp(at, &jiff::tz::TimeZone::system(), cycle)
+            .unwrap_or_else(|| at.to_string())
+    }
+    pub(in crate::app::shell) fn deadline_label(&self, at: i64) -> String {
+        let minutes = u64::try_from(at.saturating_sub(self.selfreg.display_at).max(0))
+            .unwrap_or(0)
+            .div_ceil(60_000);
+        self.formatter.text_with(
+            Msg::SelfregDeadline,
+            &[
+                Arg::End.with(&self.deadline_time(at)),
+                Arg::Minutes.with(&minutes.to_string()),
+            ],
+        )
+    }
 }

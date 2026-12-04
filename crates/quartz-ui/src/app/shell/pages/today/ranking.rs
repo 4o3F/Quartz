@@ -22,9 +22,6 @@ use crate::{
     model::{CategoryId, RankKey, RankRow, RankingKind, Share},
 };
 
-/// Rows shown per tab.
-#[cfg(any(test, feature = "preview"))]
-const RANKING_ROWS: usize = 5;
 /// Height of the proportion bar.
 const BAR_HEIGHT: f32 = 6.;
 /// The duration column: as wide as its widest duration, within this range (11 section 5.6).
@@ -122,22 +119,7 @@ impl TodayScreen {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let rows = self.state.ranking_rows();
-        #[cfg(feature = "preview")]
-        let preview_rows =
-            crate::app::shell::preview::today_rankings(&self.state.day, self.state.ranking);
-        #[cfg(feature = "preview")]
-        let rows = preview_rows.as_deref().unwrap_or(rows);
-        let row_count = rows.len();
-        #[cfg(any(test, feature = "preview"))]
-        let row_count = if matches!(
-            self.state.day.source(),
-            crate::app::shell::DaySource::Fixture
-        ) {
-            RANKING_ROWS
-        } else {
-            row_count
-        };
-        let shown = || rows.iter().take(row_count);
+        let shown = || rows.iter();
         let longest = rows.iter().map(|row| row.total).max().unwrap_or_default();
         let durations: Vec<String> = shown()
             .map(|row| self.formatter.duration(row.total))

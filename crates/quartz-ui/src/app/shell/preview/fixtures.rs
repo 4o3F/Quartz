@@ -60,11 +60,14 @@ pub(in crate::app::shell) fn fixture_selfreg_settings(
     });
     card.chains = vec![
         (chain.clone(), formatter.text(Msg::SampleFocusDeepWork)),
-        (run.clone(), formatter.text(Msg::SampleFocusRunning)),
+        (
+            run.clone(),
+            formatter.text(crate::format::preview::Msg::SampleFocusRunning.into()),
+        ),
     ];
     card.objects = card.chains.clone();
     let source = serde_json::from_value(serde_json::json!({
-            "id": "00000000-0000-4000-8000-000000000003", "name": formatter.text(Msg::SampleFocusPhoneSource),
+            "id": "00000000-0000-4000-8000-000000000003", "name": formatter.text(crate::format::preview::Msg::SampleFocusPhoneSource.into()),
             "scopes": { "kinds": ["start", "reserve", "report"], "objects": [run] },
             "rate": { "max_requests": 6, "window_seconds": 60 }, "enabled": true, "generation": 2, "created_at": 0, "rotated_at": null, "last_seen": 1796026320000i64
         })).ok()?;
@@ -882,7 +885,7 @@ pub(in crate::app::shell) fn sample_live_day_with_websites(
     websites: Vec<wire::query::WebsiteRank>,
 ) -> Day {
     use crate::model::RankingKind;
-    let day = crate::sample::SampleDay::new().day;
+    let day = crate::model::preview::sample::SampleDay::new().day;
     let apps = today_rankings(&day, RankingKind::Apps).expect("Today app ranks");
     let documents = today_rankings(&day, RankingKind::Documents).expect("Today document ranks");
     let sites = if websites.is_empty() {
@@ -935,7 +938,7 @@ pub(in crate::app::shell) fn fixture_preview_websites() -> Vec<wire::query::Webs
 }
 
 pub(in crate::app::shell) fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
-    let segment_id = crate::sample::SampleDay::new().details_segment;
+    let segment_id = crate::model::preview::sample::SampleDay::new().details_segment;
     let subject = DetailsSubject::Segment(segment_id);
     let request = day
         .detail_request(subject)

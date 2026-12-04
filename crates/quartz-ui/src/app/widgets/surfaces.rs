@@ -309,15 +309,6 @@ impl Widgets<'_> {
             .child(text.to_owned())
     }
 
-    #[cfg(feature = "preview")]
-    pub(crate) fn menu_separator(&self) -> Div {
-        div()
-            .h(self.metrics.layout.divider)
-            .my(self.metrics.space.xs)
-            .mx(-self.metrics.space.xs)
-            .bg(self.palette.stroke_divider)
-    }
-
     /// `Dialog` panel; `dialog_smoke` places it in the owner's modal focus scope.
     pub(crate) fn dialog(
         &self,
@@ -378,35 +369,5 @@ impl Widgets<'_> {
             .p(self.metrics.space.xxl)
             .bg(self.palette.fill_smoke)
             .child(dialog)
-    }
-
-    #[cfg(feature = "preview")]
-    pub(crate) fn kv(&self, rows: impl IntoIterator<Item = (String, String)>) -> Div {
-        let m = self.metrics;
-        div()
-            .flex()
-            .flex_col()
-            .gap(m.space.xs)
-            .children(rows.into_iter().map(|(key, value)| {
-                div()
-                    .flex()
-                    .items_baseline()
-                    .flex_wrap()
-                    .gap(m.space.m)
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .min_w(m.components.kv_key_width)
-                            .text_color(self.palette.text_secondary)
-                            .child(key),
-                    )
-                    .child(
-                        div()
-                            .flex_grow(1.)
-                            .flex_basis(m.components.kv_value_width)
-                            .min_w(px(0.))
-                            .child(value),
-                    )
-            }))
     }
 }

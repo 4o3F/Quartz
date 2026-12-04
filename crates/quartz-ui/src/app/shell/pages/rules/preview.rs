@@ -15,7 +15,13 @@ impl RulesScreen {
             PreviewState::RulesCategories => {
                 self.configure_rules_categories_preview(window, cx);
                 self.categories.update(cx, |store, cx| {
-                    store.preview_edit(|model| model.close_category_editor(), cx)
+                    store.preview_edit(
+                        |model| {
+                            model.close_category_editor();
+                            model.begin_edit_category(&parse_uuid(CAT_RESEARCH_UUID));
+                        },
+                        cx,
+                    )
                 });
                 cx.emit(RulesEvent::CategoryPanel(false));
             }
@@ -211,6 +217,7 @@ impl RulesScreen {
                 }),
             );
         }
+        self.state.rule_editor.omit_sample_table();
         self.state.rule_editor_text_input.mark_dirty();
     }
 
@@ -299,8 +306,8 @@ impl RulesScreen {
         cx: &mut Context<Self>,
     ) {
         self.formatter = formatter;
-        self.preview = true;
-        self.preview_conflict = state == PreviewState::RulesConflict;
+        self.state.rule_editor.stale_notice = (state == PreviewState::RulesConflict)
+            .then_some(crate::model::StaleNotice { current_version: 4 });
         self.preview_scroll = preview_scroll;
         cx.notify();
     }

@@ -16,13 +16,6 @@ mod synced_input;
 #[cfg(any(test, feature = "preview"))]
 use crate::model::Details;
 
-#[cfg(feature = "preview")]
-use gpui_kit::ScrollHandle;
-#[cfg(feature = "preview")]
-use gpui_kit::StatefulInteractiveElement as _;
-#[cfg(feature = "preview")]
-use gpui_kit::prelude::FluentBuilder as _;
-
 use std::rc::Rc;
 
 use crate::app::shell::pages::{settings::SettingsScreen, week::WeekScreen};
@@ -195,11 +188,7 @@ impl OpenDetails {
 #[derive(Debug)]
 pub(crate) struct AppShell {
     #[cfg(feature = "preview")]
-    component_gallery: bool,
-    #[cfg(feature = "preview")]
-    templates_gallery: bool,
-    #[cfg(feature = "preview")]
-    preview_scroll: Option<ScrollHandle>,
+    preview: preview::ShellPreview,
     today_layers: crate::app::shell::pages::today::host::TodayLayers,
     formatter: Formatter,
     tokens: Rc<Tokens>,
@@ -296,11 +285,7 @@ impl AppShell {
         );
         Self {
             #[cfg(feature = "preview")]
-            component_gallery: false,
-            #[cfg(feature = "preview")]
-            templates_gallery: false,
-            #[cfg(feature = "preview")]
-            preview_scroll: None,
+            preview: Default::default(),
             today_layers,
             formatter: init.formatter,
             tokens: init.tokens,
@@ -396,28 +381,8 @@ impl Render for AppShell {
         let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
         let ui = Widgets::new(&tokens, mode, self.text_scale.current());
         #[cfg(feature = "preview")]
-        if self.component_gallery || self.templates_gallery {
-            let title = if self.templates_gallery {
-                "Quartz · 页面模板"
-            } else {
-                "Quartz · 组件库"
-            };
-            let gallery = if self.templates_gallery {
-                ui.templates_gallery()
-            } else {
-                ui.component_gallery()
-            };
-            return div()
-                .flex()
-                .flex_col()
-                .size_full()
-                .font_family(font_family)
-                .child(ui.title_bar(title.into(), window))
-                .child(div().flex_1().min_h(px(0.)).child(
-                    gallery.when_some(self.preview_scroll.as_ref(), |gallery, scroll| {
-                        gallery.track_scroll(scroll)
-                    }),
-                ));
+        if let Some(gallery) = self.render_gallery(&ui, font_family.clone(), window) {
+            return gallery;
         }
         let layout = self.layout_in(window);
         self.enter_placement(layout.panel, window, cx);

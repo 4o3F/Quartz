@@ -394,15 +394,8 @@ impl CategoryStore {
         let clamped_depth = item.depth.min(MAX_INDENT_DEPTH);
         let indent = f32::from(u16::try_from(clamped_depth).unwrap_or(0)) * CATEGORY_INDENT_STEP;
         let row_height = ui.metrics.density(Density::Standard).row_height;
-        #[cfg(not(feature = "preview"))]
-        let (preview_hover, preview_selected) = (false, false);
-        #[cfg(feature = "preview")]
-        let preview_hover = self.preview
-            && item.origin == CategoryOrigin::Builtin(crate::model::BuiltinCategory::Learning);
-        #[cfg(feature = "preview")]
-        let preview_selected = self.preview
-            && self.model.category_editor().is_none()
-            && item.display_name == CategoryName::Custom("Research".into());
+
+        let hovered = self.hovered_category.as_ref() == Some(&item.uuid);
 
         let edit_btn = if busy {
             ui.disabled_button(
@@ -549,11 +542,24 @@ impl CategoryStore {
             .pr(space.s)
             .py(space.xxs)
             .rounded(ui.metrics.radius.control)
-            .when(is_editing || preview_selected, |row| {
+            .when(is_editing, |row| {
                 row.bg(palette.fill_subtle_hover)
                     .child(ui.indicator_bar(palette.accent_fill, row_height))
             })
-            .when(preview_hover, |row| row.bg(palette.fill_subtle_hover))
+            .when(hovered && !is_editing, |row| {
+                row.bg(palette.fill_subtle_hover)
+            })
+            .on_hover(cx.listener({
+                let uuid = item.uuid.clone();
+                move |this, hovered, _, cx| {
+                    if *hovered {
+                        this.hovered_category = Some(uuid.clone());
+                    } else if this.hovered_category.as_ref() == Some(&uuid) {
+                        this.hovered_category = None;
+                    }
+                    cx.notify();
+                }
+            }))
             .when(!is_editing, |row| row.hover(ui.subtle_hover()))
             .child(
                 div()
@@ -573,7 +579,7 @@ impl CategoryStore {
                     })
                     .w(px(16.))
                     .text_color(palette.text_tertiary)
-                    .when(!preview_hover, |handle| handle.invisible())
+                    .when(!hovered, |handle| handle.invisible())
                     .group_hover("category-row", |style| style.visible())
                     .child(ui.design_icon(
                         crate::app::icons::DesignIcon::Handle,
@@ -620,7 +626,7 @@ impl CategoryStore {
                     .gap(space.xs)
                     .child(
                         div()
-                            .when(!preview_hover, |action| action.invisible())
+                            .when(!hovered, |action| action.invisible())
                             .group_hover("category-row", |style| style.visible())
                             .child(edit_btn),
                     )
@@ -787,16 +793,7 @@ impl CategoryStore {
                 .input(
                     "category-name-chrome",
                     crate::app::widgets::InputOptions {
-                        active: {
-                            #[cfg(feature = "preview")]
-                            {
-                                self.preview || self.category_name_focused
-                            }
-                            #[cfg(not(feature = "preview"))]
-                            {
-                                self.category_name_focused
-                            }
-                        },
+                        active: self.category_name_focused,
                         ..Default::default()
                     },
                     Input::new(input_state)

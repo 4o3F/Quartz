@@ -21,24 +21,12 @@ use crate::app::shell::live::*;
 
 impl TodayScreen {
     pub(super) fn day_snapshot(&self) -> Option<&StateSnapshot> {
-        #[cfg(feature = "preview")]
-        if let Some(preview) = &self.preview {
-            return Some(&preview.snapshot);
-        }
         self.live.as_ref().map(|live| &live.snapshot)
     }
     fn load_phase(&self) -> Option<LoadPhase> {
-        #[cfg(feature = "preview")]
-        if let Some(preview) = &self.preview {
-            return Some(preview.phase);
-        }
         self.live.as_ref().map(|live| live.phase)
     }
     fn day_failure(&self) -> Option<&LoadDataError> {
-        #[cfg(feature = "preview")]
-        if let Some(preview) = &self.preview {
-            return preview.failure.as_ref();
-        }
         self.live.as_ref().and_then(|live| live.failure.as_ref())
     }
     pub(super) fn clock_label(&self, time: TimeOfDay) -> String {
@@ -122,7 +110,7 @@ impl TodayScreen {
         self.state.day = Day::empty(snapshot.logical_date);
         self.state.range = RangeChoice::FullDay;
         self.live = Some(LivePage {
-            link,
+            link: Some(link),
             snapshot,
             generation: DayGeneration::default(),
             phase: LoadPhase::Loading,
@@ -272,6 +260,7 @@ impl TodayScreen {
                 live.actions.reconcile(&day);
                 let context = day.live_time_context();
                 self.state.day = day;
+                self.state.selection_summary = None;
                 self.state.hover = None;
                 live.phase = LoadPhase::Ready;
                 live.failure = None;
@@ -295,7 +284,9 @@ impl TodayScreen {
         live.generation = live.generation.next();
         live.request = Some(request);
         let generation = live.generation;
-        let link = live.link.clone();
+        let Some(link) = live.link.clone() else {
+            return;
+        };
         self.day_loading(generation, cx);
         let task = cx.spawn(async move |this, cx| {
             if let Err(source) = link.load_day(request, generation, mode).await {
@@ -475,7 +466,9 @@ impl TodayScreen {
             return;
         };
         live.begin_resume();
-        let link = live.link.clone();
+        let Some(link) = live.link.clone() else {
+            return;
+        };
         let date = self.state.day.date();
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
@@ -707,12 +700,6 @@ impl TodayScreen {
             .live
             .as_ref()
             .is_some_and(|live| live.indicator == Indicator::Visible);
-        #[cfg(feature = "preview")]
-        let visible = visible
-            || self
-                .preview
-                .as_ref()
-                .is_some_and(|preview| preview.phase == LoadPhase::Refreshing);
         visible.then(|| {
             div()
                 .flex()
@@ -756,7 +743,9 @@ impl TodayScreen {
         cx.notify();
         let date = self.state.day.date();
         let request = action.request(range, uuid);
-        let link = live.link.clone();
+        let Some(link) = live.link.clone() else {
+            return;
+        };
         cx.spawn(async move |this, cx| {
             let result = link.request(request).await.map(|_| ());
             let _ = this.update(cx, |this, cx| {

@@ -72,9 +72,10 @@ impl RulesScreen {
         &self,
         ui: &Widgets<'_>,
         preview_range: Option<(LocalDate, LocalDate)>,
-        response: &RulesPreviewResponse,
+        report: &crate::model::rule_editor::RulePreviewReport,
         cx: &Context<Self>,
     ) -> Div {
+        let response = report;
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let range_label = match preview_range {
@@ -128,12 +129,10 @@ impl RulesScreen {
             );
         let category_rows = self.render_preview_category_totals(ui, response, cx);
         let rules_block = self.render_preview_rules(ui, &response.rules);
-        #[cfg(not(feature = "preview"))]
-        let show_samples = true;
-        #[cfg(feature = "preview")]
-        let show_samples = !self.preview;
-        let samples_block =
-            self.render_preview_samples(ui, &response.samples, response.samples_truncated);
+        let samples_block = report
+            .samples
+            .as_ref()
+            .map(|samples| self.render_preview_samples(ui, &samples.rows, samples.truncated));
 
         div()
             .flex()
@@ -162,13 +161,13 @@ impl RulesScreen {
             .child(summary_row)
             .children(category_rows)
             .child(rules_block)
-            .when(show_samples, |report| report.child(samples_block))
+            .children(samples_block)
     }
 
     pub(in crate::app::shell::pages::rules) fn render_preview_category_totals(
         &self,
         ui: &Widgets<'_>,
-        response: &RulesPreviewResponse,
+        response: &crate::model::rule_editor::RulePreviewReport,
         cx: &Context<Self>,
     ) -> Option<Div> {
         let mut totals: BTreeMap<String, (i64, i64)> = BTreeMap::new();

@@ -18,48 +18,10 @@ use std::time::Duration;
 use crate::app::shell::charts::*;
 
 impl TodayScreen {
-    #[cfg(feature = "preview")]
-    fn preview_has_hourly_fixture(&self) -> bool {
-        if self.preview.is_some() {
-            return true;
-        }
-        matches!(
-            self.state.day.source(),
-            crate::app::shell::DaySource::Fixture
-        )
-    }
-
-    fn today_hourly_bars(&self) -> Vec<HourlyBar> {
-        #[cfg(feature = "preview")]
-        if self.preview_has_hourly_fixture() {
-            return (0..24)
-                .map(|hour| {
-                    self.state
-                        .day
-                        .hourly()
-                        .iter()
-                        .find(|bar| bar.hour == hour)
-                        .cloned()
-                        .unwrap_or(HourlyBar {
-                            hour,
-                            parts: Vec::new(),
-                        })
-                })
-                .collect();
-        }
-        self.state.day.hourly().to_vec()
-    }
-
     /// 100% stacked category bar with legend; sits on the status card.
     pub(super) fn render_share_bar(&self, ui: &Widgets<'_>) -> impl IntoElement {
         let space = &ui.metrics.space;
         let categories = self.state.day.category_totals();
-        #[cfg(feature = "preview")]
-        let categories = self
-            .preview
-            .as_ref()
-            .and_then(|preview| preview.overview.as_ref())
-            .map_or(categories, |overview| overview.categories.as_slice());
         let active: Duration = categories.iter().map(|entry| entry.total).sum();
         let mut bar = div()
             .flex()
@@ -123,7 +85,7 @@ impl TodayScreen {
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let bars = self.today_hourly_bars();
+        let bars = self.state.day.hourly();
         let lines = gridlines();
         let chart_lines: Vec<ChartGridline> = lines
             .into_iter()
@@ -194,7 +156,7 @@ impl TodayScreen {
     /// the row in this frame.
     fn hour_labels(&self, layer: &LayerCx<'_>) -> AnyElement {
         layer.with_ui(|ui, measure, _| {
-            let bars = self.today_hourly_bars();
+            let bars = self.state.day.hourly();
             if bars.is_empty() {
                 return div().size_full().into_any_element();
             }

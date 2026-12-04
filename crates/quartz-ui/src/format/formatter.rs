@@ -231,7 +231,7 @@ impl Formatter {
             RankingKind::Domains => Msg::RankingDomains,
             RankingKind::Documents => Msg::RankingDocuments,
             #[cfg(any(test, feature = "preview"))]
-            RankingKind::Mixed => Msg::RankingMixed,
+            RankingKind::Mixed => crate::format::preview::Msg::RankingMixed.into(),
         })
     }
 

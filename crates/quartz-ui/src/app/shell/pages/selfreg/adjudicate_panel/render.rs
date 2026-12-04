@@ -166,25 +166,19 @@ impl SelfRegScreen {
                     (
                         self.formatter
                             .text(Msg::TodayAnnotationsEditorCategoryLabel),
-                        if self.selfreg_view.is_focus_preview() {
-                            self.formatter.text(Msg::CategoryEntertainment)
-                        } else {
-                            ready
-                                .evidence
-                                .fields
-                                .category
-                                .as_ref()
-                                .map(|id| {
-                                    self.categories
-                                        .as_ref()
-                                        .and_then(|catalog| catalog.find(id))
-                                        .map(|item| {
-                                            self.formatter.category_name(&item.display_name)
-                                        })
-                                        .unwrap_or_else(|| id.to_string())
-                                })
-                                .unwrap_or_default()
-                        },
+                        ready
+                            .evidence
+                            .fields
+                            .category
+                            .as_ref()
+                            .map(|id| {
+                                self.categories
+                                    .as_ref()
+                                    .and_then(|catalog| catalog.find(id))
+                                    .map(|item| self.formatter.category_name(&item.display_name))
+                                    .unwrap_or_else(|| id.to_string())
+                            })
+                            .unwrap_or_default(),
                     ),
                     (
                         self.formatter.text(Msg::AdjudicateDuration),
@@ -199,21 +193,17 @@ impl SelfRegScreen {
                             .formatter
                             .text(Msg::TodayAnnotationsEditorCategoryLabel)
                     {
-                        let color = if self.selfreg_view.is_focus_preview() {
-                            crate::model::BuiltinCategory::Entertainment.color()
-                        } else {
-                            ready
-                                .evidence
-                                .fields
-                                .category
-                                .as_ref()
-                                .and_then(|uuid| {
-                                    self.categories
-                                        .as_ref()
-                                        .and_then(|catalog| catalog.find(uuid))
-                                })
-                                .map_or(crate::model::CategoryColor::Neutral, |item| item.color)
-                        };
+                        let color = ready
+                            .evidence
+                            .fields
+                            .category
+                            .as_ref()
+                            .and_then(|uuid| {
+                                self.categories
+                                    .as_ref()
+                                    .and_then(|catalog| catalog.find(uuid))
+                            })
+                            .map_or(crate::model::CategoryColor::Neutral, |item| item.color);
                         ui.category_chip(color, value).into_any_element()
                     } else {
                         div().w_full().min_w(px(0.)).child(value).into_any_element()
@@ -727,47 +717,38 @@ impl SelfRegScreen {
                     ))],
                 ),
             );
-            #[cfg(feature = "preview")]
-            if self.selfreg_view.is_focus_preview() {
-                for row in self
-                    .formatter
-                    .text(Msg::SampleAdjudicateActivityList)
-                    .lines()
-                {
-                    let mut parts = row.split(" · ");
-                    let date = parts.next().unwrap_or_default();
-                    let title = parts.next().unwrap_or_default();
-                    let duration = parts.next().unwrap_or_default();
-                    view = view.child(
-                        div()
-                            .flex()
-                            .gap(space.s)
-                            .ramp(ui, Ramp::Caption)
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_color(ui.palette.text_secondary)
-                                    .child(date.to_owned()),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .truncate()
-                                    .child(title.to_owned()),
-                            )
-                            .child(
-                                div()
-                                    .text_color(ui.palette.text_secondary)
-                                    .child(duration.to_owned()),
-                            ),
-                    );
-                }
+            for row in &ready.activity_rows {
+                view = view.child(
+                    div()
+                        .flex()
+                        .gap(space.s)
+                        .ramp(ui, Ramp::Caption)
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(ui.palette.text_secondary)
+                                .child(row.date.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .truncate()
+                                .child(row.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_color(ui.palette.text_secondary)
+                                .child(row.duration.clone()),
+                        ),
+                );
+            }
+            if let Some(summary) = &ready.activity_summary {
                 view = view.child(
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::SampleAdjudicateOtherApplications)),
+                        .child(summary.clone()),
                 );
             }
             for (index, entity) in preview

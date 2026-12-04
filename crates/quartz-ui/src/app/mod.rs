@@ -9,7 +9,7 @@ pub(crate) mod failure_screen;
 mod icons;
 pub(crate) mod system_theme;
 #[cfg(feature = "preview")]
-pub use system_theme::PreviewTheme;
+pub use system_theme::preview::PreviewTheme;
 mod measure;
 pub(crate) mod metrics;
 pub(crate) mod open_folder;

@@ -408,7 +408,7 @@ impl TodayScreen {
                 range,
                 generation,
             } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
+                let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
                     self.state.annotation_editor.apply_loaded(
                         generation,
                         date,
@@ -432,7 +432,7 @@ impl TodayScreen {
                 .detach();
             }
             AnnotationEditorEffect::Create { request, date } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
+                let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
                     let _ = self.state.annotation_editor.apply_write_finished(
                         date,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -459,7 +459,7 @@ impl TodayScreen {
                 .detach();
             }
             AnnotationEditorEffect::Update { request, date } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
+                let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
                     let _ = self.state.annotation_editor.apply_write_finished(
                         date,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -486,7 +486,7 @@ impl TodayScreen {
                 .detach();
             }
             AnnotationEditorEffect::Delete { request, date } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
+                let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
                     let _ = self.state.annotation_editor.apply_write_finished(
                         date,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),

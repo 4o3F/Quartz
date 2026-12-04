@@ -498,10 +498,7 @@ impl TodayState {
 
 impl TodayScreen {
     pub(super) fn today_clamp_now_utc_ms(&self) -> Option<i64> {
-        #[cfg(feature = "preview")]
-        if self.preview.is_some() {
-            return None;
-        }
+        self.live.as_ref()?.link.as_ref()?;
         let is_today = self
             .day_snapshot()
             .is_some_and(|snapshot| self.state.day.date() == snapshot.logical_date);
@@ -732,16 +729,8 @@ impl TodayScreen {
     pub(super) fn plot_height(&self, ui: &Widgets<'_>) -> Pixels {
         let sizes = &ui.metrics.timeline;
         let lane_row = sizes.lane_gap + Self::lane_height(ui);
-        let lane_rows = std::iter::repeat_n(
-            lane_row,
-            self.state
-                .visible_lanes(
-                    #[cfg(feature = "preview")]
-                    self.preview.is_some(),
-                )
-                .len(),
-        )
-        .fold(px(0.), |total, row| total + row);
+        let lane_rows = std::iter::repeat_n(lane_row, self.state.visible_lanes().len())
+            .fold(px(0.), |total, row| total + row);
         2. * ui.metrics.space.xs + Self::track_height(ui) + lane_rows + Self::axis_height(ui)
     }
 
@@ -779,16 +768,9 @@ impl TodayScreen {
         let main = measure.width(&self.formatter.text(Msg::TimelineMainTrack), Ramp::Caption);
         let icon = f32::from(ui.metrics.density(Density::Compact).icon_size)
             + f32::from(ui.metrics.space.s);
-        let lanes = self
-            .state
-            .visible_lanes(
-                #[cfg(feature = "preview")]
-                self.preview.is_some(),
-            )
-            .into_iter()
-            .map(|lane| {
-                icon + measure.width(&self.state.day.app(lane.app).short_name, Ramp::Caption)
-            });
+        let lanes = self.state.visible_lanes().into_iter().map(|lane| {
+            icon + measure.width(&self.state.day.app(lane.app).short_name, Ramp::Caption)
+        });
         LABEL_COLUMN_RANGE.select(std::iter::once(main).chain(lanes))
     }
 
