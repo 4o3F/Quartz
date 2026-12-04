@@ -104,6 +104,15 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户、会话和可执行文件路径校验；脚本与第三方检测器通过该适配器接入，不放宽现有进程身份边界。普通用户 CLI 操作继续使用 `cli` 角色。
 
+### 5.1 一次解码与类型化路由
+
+握手后的请求由 `quartz-core/src/ipc/session/decode.rs` 统一处理：先识别操作并检查角色，再将请求体解码为 `Action` 携带的 `WriteRequest`、`ReadRequest`、`QueryRequest`、规则请求、`IpcCall` 或控制命令。连接层将已解码命令提交到相应端口；持久化和自控路由按命令变体执行，回复由请求关联的响应类型编码。外部信号先解码签名信封，内层正文保留原始文本供后续验签与业务解析（第 6.7 节）。
+
+`session/body.rs` 的 `Field<T>` 保留缺省、合法值与无效值三种状态，按类型化字段处理两类分支：
+
+- `settings.set`：只要解码结果包含 `selfreg` 字段，非 `ui` 角色即返回 `forbidden`，先于字段值校验；`null`、错误类型及 Serde 接受的按字段顺序排列的数组输入均遵守同一授权规则。UI 的无效值返回 `bad_request`，省略字段保持原值。
+- `ui.open`：`UiOpenBody` 未带 `toast` 时提交 `UiCommand::Open`；带合法 toast 字符串时解析为 `Activation`，提交 `IpcCall::Toast`。toast 为 `null`、类型错误、内容无效或同时带额外字段时返回 `bad_request`。
+
 ## 6. 消息清单
 
 所有请求与响应字段以 `crates/quartz-protocol/src/`（`op.rs`、`query.rs`、`rules.rs`、`categories.rs`、`annotations.rs`、`settings.rs`、`timed.rs`、`data.rs`、`status.rs`、`facts.rs`、`selfreg/`）为准。
@@ -127,7 +136,7 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 
 **通用不变量：**
 
-- **单响应 + 上限 + 截断**：除 `query.facts` 外，所有查询在只读 WAL 快照上分批计算（批间让出给采集写入）并以单帧返回完整结果。各列表受协议显式上限约束；若整帧编码仍超过 1 MiB，核心截断最长列表并置 `truncated: true`，不报错（且截断列表不影响汇总指标 `metrics` / `hours` / 桶 `active_ms`）。
+- **单响应 + 上限 + 截断**：除 `query.facts` 外，所有查询在只读 WAL 快照上分批计算（批间让出给采集写入）并以单帧返回结果。各列表受协议显式上限约束；核心通过 `QueryLimits` 传入扣除信封预留空间后的正文预算，数据查询层在超预算时截断最长列表并置 `truncated: true`（截断列表不影响汇总指标 `metrics` / `hours` / 桶 `active_ms`）。
 - **时区与逻辑日**：统一使用核心当前系统时区与 `day.start_offset_min`；日期范围上限 366 个逻辑日（`query.segment_detail` 上限 48 小时）。版本摘要覆盖查询/引用范围内全部输入版本及 `QUERY_SEMANTICS_VERSION`。
 - **`query.facts` 位置游标**：仅原始事实导出使用简单位置游标分页（请求带 `after` 位置键与 `limit`，默认 500、上限 2,000；遇 1 MiB 帧上限提前截页并返回 `next_after`；单条超限返回 `page_too_large`），不绑定版本摘要。
 - **不透明 `document_ref`**：`query.day`、`query.timeline`、`query.range`、`query.segment_detail`、`query.unclassified` 返回的文档引用绑定可见文档身份、`reference_range` 与输入版本摘要；客户端只保存、比较并原样回传给 `query.entity_detail`，依赖变化时返回 `stale_document_ref`。
@@ -183,7 +192,7 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 
 ### 6.4 自控专注（M7）
 
-服务端将自控读取、专注、国策、外部信号、预览、评估及 toast 转交统一为 `Action::Selfreg { id, call }`，连接层仅持有 `PendingReply::Selfreg`。`quartz-core/src/ipc/selfreg/routing.rs` 通过 `IpcCall` 解码并提交到 `SelfregPort`；`reply.rs` 通过 `PendingCall` 等待类型化回复，并用 `respond::<R: CoreRequest>` 包装响应。
+服务端将自控读取、专注、国策、外部信号、预览、评估及 toast 转交统一为 `Action::Selfreg { id, call }`，连接层仅持有 `PendingReply::Selfreg`。`session/decode.rs` 构造类型化 `IpcCall`，`ipc/selfreg/routing.rs` 将其提交到 `SelfregPort`；`reply.rs` 通过 `PendingCall` 等待类型化回复，并用 `respond::<R: CoreRequest>` 包装响应。
 
 所有协议写请求携带 `request_uuid` 和预期状态版本；创建使用创建哨兵版本。成功回执返回请求 UUID、事件序号与新版本；状态冲突返回 `selfreg_stale`。相同请求重试返回原回执，同 UUID 异业务内容返回 `request_conflict`。读取按对象与事件游标分页，遵守单帧预算；禁用协议时返回 `selfreg_disabled`。
 
@@ -266,7 +275,7 @@ M7 使用命名管道；未来 HTTP 适配器复用下列签名输入，不改�
 
 每次重试仍须通过当前鉴权和时间窗，可换用新鉴权时间戳重新签名相同业务正文；业务摘要不含签名及鉴权时间。相同请求只执行一次，重复心跳也不重复更新时间。轮换后旧密钥签名失效；来源或作用域变化后不以旧回执绕过权限。
 
-验签密钥使用 Windows DPAPI（CurrentUser）加密后存入 `external_sources.secret_protected` BLOB，数据库不存明文。HMAC-SHA256 使用解密后的原始密钥，解密失败统一返回 `signal_rejected`。密钥仅创建或轮换时展示一次；轮换以事务替换密文、提升密钥代次并记录轮换时间，旧凭据立即失效。密钥不进入日志、源列表、普通设置读取或诊断导出；DPAPI 加解密在 E1 实施。
+验签密钥使用 Windows DPAPI（CurrentUser）加密后存入 `external_sources.secret_protected` BLOB，数据库不存明文。HMAC-SHA256 使用解密后的原始密钥，解密失败统一返回 `signal_rejected`。密钥仅创建或轮换时展示一次；轮换以事务替换密文、提升密钥代次并记录轮换时间，旧凭据立即失效。密钥不进入日志、源列表、普通设置读取或诊断导出。
 
 HTTP webhook 监听器留待以后，默认关闭、默认仅绑定 `127.0.0.1`；局域网绑定需用户显式确认与风险提示，签名校验始终强制，局域网接入还须使用 HTTPS。监听器只把请求转换为同一 `signal.*` 调用，不做出站请求；纳入构建和启用前更新 06 隐私审计与 08 资源预算。
 
@@ -302,6 +311,7 @@ M7 的 `selfreg` 快照在协议事务提交后发布，携带核心实例 ID �
 
 - **分帧编解码**：边界长度（0 与 1 MiB）、超限拒绝不预分配、短读与半帧、非 UTF-8、深层嵌套 JSON。
 - **身份与权限**：非 Quartz 可执行文件、跨用户/跨会话连接被拒；`cli` 调用非白名单写操作返回 `forbidden`；未知操作先于权限返回 `unknown_op`。
+- **类型化分支**：设置测试覆盖对象与数组输入的自控授权，以及无效值的错误优先级；`ui.open` 测试覆盖普通打开、toast 转交、额外字段和无效激活参数。
 - **幂等与并发**：UUID 创建提交后断线重试不重复；`rule_sets.*` 过期 `base_version` 返回 `rule_set_stale`。
 - **慢客户端隔离**：单一连接停止读取时发送预算不超过 1 MiB，可靠消息溢出后仅断开该连接，采集写入与其他连接响应不受影响。
 

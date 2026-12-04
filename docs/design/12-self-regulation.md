@@ -60,7 +60,7 @@ Quartz 已持续记录前台应用、标题、网页、空闲与锁屏；协议�
 
 1. **用户是裁判。** 用户报告是一等入口，自动监视与外部检测只提供疑似违规或国策证据。判失败、判允许和熄灭均由用户决定。
 2. **事件是事实，状态是派生。** 定义变更、触发、完成、裁决、点亮与熄灭都追加事件；节点、层级、国策树与进度通过回放得到。按日期删除的处理见 03 第 6 节。
-3. **不打扰。** 监视只在电脑可观测的任务进行中启用，并有宽限期；协议默认开启（2026-11-29 用户决定，原为默认关闭），用户关闭后（`selfreg.enabled = false`）不创建协议记录、不注册热键与通知。
+3. **不打扰。** 监视只在电脑可观测的任务进行中启用，并有宽限期；协议默认开启，用户关闭后（`selfreg.enabled = false`）不创建协议记录、不注册热键与通知。
 4. **资源预算不变。** 协议使用一次性截止时间，不轮询；未启用时资源与 M6 相同，遵守 08 第 1.1 节。
 5. **隐私规则照常适用。** 电脑证据仅引用事实 ID，外部证据仅接受不含标题的结构化字段；通知经隐私求值，日志不写标题、目标声明、判例正文或密钥。
 
@@ -70,21 +70,32 @@ Quartz 已持续记录前台应用、标题、网页、空闲与锁屏；协议�
 quartz-domain::selfreg（纯逻辑模块，无 Windows、SQLite、GPUI 依赖）
   ├─ common：逻辑日、上下文、事件元数据与命令骨架
   ├─ ctdp：多链、任务规格、预约阶段、文字判例、层级与单元类型
+  │    ├─ state/{definitions,reservations,sessions,violations}：按事件族应用状态转换
+  │    ├─ adjudication：裁决、判例与清零
+  │    └─ error：配置、操作、事件与裁决四类错误
   ├─ rsip：国策树、递归熄灭、国策库、内化天数、每日结算
   └─ signal：信号、来源、种类与对象作用域校验
 
 quartz-core
   ├─ core::app::selfreg：命令处理、纯函数决策与内存派生状态
+  │    ├─ command、error、snapshot：请求、错误与已提交快照
+  │    ├─ loading、decision、persistence：加载请求输入、决策、事务写入与提交后发布
+  │    ├─ schedule、recovery：期限派生与事件回放恢复
   │    ├─ port：请求准入、类型化读写端口、提交后发布与监视通道
   │    ├─ test_support：SelfregPortBuilder 测试装配
   │    ├─ calls：类型化读取、页面快照与证据查询协调
+  │    │    └─ view/{focus,policy,history,summary}：协议视图转换
   │    └─ monitor：采集 step 后监视、宽限期与带提交屏障的证据候选
   ├─ core::app::database：串行调度、事务提交与快照发布
   ├─ core::app::coordinator：托盘与通知决策、审阅路由、跨日清理
-  └─ ipc::selfreg：routing 解码与提交自控调用，reply 等待并包装类型化回复
+  └─ ipc::selfreg：routing 提交已解码自控调用，reply 等待并包装类型化回复
 
 quartz-data
   ├─ store::selfreg：事件、幂等事务、批量读取与证据时长汇总
+  │    ├─ access、codec、event_log：事务访问、版本化编解码、类型化事件与追加日志
+  │    ├─ projections、receipts、history：对象投影、幂等回执与历史读取
+  │    ├─ evidence、read：事实证据汇总与批量只读输入
+  │    └─ external、settings、notice、redaction：外部来源、启停、通知观察与历史清理
   └─ query：电脑事实评估与证据字段投影
 
 quartz::platform::windows
@@ -97,11 +108,17 @@ quartz-ui
 
 `SelfregPort`、`SelfregAction`、`SelfregPublication` 和监视发布通道定义在 `quartz-core/src/core/app/selfreg/port.rs`，公开端口契约由 `core::app` 重导出。测试通过 `SelfregPort::test_builder` 创建 `SelfregPortBuilder`，按需配置读取、专注、国策和外部信号处理器；该构造器位于 `selfreg/test_support.rs`，仅在测试或 `test-support` feature 下编译。
 
+CTDP 的 `state::apply` 先校验事件上下文，再按定义、预约、任务、疑似违规或裁决事件分发；各子模块在状态副本上应用事件，成功后返回新状态。`ctdp::Error` 通过 `snafu` 透明包装 `ConfigurationError`、`OperationError`、`EventError`、`JudgmentError`，保留具体失败原因供核心转换为协议错误。
+
+`SelfregAction` 承载自控命令，`SelfregRequest` 将其与回复句柄 `SelfregCompletion` 组合；端口检查运行状态后非阻塞入队，数据库线程按命令处理。IPC 请求体在 `ipc/session/decode.rs` 解码，toast 由类型化 `UiOpenBody` 转为激活命令；设置中 `selfreg` 字段的角色授权见 04 第 5.1 节。
+
 纯逻辑接口分为 `decide`（命令校验并产生事件）、`apply`（应用单条事件）、`replay`（按序回放）。数据库线程依次读出输入、纯函数决策、通过 `quartz-data` 的 `SelfregTx` 同事务写入协议与规则变更，提交后发布快照；提交失败时内存状态不变。区域设置与密钥保护由 bin 注入端口。`SelfregDb` 显式提供只读方法和 `read()` 访问器，写入必须在 `immediate` / `transaction` 闭包内取得 `SelfregTx`；它不实现 `Deref` / `DerefMut`。
 
 只读请求经 `SelfregPort` 进入独立查询通道，在数据库线程的只读连接上执行，并批量读取链状态与待裁决详情。`selfreg.page` 一次返回同一已提交版本的活跃链、国策树与库、每日复盘，以及专注和国策历史首页；UI 用各自的 `next` 游标继续调用 `focus.history` 与 `policy.history`。单帧预算与空首页的续页规则见 04 第 6.4 节。
 
 裁决证据由核心的 `focus.evidence` 查询汇总时长、来源与事实缺失状态，再沿用片段详情查询取得应用、标题、文档、分类和域名。UI 接收聚合结果，在 `model/selfreg/adjudication` 中处理裁决与判例范围选择；证据读取与隐私处理集中在核心。
+
+`calls/view.rs` 保留共享的对象、版本与逻辑日转换，`focus`、`policy`、`history`、`summary` 子模块分别组装对应视图。`quartz-protocol/src/selfreg/focus.rs` 用 `focus_definition_family!` 从同一字段声明生成请求和 View 类型族；请求在各层拒绝未知字段，View 接受未来新增字段，字段顺序与序列化形式由线协议快照测试固定。
 
 监视候选随采集提交屏障进入数据库线程，运行内编号转换为已提交事实 ID 后才能写事件与通知。派生缓存仅在内存中，按最后事件序号与回放版本标识，启动时重建。
 
@@ -117,6 +134,8 @@ quartz-ui
 
 表结构与跨表约束见 03 第 2.10 节，迁移位于 `crates/quartz-data/migrations/`。固定列承担身份、排序、来源、关联与幂等；配置、信号证据和事件变体采用带 `version` 的 JSON，按版本校验结构。
 
+存储 `codec` 先读取类型化版本头，再解码完整 payload；`event_log` 从领域事件穷尽匹配到 `ProtocolEventKind`，并通过穷尽的 `From<ProtocolEventKind>` 转为 `SelfregEventKind`，历史响应直接使用该类型。客户端的 `SelfregEventPayload::kind` 通过类型化 `Header` 与 `EventEnvelope` 读取 `protocol` 和事件标签，识别 `history_redacted` 特殊封装；缺失、无效或未来标签返回 `Unknown`，原始 payload 保持不变。
+
 | 表 | 固定字段与约束 |
 |---|---|
 | `protocol_objects` | `id` 整数主键、`uuid` 唯一、`kind`（1 主链、2 预约链、3 国策）、`name`、`config`、可空 `parent_id`、`created_utc_ms`、`archived`；预约链的父对象为主链，国策的父对象为国策 |
@@ -131,14 +150,18 @@ quartz-ui
 
 | 事件 `kind` | 含义 |
 |---|---|
-| `object_created` / `object_updated` / `object_archived` | 定义及其版本变化 |
-| `reservation_made` / `immediate_signal` | 预约与即时信号，记录阶段和参数 |
+| `chain_created` / `chain_updated` / `chain_archived` | 主链定义及其版本变化 |
+| `reservation_created` / `reservation_updated` / `reservation_archived` | 预约链定义及其版本变化 |
+| `reservation_made` / `reservation_advanced` | 预约与阶段推进，记录信号和参数 |
 | `reservation_fulfilled` / `reservation_expired` | 完成预约或超时待裁决 |
-| `session_started` / `session_elapsed` / `session_completed` / `session_abandoned` | 任务开始、固定时长到期、确认完成生成节点、主动放弃；记录单元类型 |
+| `session_started` / `session_completed` / `session_abandoned` | 任务开始、确认完成生成节点、主动放弃；记录单元类型 |
 | `violation_suspected` | 用户、监视器或外部源报告的疑似违规 |
 | `judged_fail` / `judged_allow` / `chain_reset` | 用户裁决、追加判例、相应链清零并推进代次 |
-| `policy_lit` / `policy_extinguished` | 点亮与用户确认的递归熄灭 |
-| `policy_evidence` / `policy_settled` | 检测建议与每日结算结果 |
+| `policy_created` / `policy_updated` | 国策定义及其版本变化 |
+| `policy_lit` / `policies_extinguished` | 点亮与用户确认的递归熄灭 |
+| `evidence_recorded` / `settlement_deferred` / `policy_settled` | 检测建议、待确认与每日结算结果 |
+| `policy_strengthened` / `policy_strength_reset` / `policy_frozen` / `policy_unfrozen` | 强化、强化归零、冻结与提前解冻 |
+| `policy_group_created` / `policy_group_member_failed` / `policy_group_member_relit` | 国策组创建、成员失败与重新点亮 |
 | `history_redacted` | 删除范围与历史缺失标志，不包含被删内容 |
 
 判例首先是 `judged_allow` 中的用户文字，供后续裁决复用。每条主链、预约链的每一代次拥有一个 kind 4 `precedent` 规则集；仅用户选择机器条件时追加规则，并在事件中记录规则全名与版本。判例规则集禁止通用编辑、删除与停用。裁决、规则新增和请求回执同事务提交。

@@ -219,7 +219,7 @@ function rustCode(source: string): string {
   return parts.join("");
 }
 
-/** Remove cfg(test) items and record external test modules for the P3 check. */
+/** Remove cfg(test) items for source checks and record external test modules for P3. */
 function productionCode(code: string): { code: string; modules: string[] } {
   const modules: string[] = [];
   const attributes = /#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/g;
@@ -325,7 +325,7 @@ function moduleRemappingViolations(path: string, code: string): string[] {
   return violations;
 }
 
-/** Gallery fixtures are restricted to these modules and their child files. */
+/** Modules that permit preview-only switches, including their child files. */
 const uiPreviewModules = [
   "app/preview",
   "app/shell/preview",
@@ -356,7 +356,7 @@ function isUiPreviewModule(path: string): boolean {
   );
 }
 
-/** Check source boundaries, GPUI-free models, P3, root facades (G2) and shell size (G3). */
+/** Check source boundaries, GPUI-free models, preview isolation, P3, facades (G2) and shell size (G3). */
 export function sourceViolations(sources: readonly RustSource[]): string[] {
   const violations: string[] = [];
   const corePrefix = "crates/quartz-core/src/core/";
@@ -504,7 +504,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, P3, G1–G4).",
+    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G4).",
   );
 }
 
