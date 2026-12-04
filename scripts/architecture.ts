@@ -69,6 +69,11 @@ export interface RustSource {
   content: string;
 }
 
+interface RustLiteral {
+  offset: number;
+  value: string;
+}
+
 /** G3 caps UI shell and model files by physical lines, including comments, tests and blanks. */
 export const uiFileLineCap = 1200;
 
@@ -197,7 +202,7 @@ function blank(text: string): string {
 }
 
 /** Mask comments and literals while preserving offsets and source line numbers. */
-function rustCode(source: string): string {
+function rustCode(source: string, literals: RustLiteral[] = []): string {
   const parts: string[] = [];
   let start = 0;
   for (let i = 0; i < source.length;) {
@@ -223,12 +228,17 @@ function rustCode(source: string): string {
         const closing = `"${raw[1]}`;
         const at = source.indexOf(closing, i + raw[0].length);
         end = at === -1 ? source.length : at + closing.length;
+        literals.push({
+          offset: i,
+          value: source.slice(i + raw[0].length, at === -1 ? end : at),
+        });
       } else if (source[i] === '"') {
         end = i + 1;
         while (end < source.length) {
           if (source[end] === "\\") end += 2;
           else if (source[end++] === '"') break;
         }
+        literals.push({ offset: i, value: source.slice(i + 1, end - 1) });
       } else if (source[i] === "'") {
         const character = /^'(?:\\(?:u\{[^}]+\}|x..|.)|[^'\\\r\n])'/
           .exec(source.slice(i));
@@ -246,8 +256,13 @@ function rustCode(source: string): string {
 }
 
 /** Remove cfg(test) items for source checks and record external test modules for P3. */
-function productionCode(code: string): { code: string; modules: string[] } {
+function productionCode(code: string): {
+  code: string;
+  modules: string[];
+  excluded: { start: number; end: number }[];
+} {
   const modules: string[] = [];
+  const excluded: { start: number; end: number }[] = [];
   const attributes = /#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/g;
   let match: RegExpExecArray | null;
   while ((match = attributes.exec(code)) !== null) {
@@ -281,9 +296,10 @@ function productionCode(code: string): { code: string; modules: string[] } {
     }
     code = code.slice(0, start) + blank(code.slice(start, end)) +
       code.slice(end);
+    excluded.push({ start, end });
     attributes.lastIndex = end;
   }
-  return { code, modules };
+  return { code, modules, excluded };
 }
 
 function location(path: string, code: string, offset: number): string {
@@ -382,12 +398,58 @@ function isUiPreviewModule(path: string): boolean {
   );
 }
 
+function persistenceLayerViolations(path: string, code: string): string[] {
+  if (!path.startsWith("crates/quartz-core/src/persistence/")) return [];
+  const references = /\bcrate\s*::\s*core\s*::\s*app\b/g;
+  const offsets = [...code.matchAll(references)].map((match) => match.index);
+  for (const match of code.matchAll(/\buse\s+([^;]+);/g)) {
+    if (match[0].match(references)) continue;
+    if (
+      usePaths(match[1]).some((parts) =>
+        parts[0] === "crate" && parts[1] === "core" && parts[2] === "app"
+      )
+    ) offsets.push(match.index);
+  }
+  return offsets.map((offset) =>
+    `${
+      location(path, code, offset)
+    }: persistence production code must not reference crate::core::app (G6; application coordination belongs in core::app::database)`
+  );
+}
+
+function dataOperationLiteralViolations(
+  path: string,
+  code: string,
+  literals: readonly RustLiteral[],
+  operations: ReadonlySet<string>,
+): string[] {
+  if (!path.startsWith("crates/quartz-data/src/")) return [];
+  return literals.filter((literal) => operations.has(literal.value)).map((
+    literal,
+  ) =>
+    `${
+      location(path, code, literal.offset)
+    }: quartz-data production code contains IPC operation literal "${literal.value}" (G7; operation names belong in quartz-protocol)`
+  );
+}
+
 /** Check source boundaries, GPUI-free models, preview isolation, P3, facades (G2) and shell/model size (G3). */
 export function sourceViolations(sources: readonly RustSource[]): string[] {
   const violations: string[] = [];
   const corePrefix = "crates/quartz-core/src/core/";
-  const production = new Map<string, string>();
+  const production = new Map<
+    string,
+    { code: string; literals: RustLiteral[] }
+  >();
   const testModules: string[] = [];
+  const operationSource = sources.find((source) =>
+    source.path === "crates/quartz-protocol/src/op.rs"
+  );
+  const operations = new Set(
+    [...(operationSource?.content ?? "").matchAll(
+      /^\s*\w+\s*=>\s*\(\s*"([^"]+)"/gm,
+    )].map((match) => match[1]),
+  );
   for (const source of sources) {
     const crate = /^crates\/([^/]+)\/src\/.*\.rs$/.exec(source.path)?.[1];
     if (!crate) continue;
@@ -405,7 +467,8 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
         );
       }
     }
-    const code = rustCode(source.content);
+    const literals: RustLiteral[] = [];
+    const code = rustCode(source.content, literals);
     violations.push(...moduleRemappingViolations(source.path, code));
     if (crate === "quartz-ui" && !isUiPreviewModule(source.path)) {
       const production = productionCode(code).code;
@@ -464,23 +527,34 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
         );
       }
     }
-    if (!source.path.startsWith(corePrefix)) continue;
     const result = productionCode(code);
-    production.set(source.path, result.code);
-    const directory = source.path.endsWith("/mod.rs")
-      ? source.path.slice(0, -7)
+    production.set(source.path, {
+      code: result.code,
+      literals: literals.filter((literal) =>
+        !result.excluded.some(({ start, end }) =>
+          literal.offset >= start && literal.offset < end
+        )
+      ),
+    });
+    const directory = /\/(?:mod|lib|main)\.rs$/.test(source.path)
+      ? source.path.slice(0, source.path.lastIndexOf("/"))
       : source.path.slice(0, -3);
     for (const module of result.modules) {
       testModules.push(`${directory}/${module}`);
     }
   }
-  for (const [path, code] of production) {
+  for (const [path, { code, literals }] of production) {
     if (/(?:^|\/)tests(?:\/|\.rs$)|_test\.rs$|_tests\.rs$/.test(path)) continue;
     if (
       testModules.some((module) =>
         path === `${module}.rs` || path.startsWith(`${module}/`)
       )
     ) continue;
+    violations.push(
+      ...persistenceLayerViolations(path, code),
+      ...dataOperationLiteralViolations(path, code, literals, operations),
+    );
+    if (!path.startsWith(corePrefix)) continue;
     for (const match of code.matchAll(/\bcrate\s*::\s*ipc\b/g)) {
       violations.push(
         `${
@@ -539,7 +613,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G5).",
+    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G7: persistence layering and data IPC operation literals).",
   );
 }
 

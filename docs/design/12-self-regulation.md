@@ -89,6 +89,7 @@ quartz-core
   │    ├─ calls：类型化读取、页面快照与证据查询协调
   │    │    └─ view/{focus,policy,history,summary}：协议视图转换
   │    └─ monitor：采集 step 后监视、宽限期与带提交屏障的证据候选
+  ├─ persistence::selfreg_reads：自控读取请求与响应契约
   ├─ core::app::database：串行调度、事务提交与快照发布，commit 统一分发提交后副作用
   ├─ core::app::coordinator：托盘、热键、限时策略与通知决策、审阅路由、跨日清理
   └─ ipc::selfreg：routing 提交已解码自控调用，reply 等待并包装类型化回复
@@ -109,13 +110,13 @@ quartz-ui
   └─ app/shell/pages：selfreg 管理自控页面、表单与裁决，settings 管理外部源设置
 ```
 
-`SelfregPort`、`SelfregAction`、`SelfregPublication` 和监视发布通道定义在 `quartz-core/src/core/app/selfreg/port.rs`，公开端口契约由 `core::app` 重导出。测试通过 `SelfregPort::test_builder` 创建 `SelfregPortBuilder`，按需配置读取、专注、国策和外部信号处理器；该构造器位于 `selfreg/test_support.rs`，仅在测试或 `test-support` feature 下编译。
+`SelfregPort`、`SelfregAction`、`SelfregPublication` 和监视发布通道定义在 `quartz-core/src/core/app/selfreg/port.rs`，公开端口契约由 `core::app` 重导出，读取请求与响应契约定义在 `persistence/selfreg_reads.rs`。测试通过 `SelfregPort::test_builder` 创建 `SelfregPortBuilder`，按需配置读取、专注、国策和外部信号处理器；该构造器位于 `selfreg/test_support.rs`，仅在测试或 `test-support` feature 下编译。
 
 CTDP 的 `state::apply_mut` 先校验事件上下文，再按定义、预约、任务、疑似违规或裁决事件分发，原地更新投影；CTDP 与 RSIP 的 `replay` 均在同一投影上逐条调用 `apply_mut`，首个错误即终止并丢弃该次投影。`apply` 保留复制状态后应用单条事件、成功返回新状态的接口。`ctdp::Error` 通过 `snafu` 透明包装 `ConfigurationError`、`OperationError`、`EventError`、`JudgmentError`，保留具体失败原因供核心转换为协议错误。
 
-`SelfregAction` 承载自控命令，`SelfregRequest` 将其与回复句柄 `SelfregCompletion` 组合；端口检查运行状态后非阻塞入队，数据库线程按命令处理。`AdmissionContext` 用 `Internal`、`Focus`、`Policy`、`External` 与 `Replied` 枚举区分回复路径。IPC 请求体在 `ipc/session/decode.rs` 解码，toast 由类型化 `UiOpenBody` 转为激活命令；设置中 `selfreg` 字段的角色授权见 04 第 5.1 节。
+`SelfregAction` 承载自控命令，`SelfregRequest` 将其与回复句柄 `SelfregCompletion` 组合；端口检查运行状态后非阻塞入队，数据库线程按命令处理。`AdmissionContext` 用 `Internal`、`Focus`、`Policy`、`External` 与 `Replied` 枚举区分回复路径。IPC 请求体在 `ipc/session/decode.rs` 解码，toast 由声明可选字段的 `UiOpenRequest` 经 `UiOpenBody` 转为激活命令；设置中 `selfreg` 字段的角色授权见 04 第 5.1 节。
 
-纯逻辑接口分为 `decide`（命令校验并产生事件）、`apply`（应用单条事件）、`replay`（按序回放）。数据库线程依次读出输入、纯函数决策、通过 `quartz-data` 的 `SelfregTx` 同事务写入协议与规则变更，提交后发布快照；提交失败时内存状态不变。区域设置与密钥保护由 bin 注入端口。`SelfregDb` 显式提供只读方法和 `read()` 访问器，写入必须在 `immediate` / `transaction` 闭包内取得 `SelfregTx`；它不实现 `Deref` / `DerefMut`。
+纯逻辑接口分为 `decide`（命令校验并产生事件）、`apply`（应用单条事件）、`replay`（按序回放）。判例文字的字符上限与每代累计字节上限由领域层 `ctdp::State::validate_precedent_text` 校验，国策规则引用由 `rsip::PolicyDefinition::validate_checks` 校验。数据库线程依次读出输入、纯函数决策、通过 `quartz-data` 的 `SelfregTx` 同事务写入协议与规则变更，提交后发布快照；提交失败时内存状态不变。区域设置与密钥保护由 bin 注入端口。`SelfregDb` 显式提供只读方法和 `read()` 访问器，写入必须在 `immediate` / `transaction` 闭包内取得 `SelfregTx`；它不实现 `Deref` / `DerefMut`。
 
 自控请求与用户写入共用 `commit::flush_before_write` 排空采集前缀。采集屏障推进、版本变更后的监视刷新，以及用户改写事实后的预览失效与删除重建，由 `commit.rs` 在数据库线程同步分发；自控事务先发布自控快照，再分发 `VersionsChanged`，随后回复。提交顺序见 01 第 6.3 节。
 
@@ -268,7 +269,7 @@ CTDP 的 `state::apply_mut` 先校验事件上下文，再按定义、预约、�
 
 外部源不能完成用户裁决、清零链或熄灭国策，也不能修改定义、判例或国策树。设置页注册来源，随机密钥只显示一次；作用域为信号种类与链、国策的交集，支持停用、轮换与删除，按源限制速率。
 
-M7 经命名管道的 `external` 角色接入，CLI 适配器为 `quartz signal <kind> --source … --chain …`；密钥不放入命令行参数或日志。源管理仅 UI 可用。签名、时间窗、防重放和固定错误码见 04 第 6.7 节；证据与密钥保护见 06 第 6.1 节。
+M7 经命名管道的 `external` 角色接入，CLI 适配器为 `quartz signal <kind> --source … --chain …`；密钥不放入命令行参数或日志。源管理仅 UI 可用。CLI 复用 `quartz-core::selfreg_external` 的签名与活动正文构造。签名、时间窗、防重放和固定错误码见 04 第 6.7 节；证据与密钥保护见 06 第 6.1 节。
 
 HTTP webhook 监听器留待以后，默认关闭、默认仅绑定 `127.0.0.1`，适配同一信号接口。开启局域网需显式确认；上线前更新隐私审计与资源预算。
 

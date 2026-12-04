@@ -82,7 +82,7 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 ## 4. 握手
 
-握手请求与角色载荷校验见 `crates/quartz-protocol/src/handshake.rs`；版本范围、UI 状态与响应数据结构见 `crates/quartz-schema/src/handshake.rs`。
+`Connection::browser_hello` 处理浏览器握手中的登记与接受响应，`run_session` 负责会话循环。握手请求与角色载荷校验见 `crates/quartz-protocol/src/handshake.rs`；版本范围、UI 状态与响应数据结构见 `crates/quartz-schema/src/handshake.rs`。
 
 - 连接后 5 秒内第一帧必须是 `hello`，否则断开；握手完成后重复发送 `hello` 返回 `bad_request` 且保持连接。
 - 双方各声明闭区间 `proto: {min, max}`（`min <= max`），协商取交集中的最高版本；无交集则返回 `proto_mismatch`（附核心 `supported` 与 `core_version`）并断开。当前协议版本为 1，与数据库 schema 版本独立演进。
@@ -106,16 +106,16 @@ M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户
 
 ### 5.1 一次解码与类型化路由
 
-握手后的请求由 `quartz-core/src/ipc/session/decode.rs` 统一处理：先识别操作并检查角色，再将请求体解码为 `Action` 携带的 `WriteRequest`、`ReadRequest`、`QueryRequest`、规则请求、`IpcCall` 或控制命令。连接层将已解码命令提交到相应端口；持久化和自控路由按命令变体执行，回复由请求关联的响应类型编码。外部信号先解码签名信封，内层正文保留原始文本供后续验签与业务解析（第 6.7 节）。
+握手后的请求由 `quartz-core/src/ipc/session/decode.rs` 统一处理：先识别操作并检查角色，再通过穷尽的 `Op` 匹配分派到查询、规则与分类、自控、设置与控制等解码函数，将请求体解码为 `Action` 携带的 `WriteRequest`、`ReadRequest`、`QueryRequest`、规则请求、`IpcCall` 或控制命令。连接层将已解码命令提交到相应端口；持久化和自控路由按命令变体执行，回复由请求关联的响应类型编码。外部信号先解码签名信封，内层正文保留原始文本供后续验签与业务解析（第 6.7 节）。
 
-`session/body.rs` 的 `Field<T>` 保留缺省、合法值与无效值三种状态，按类型化字段处理两类分支：
+`session/body.rs` 分别处理设置字段授权与界面打开命令：
 
 - `settings.set`：只要解码结果包含 `selfreg` 字段，非 `ui` 角色即返回 `forbidden`，先于字段值校验；`null`、错误类型及 Serde 接受的按字段顺序排列的数组输入均遵守同一授权规则。UI 的无效值返回 `bad_request`，省略字段保持原值。
-- `ui.open`：`UiOpenBody` 未带 `toast` 时提交 `UiCommand::Open`；带合法 toast 字符串时解析为 `Activation`，提交 `IpcCall::Toast`。toast 为 `null`、类型错误、内容无效或同时带额外字段时返回 `bad_request`。
+- `ui.open`：`UiOpenRequest` 声明可选 `toast`，`UiOpenBody` 包装该请求；未带 `toast` 时提交 `UiCommand::Open`；带合法 toast 字符串时解析为 `Activation`，提交 `IpcCall::Toast`。toast 为 `null`、类型错误、内容无效或同时带额外字段时返回 `bad_request`。
 
 ## 6. 消息清单
 
-请求与响应正文以 `crates/quartz-schema/src/`（`query.rs`、`rules.rs`、`categories.rs`、`annotations.rs`、`settings.rs`、`timed.rs`、`data.rs`、`status.rs`、`facts.rs`、`browser.rs`、`selfreg/` 等）为准；操作名与请求响应绑定分别见 `crates/quartz-protocol/src/op.rs` 和 `client_request.rs`。
+请求与响应正文以 `crates/quartz-schema/src/`（`query.rs`、`rules.rs`、`categories.rs`、`annotations.rs`、`settings.rs`、`timed.rs`、`data.rs`、`status.rs`、`facts.rs`、`browser.rs`、`selfreg/` 等）为准；操作名与请求响应绑定分别见 `crates/quartz-protocol/src/op.rs` 和 `client_request.rs`；后者通过 `requests!` 统一生成全部 `CoreRequest` 实现，并由 `INVALIDATES_DAY` 声明成功写入后的日查询失效。
 
 ### 6.1 核心与界面控制
 
@@ -186,7 +186,7 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 | `data.delete_range` | 按半开逻辑日期范围 `[start_date, end_date)` 原子删除并裁剪事实、清理无引用字典与截断 WAL，返回已删前台时长与更新后版本摘要（仅 UI） |
 | `browser_hosts.status` | 读取 Chrome、Edge、Firefox 的 Native Messaging 注册状态（`registered` / `needs_repair` / `host_missing`）与实时连接状态（仅 UI，见 05 第 2.1 节） |
 
-**规则文本上限与校验**：单规则集导入/导出文本上限 192 KiB（`MAX_RULE_TEXT_BYTES`），保证 JSON 编码后稳妥落入 1 MiB 帧上限；校验诊断最多 100 条且 ≤200 KiB，超限时置 `truncated: true`。
+**规则文本上限与校验**：响应预算 `MAX_RULE_RESPONSE_BYTES` 定义在 `quartz-protocol`，由核心传入数据层。单规则集导入/导出文本上限 192 KiB（`MAX_RULE_TEXT_BYTES`），保证 JSON 编码后稳妥落入 1 MiB 帧上限；校验诊断最多 100 条且 ≤200 KiB，超限时置 `truncated: true`。
 
 规则树请求与响应的 `kind` 使用 `quartz-schema::rules::AuthoredRuleKind`，包含 `classification`、`extraction`、`privacy` 和 `policy_check`；完整的 `quartz-types::RuleKind` 另含由裁决追加的 `precedent`。
 

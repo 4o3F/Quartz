@@ -121,7 +121,7 @@ crates/
 
 架构边界与依赖规则：
 
-`scripts/architecture.ts` 检查全部依赖种类及平台条件依赖的白名单、源码跨层引用、`quartz-core` 的 Windows API 隔离、UI 模型的 GPUI 隔离、UI 预览隔离和 P3 规则。`deno task architecture` 执行检查，`scripts/architecture_test.ts` 验证守卫及真实工作区，纳入 `deno task test`。
+`scripts/architecture.ts` 检查全部依赖种类及平台条件依赖的白名单、源码跨层引用、`quartz-core` 的 Windows API 隔离、UI 模型的 GPUI 隔离、UI 预览隔离、持久化分层、数据层操作名隔离和 P3 规则。`deno task architecture` 执行检查，`scripts/architecture_test.ts` 验证守卫及真实工作区，纳入 `deno task test`。
 
 | 守卫 | 约束 |
 |---|---|
@@ -130,20 +130,22 @@ crates/
 | G3 界面文件大小 | `quartz-ui/src/app/shell/` 与 `quartz-ui/src/model/` 下每个 Rust 文件最多 1200 个物理行，递归覆盖子目录，注释、空行、测试与预览代码均计入 |
 | G4 同步数据层 | 禁止 `quartz-data` 的生产依赖引入 `tokio`，查询调度由 `quartz-core` 承担 |
 | G5 传输隔离 | `quartz-schema` 禁止依赖 `quartz-protocol`、`tokio`、`tokio-util`、`bytes`、`futures` 和 `futures-util`；`quartz-data` 禁止依赖 `quartz-protocol` |
+| G6 持久化分层 | 禁止 `quartz-core/src/persistence/` 的生产模块引用 `crate::core::app` |
+| G7 数据层操作名隔离 | 禁止 `quartz-data` 的生产模块包含 `quartz-protocol/src/op.rs` 声明的 IPC 操作名字符串；排除注释和测试模块 |
 | P3 核心隔离 | 禁止 `quartz-core/src/core/` 的生产模块引用 `crate::ipc`，排除测试模块 |
 | UI 预览隔离 | 显式预览模块之外禁止 `is_preview`、`is_focus_preview`、`is_policy_preview`、`preview_conflict`、`preview_item_failed`，包括受 `preview` feature 门控的代码；自引用测试依赖不得开启 `preview`。模块清单见 07 第 11 节 |
 
 - **纯领域层**：`quartz-domain` 接收外壳传入的时间、配置与信号，以 `decide`、`apply`、`replay` 分离命令决策与事件回放，不依赖 Windows、SQLite 或 GPUI。
 - **函数式核心与 I/O 执行分离（sans-IO）**：采集状态机、规则注册表与截止时间调度器在领域层决策；`quartz-core` 执行应用协调和提交顺序，`quartz-data` 执行数据库操作。查询管线在数据库线程使用只读连接，按批调度。
 - **存储封装**：生产 SQL 与数据库驱动集中在 `quartz-data`；`quartz`、`quartz-core`、`quartz-ui`、`quartz-protocol`、`quartz-schema`、`quartz-domain` 和 `quartz-types` 禁止直接依赖 `diesel`、`diesel_migrations`、`rusqlite` 或 `libsqlite3-sys`。自控通过 `Store::selfreg()` 取得 `SelfregDb`，由 `immediate` 或 `transaction` 闭包提供 `SelfregTx`，不向调用层暴露 `SqliteConnection`。事件、请求回执与判例规则在同一事务提交，成功后发布内存快照。
-- **设置读写边界**：核心接收 `SettingsSetRequest`，经 `settings_patch` 转为仅含持久字段的 `SettingsPatch` 交给 `Store::update_settings`；自控部分使用 `SelfregSettingsPatch`。设置读取携带系统默认值与准入时读取的自启状态，执行时由 `persistence/settings.rs` 的 `SettingsReadInputs::into_context` 加入热键状态，生成数据层的 `SettingsReadContext`。开机自启使用 `core/app/ports/autostart.rs` 的 `AutostartPort`，提交后的界面通知由核心发送。
+- **设置读写边界**：核心接收 `SettingsSetRequest`，经 `settings_patch` 转为仅含持久字段的 `SettingsPatch` 交给 `Store::update_settings`；自控部分使用 `SelfregSettingsPatch`。设置读取携带系统默认值与准入时读取的自启状态，执行时由 `persistence/settings.rs` 的 `SettingsReadInputs::into_context` 加入热键状态，生成数据层的 `SettingsReadContext`。自启与界面通知端口定义在 `persistence/ports.rs`，`AutostartFailure` 在核心的 `persistence/diagnostics.rs` 分类并映射协议错误。`Workers::start` 接收 `SettingsPorts`，返回已配置设置读取、自启、通知与完成唤醒的完整端口。
 - **查询预算**：`quartz-core/src/query_limits.rs` 根据 `quartz_protocol::MAX_FRAME_LEN` 构造 `QUERY_LIMITS: QueryLimits`，预留 256 字节响应信封，并传入响应正文与文档引用的字节预算。`quartz-data/src/budget.rs` 按传入预算测量 JSON 字节数并裁剪响应，查询结果使用 `quartz-schema` 数据类型。
 - **数据错误边界**：`quartz-data/src/error.rs` 定义 `DataError` 与 `DataErrorKind`；核心在 `persistence/data_error.rs` 将数据错误与查询错误映射为 `ProtocolError`。
 - **平台注入与条件编译**：`quartz-core`、`quartz-data` 的平台无关模块直接编译；`quartz-ui` 的 `app`、`launch` 与 Windows 错误适配仅在 Windows 编译，模型、格式化、布局等模块在 Windows 或测试构建中编译，公共依赖集中在常规 `[dependencies]`。核心使用的 Win32 调用实现在 `quartz/src/platform/windows/`。bin 装配 `PlatformPorts`，注入区域设置、密钥生成与保护、应用图标提取、自启及浏览器注册等端口；`quartz-core` 不依赖 Windows API crate。
-- **类型边界**：`ApplicationId`、`WindowInstanceId`、`ClockSegmentId`、`CategoryId`、`CategoryUuid` 统一定义在 `quartz-types`，由领域层与数据结构层按需重导出；序列化仍使用原有整数或字符串。采集、浏览器、规则动作、标注、事实种类、`GapReason` 与 `ExtractionStatus` 等叶子枚举也在 `quartz-types`；需持久化的共享整数枚举由数据层的 `SqlCode<T>` / `SqlOptionalCode<T>` 适配。复合领域结构与线协议结构分别定义，以显式 `From` / `TryFrom` 或字段转换连接。`quartz-protocol/src/op.rs` 的 `operations!` 宏统一生成 `Op`、操作名、操作族与完整角色列表；服务端用 `respond::<R: CoreRequest>` 绑定请求与响应类型。跨层转换不经 JSON 编解码往返。
-- **IPC 解码与路由**：`ipc/session/decode.rs` 在握手后检查操作与角色，并按操作一次解码为写入、读取、查询、自控或控制命令。`session/body.rs` 用类型化字段区分缺省、合法值与无效值，处理设置授权和 toast 分支；连接层提交命令并等待类型化回复。详见 04 第 5 节。
-- **自控服务与聚合**：`Services::selfreg` 独立于写端口，`SelfregPort` 的读写均返回类型化响应；订阅注册表取得类型化快照，经 outbox 的 `watch` 合并推送。`focus.evidence` 在核心汇总裁决证据，`selfreg.page` 返回同一已提交版本的页面快照，续页与帧预算见 04 第 6.4 节。
-- **界面隔离**：`quartz` 通过 `quartz-ui` 入口启动界面。`quartz-ui/src/model/` 不引用 GPUI；规则、自控等交互模型更新状态并返回 `Effect`，页面实体执行异步请求与渲染。`AppShell` 管理标题栏与页面协调，共享配置由 `AppEnv` 持有，页面、面板选择与布局由 `ShellNav` 持有；跨页变化集中在 `coordination.rs`。各页的 Context、Event 与 host 适配见 07 第 2.6 节。
+- **类型边界**：`ApplicationId`、`WindowInstanceId`、`ClockSegmentId`、`CategoryId`、`CategoryUuid` 统一定义在 `quartz-types`，由领域层与数据结构层按需重导出；序列化仍使用原有整数或字符串。采集、浏览器、规则动作、标注、事实种类、`GapReason` 与 `ExtractionStatus` 等叶子枚举也在 `quartz-types`；需持久化的共享整数枚举由数据层的 `SqlCode<T>` / `SqlOptionalCode<T>` 适配。复合领域结构与线协议结构分别定义，以显式 `From` / `TryFrom` 或字段转换连接。`quartz-protocol/src/op.rs` 的 `operations!` 宏统一生成 `Op`、操作名、操作族与完整角色列表；`client_request.rs` 的 `requests!` 宏统一生成全部 `CoreRequest` 实现，绑定请求、操作、响应与 `INVALIDATES_DAY`；服务端用 `respond::<R: CoreRequest>` 编码响应。跨层转换不经 JSON 编解码往返。
+- **IPC 解码与路由**：`ipc/session/decode.rs` 在握手后检查操作与角色，通过穷尽的 `Op` 匹配分派到各请求族的解码函数，一次解码为写入、读取、查询、自控或控制命令。`session/body.rs` 处理设置字段授权，并将 `UiOpenRequest` 的可选 toast 转为激活命令；连接层提交命令并等待类型化回复。详见 04 第 5 节。
+- **自控服务与聚合**：`Services.summary` 与 `Services.selfreg` 均为必需服务；自控端口独立于写端口，`SelfregPort` 的读写均返回类型化响应；订阅注册表取得类型化快照，经 outbox 的 `watch` 合并推送。`focus.evidence` 在核心汇总裁决证据，`selfreg.page` 返回同一已提交版本的页面快照，续页与帧预算见 04 第 6.4 节。
+- **界面隔离**：`quartz` 通过 `quartz-ui` 入口启动界面。`quartz-ui/src/model/` 不引用 GPUI；规则、自控等交互模型更新状态并返回 `Effect`，页面实体执行异步请求与渲染。`AppShell` 持有核心状态快照并管理标题栏与页面协调，`AppEnv` 持有连接、当前逻辑日、区域设置与共享显示配置，`ShellNav` 持有页面、面板选择、布局与专注卡片列数；窗口和共享实体的观察回调更新布局，`Render::render` 读取布局生成视图；跨页变化集中在 `coordination.rs`。各页的 Context、Event 与 host 适配见 07 第 2.6 节。
 
 主要模块职责：
 
@@ -156,7 +158,8 @@ crates/
 | `quartz-core::core::app::coordinator` | 快速标注、托盘审阅、热键、限时策略、通知与托盘优先级输出 `MainEffect`，生成请求 UUID 并决定 toast 激活启动期间的常驻策略；时区、版本与逻辑日刷新输出 `LogicalDayEffect` |
 | `quartz-core::core::app::capture_loop` | `CaptureLoop` 推进采集与写入；`browser` 适配已校验的浏览器输入；`schedule::CaptureSchedule` 持有自控监视器与采集/协议截止时间，发布最近定时目标。读取时钟失败使用 `ReadClock` 错误变体 |
 | `quartz-core::core::{foreground, sources}` | 前台事件过滤、系统采样时间转换与会话/空闲处理端口 |
-| `quartz-core::{persistence, core::app::database}` | 采集写入合批、失败缓冲、过载反馈、写请求与查询调度；`database/commit.rs` 统一分发提交后的副作用 |
+| `quartz-core::persistence` | 数据库子系统下层：采集写入合批、失败缓冲、过载反馈、写入执行与查询端口；端口契约、自控读契约与 `WriteWaitGuard` 定义在此，不引用 `core::app` |
+| `quartz-core::core::app::database` | 数据库线程调度与应用协调；`commit.rs` 统一分发提交后的副作用 |
 | `quartz-data::store` | schema 迁移、事务存储、只读连接、版本与备份恢复 |
 | `quartz-data::store::data` | `info`、`backup`、`compact`、`retention`、`files` 分别处理概况、备份、压缩、标题清理与文件操作；`delete_range` 按前台、可用状态、网页、缺口和标注拆分裁剪，共用 `clipping` |
 | `quartz-data::rules::registry` | 规则注册表外壳：单写者事务执行与不可变快照发布（第 6.2 节） |
@@ -237,7 +240,7 @@ RegistryCommand ─▶ RuleRegistry::decide（纯校验、OCC、编译）─▶ 
 
 ### 6.3 数据库提交与查询调度
 
-`database/commit.rs` 的 `CommitEvent` 区分 `CaptureCommitted`、`VersionsChanged` 和 `UserWrite`，由数据库循环在同一线程同步分发。`context.rs`、`capture_commit.rs`、`maintenance.rs` 与 `user_write.rs` 执行存储操作并返回结果或提交描述；`SelfregRuntime` 的提交后协调集中在循环与分发器。
+`database/commit.rs` 的 `CommitEvent` 区分 `CaptureCommitted`、`VersionsChanged` 和 `UserWrite`，由数据库循环在同一线程同步分发。`persistence/dispatch.rs` 集中定义每种用户写入的前置条件、执行、提交后效果描述与响应，`user_write.rs` 通过 `DatabaseContext` 调用；`context.rs`、`capture_commit.rs` 与 `maintenance.rs` 协调存储与维护。`WriteWaitGuard` 临时限制写锁等待并在释放时恢复。`SelfregRuntime` 的提交后协调集中在循环与分发器。
 
 - 采集提交先推进自控提交屏障，再发布版本并按元数据变化刷新监视计划，随后发送持久化状态与采集反馈，最后释放已满足屏障的监视候选。
 - 用户写入提交后，范围删除先重建自控状态；按写入类型作废预览、发布版本、刷新规则监视与通知采集、发送设置通知并同步自控及热键，完成后发送回复与完成回调。用户写入与自控写入共用 `flush_before_write`，逐个提交采集前缀并在事务间检查关闭状态。

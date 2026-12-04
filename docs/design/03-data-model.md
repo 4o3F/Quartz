@@ -55,12 +55,12 @@
   - `rule_set_versions.content` 为规范化 JSON（分类统一用 UUID 引用，改名不影响规则；新修订包含可选 `set` 头部元数据，读取拒绝未知顶层字段），`content_hash` 为整段存储 JSON 的 SHA-256。
   - 运行期全部规则编译为不可变内存快照常驻内存，并发与写入顺序见 01 第 6.2 节。
 - **`annotations`**：`kind` 创建后固定（`category_override`、`offline_activity`、`active_override`、`dismissed_away`、`note`）；`label_preset`（`1 = rest`）仅允许用于 `note`，且 `note` 须有预设或非空白的 `label`/`note`；`dismissed_away` 禁止附带分类、标签或备注；`category_override` 必填未归档分类。同类型裁剪与确定性右段 UUIDv8 生成见第 5.1 节。
-- **`settings` 与 `timed_policies`**：五种限时策略（`pause`、`privacy`、`keep_timing`、`app_exemption`、`audible`）的状态与截止 UTC 统一保存在 `timed_policies`，与采集边界同事务写入，不在 `settings` 重复存储；其余配置与持久化截止时间存 `settings`。
+- **`settings` 与 `timed_policies`**：五种限时策略（`pause`、`privacy`、`keep_timing`、`app_exemption`、`audible`）的状态与截止 UTC 统一保存在 `timed_policies`，与采集边界同事务写入，不在 `settings` 重复存储；其余配置与持久化截止时间存 `settings`。`store/settings/persisted.rs` 定义数据层自己的持久类型，与请求和响应类型显式转换；字节固定测试约束已有 JSON 编码。
 
 ### 2.7 版本与失效（`data_day_versions`）
 
 - `data_day_versions(source, utc_date)` 追踪 `intervals`（含时钟段边界变化）、`availability`、`web`、`annotations`、`gaps` 五类来源的逐 UTC 日版本号。
-- `classification_version`、`extractor_version`、`privacy_version` 为对应类型**生效规则列表**的内容 SHA-256 哈希，规则改动自然改变哈希；`settings.metadata_version` 在应用显示名、浏览器 profile 标签或分类元数据变化时同事务递增；`stats_policy_version` 随统计口径变更递增。
+- `classification_version`、`extractor_version`、`privacy_version` 为对应类型**生效规则列表**的内容 SHA-256 哈希，规则改动自然改变哈希；`settings.metadata_version` 在应用显示名、浏览器 profile 标签、分类元数据或自控启用设置发生实际变化时同事务递增；`stats_policy_version` 随统计口径变更递增。
 - 规则修订号统一为 `u32`（已保存从 1 起，0 为创建哨兵）；日数据与元数据计数为 `u64`、持久上限 `i64::MAX`，溢出直接拒绝事务不回绕（wire 约定见 [04 第 3.1 节](04-ipc.md#31-版本与数值)）。
 - 当前不建持久派生表。
 
@@ -136,7 +136,7 @@
 - 写事务统一使用 `immediate_transaction` 避免升级写锁冲突；字典表用 `on_conflict().do_update()` + `RETURNING id`；原始 SQL 集中在 `store::raw` 并由测试校验。
 - diesel 集中在 `quartz-data` 的存储实现中。`store` 只负责持久化与类型转换（以及作为写入约束的 `store::annotations` 校验与裁剪），不持有业务规则判断；备份通过 `VACUUM INTO` 生成一致紧凑副本。
 
-分类读写的线协议转换集中在 `store/categories/wire.rs`；`CategoryMutation` 执行分类写入，返回 `CategoryWriteResponse`，核心负责调度、协议错误映射和提交后通知。
+分类读写的线协议转换集中在 `store/categories/wire.rs`；`CategoryMutation` 执行分类写入，返回 `CategoryWriteResponse`。`RuleMutation` 只携带规则变更数据，不携带 IPC 操作名；规则响应预算由核心传入 `quartz-protocol::MAX_RULE_RESPONSE_BYTES`。核心负责调度、协议错误映射和提交后通知。自控启用设置通过 `Store::write` 提交，在实际变更时同事务推进元数据版本；`SelfregDb::immediate` 共用 `WriteTx::commit` 汇总事务效果。
 
 数据层在 `crates/quartz-data/src/error.rs` 定义 `DataError` / `DataErrorKind`，查询错误也返回数据层错误分类；`crates/quartz-core/src/persistence/data_error.rs` 将其转换为协议错误。
 
