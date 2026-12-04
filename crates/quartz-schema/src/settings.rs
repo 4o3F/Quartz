@@ -297,9 +297,8 @@ pub struct EffectiveUiSettings {
     /// Absent when an automatic regional value could not be read.
     pub locale: Option<LocaleSettings>,
 }
-/// Empty settings.get body.
+/// Empty settings.get body; like other empty read bodies it ignores unknown fields.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SettingsGetRequest {}
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "bool", into = "bool")]
@@ -568,9 +567,10 @@ mod tests {
                 "{body}"
             );
         }
+        // Empty read bodies stay tolerant of unknown fields, like other empty reads.
         assert!(
             serde_json::from_value::<SettingsGetRequest>(serde_json::json!({"extra": true}))
-                .is_err()
+                .is_ok()
         );
         assert!(
             serde_json::from_value::<ResidentSettings>(
