@@ -632,19 +632,9 @@ impl PreviewJob {
                 },
             },
             domain::RuleKind::Privacy => wire::rules::RulePreviewOutput::Privacy {
-                app: match privacy.app {
-                    domain::Action::Keep => wire::rules::RuleAction::Keep,
-                    domain::Action::Drop => wire::rules::RuleAction::Drop,
-                },
-                window_title: match privacy.window_title {
-                    domain::Action::Keep => wire::rules::RuleAction::Keep,
-                    domain::Action::Drop => wire::rules::RuleAction::Drop,
-                },
-                web: match privacy.web {
-                    domain::WebAction::Full => wire::rules::RuleWebAction::Full,
-                    domain::WebAction::DomainOnly => wire::rules::RuleWebAction::DomainOnly,
-                    domain::WebAction::None => wire::rules::RuleWebAction::None,
-                },
+                app: privacy.app,
+                window_title: privacy.window_title,
+                web: privacy.web,
             },
             domain::RuleKind::Precedent | domain::RuleKind::PolicyCheck => {
                 return Err(unsupported_preview_kind());

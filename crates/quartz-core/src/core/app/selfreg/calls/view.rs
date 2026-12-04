@@ -25,8 +25,10 @@ mod summary;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub use focus::definition_id;
+pub use focus::focus;
 pub(super) use focus::{chains, focus_inputs};
-pub use focus::{definition_id, focus};
 pub use history::history;
 pub use policy::policy;
 pub(super) use policy::{result, suggestion};

@@ -3,10 +3,9 @@ use super::redaction::StoredDefinition;
 use super::{
     Error, Event, ExternalSourceRecord, StoredEvent, StoredRequest, TaskWindow,
     availability_evidence, capture_evidence, enabled, external_source_id, insert_event,
-    insert_external_source, insert_request, last_event_id, list_external_sources, load_events,
-    load_external_source, notice, object_id, preview_dependencies, read, redaction, request,
-    save_objects, save_receipt, suspect_event_id, suspect_target, task_windows,
-    touch_external_source, update_external_source,
+    insert_external_source, insert_request, last_event_id, load_events, load_external_source,
+    notice, object_id, preview_dependencies, read, redaction, request, save_objects, save_receipt,
+    suspect_event_id, suspect_target, task_windows, touch_external_source, update_external_source,
 };
 use crate::store::enums::ProtocolEventKind;
 use crate::store::schema::protocol_events;
@@ -380,7 +379,7 @@ impl SelfregTx<'_> {
         after: Option<&str>,
         limit: u32,
     ) -> Result<Vec<ExternalSourceRecord>, Error> {
-        list_external_sources(self.connection, after, limit)
+        super::list_external_sources(self.connection, after, limit)
     }
 
     /// Persists a new external source.

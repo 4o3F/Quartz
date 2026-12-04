@@ -244,7 +244,6 @@ impl SegmentFacts {
         let Some(extracted) = &self.rows[index.0].extraction else {
             return Default::default();
         };
-        use quartz_domain::rules::ExtractionStatus;
         let fields = &extracted.fields;
         quartz_schema::query::TitleExtraction {
             document: fields.document.clone(),
@@ -253,12 +252,7 @@ impl SegmentFacts {
             dirty: Some(fields.dirty),
             normalized_title: fields.normalized_title.clone(),
             extractor_rule: extracted.extractor_rule.clone(),
-            status: Some(match fields.status {
-                ExtractionStatus::Extracted => quartz_schema::query::ExtractionStatus::Extracted,
-                ExtractionStatus::Fallback => quartz_schema::query::ExtractionStatus::Fallback,
-                ExtractionStatus::Empty => quartz_schema::query::ExtractionStatus::Empty,
-                ExtractionStatus::Unknown => quartz_schema::query::ExtractionStatus::Unknown,
-            }),
+            status: Some(fields.status),
         }
     }
     pub(super) fn app(
@@ -1199,19 +1193,7 @@ impl TimelineProjection {
                         })
                         .collect(),
                 },
-                Activity::Gap { reason } => quartz_schema::query::Activity::Gap {
-                    reason: match reason {
-                        GapReason::EventOverload => {
-                            quartz_schema::query::QueryGapReason::EventOverload
-                        }
-                        GapReason::WriteQueueOverload => {
-                            quartz_schema::query::QueryGapReason::WriteQueueOverload
-                        }
-                        GapReason::DatabaseError => {
-                            quartz_schema::query::QueryGapReason::DatabaseError
-                        }
-                    },
-                },
+                Activity::Gap { reason } => quartz_schema::query::Activity::Gap { reason: *reason },
             },
             category: facts.category(segment).clone(),
             category_source: match &segment.category_source {
