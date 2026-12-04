@@ -378,7 +378,7 @@ pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec
     };
     let mut projected = state.clone();
     for event in &events {
-        projected = apply(&projected, event)?;
+        apply_mut(&mut projected, event)?;
     }
     Ok(events)
 }

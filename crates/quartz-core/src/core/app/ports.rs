@@ -18,8 +18,8 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct Services {
     pub icons: crate::app_icons::IconPort,
-    pub summary: Option<summary::SummaryTask>,
-    pub selfreg: Option<super::SelfregPort>,
+    pub summary: summary::SummaryTask,
+    pub selfreg: super::SelfregPort,
     pub writes: crate::persistence::dispatch::WritePort,
     pub queries: crate::persistence::query_dispatch::QueryPort,
     pub versions: crate::persistence::version_dispatch::VersionPort,

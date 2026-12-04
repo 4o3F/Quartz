@@ -369,7 +369,7 @@ impl Connection {
                 }
                 Action::Selfreg { id, call } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
-                        call.submit(self.services.selfreg.as_ref())
+                        call.submit(Some(&self.services.selfreg))
                             .map(PendingReply::Selfreg)
                     })
                 }
@@ -655,9 +655,12 @@ pub(crate) mod tests {
     fn connection(database: &TestDatabase, status: &StatusPublisher) -> Connection {
         Connection {
             services: Services {
-                selfreg: None,
+                selfreg: crate::core::app::SelfregPort::unavailable(),
                 icons: crate::app_icons::IconPort::unavailable(),
-                summary: None,
+                summary: crate::core::app::ports::summary::SummaryTask::channel(
+                    std::sync::Arc::new(|| {}),
+                )
+                .task,
                 timed: crate::ipc::TimedPolicyPort::unavailable(),
                 queries: database.port.clone(),
                 writes: crate::ipc::WriteChannel::new().port,

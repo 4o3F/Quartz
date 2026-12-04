@@ -232,9 +232,10 @@ fn connection(
 ) -> Connection {
     let services = Services {
         icons: crate::app_icons::IconPort::unavailable(),
-        summary: None,
+        summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
+            .task,
         writes: crate::ipc::WriteChannel::new().port,
-        selfreg: Some(port),
+        selfreg: port,
         queries: database.port.clone(),
         versions: database.versions.clone(),
         status: status.subscribe(),

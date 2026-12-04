@@ -2009,9 +2009,10 @@ fn io_write_replies_publish_committed_versions_and_rollback_keeps_versions() {
         "write-test".into(),
     ));
     let services = crate::core::app::ports::Services {
-        selfreg: None,
+        selfreg: runtime.workers.selfreg.clone(),
         icons: crate::app_icons::IconPort::unavailable(),
-        summary: None,
+        summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
+            .task,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
@@ -2206,9 +2207,10 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
         "category-integration".into(),
     ));
     let services = crate::core::app::ports::Services {
-        selfreg: None,
+        selfreg: runtime.workers.selfreg.clone(),
         icons: crate::app_icons::IconPort::unavailable(),
-        summary: None,
+        summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
+            .task,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
@@ -2279,9 +2281,10 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         "annotation-integration".into(),
     ));
     let services = crate::core::app::ports::Services {
-        selfreg: None,
+        selfreg: runtime.workers.selfreg.clone(),
         icons: crate::app_icons::IconPort::unavailable(),
-        summary: None,
+        summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
+            .task,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
@@ -2557,9 +2560,10 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
     let mut channel = crate::core::app::ports::UiCommands::channel(Arc::new(|| {}));
     let services = crate::core::app::ports::Services {
-        selfreg: None,
+        selfreg: runtime.workers.selfreg.clone(),
         icons: crate::app_icons::IconPort::unavailable(),
-        summary: None,
+        summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
+            .task,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: crate::persistence::settings::query_port(
             runtime.workers.queries.clone(),
@@ -2696,9 +2700,10 @@ fn timed_ipc_admits_typed_capture_events_and_reports_busy_and_invalid_deadlines(
         overloaded: overloaded.clone(),
     };
     let services = crate::core::app::ports::Services {
-        selfreg: None,
+        selfreg: runtime.workers.selfreg.clone(),
         icons: crate::app_icons::IconPort::unavailable(),
-        summary: None,
+        summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
+            .task,
         timed: ingress.timed_port(
             Arc::new(TestClock(at(10))),
             quartz_data::query::calendar::DayStartOffset::MIDNIGHT,
@@ -3161,9 +3166,10 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
     let channel = crate::core::app::ports::UiCommands::channel(Arc::new(|| {}));
     let services = crate::core::app::ports::Services {
-        selfreg: None,
+        selfreg: runtime.workers.selfreg.clone(),
         icons: crate::app_icons::IconPort::unavailable(),
-        summary: None,
+        summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
+            .task,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: crate::persistence::settings::query_port(
             runtime.workers.queries.clone(),
@@ -3446,9 +3452,10 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
         overloaded: Arc::new(AtomicBool::new(false)),
     };
     let services = crate::core::app::ports::Services {
-        selfreg: None,
+        selfreg: runtime.workers.selfreg.clone(),
         icons: crate::app_icons::IconPort::unavailable(),
-        summary: None,
+        summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
+            .task,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
@@ -3664,9 +3671,10 @@ fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
         overloaded: Arc::new(AtomicBool::new(false)),
     };
     let services = crate::core::app::ports::Services {
-        selfreg: None,
+        selfreg: runtime.workers.selfreg.clone(),
         icons: crate::app_icons::IconPort::unavailable(),
-        summary: None,
+        summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
+            .task,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),

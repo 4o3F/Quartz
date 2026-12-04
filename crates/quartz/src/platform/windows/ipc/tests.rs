@@ -50,9 +50,12 @@ impl Fixture {
             name: name.clone(),
             timeouts,
             services: quartz_core::ipc::Services {
-                selfreg: None,
+                selfreg: quartz_core::core::app::SelfregPort::unavailable(),
                 icons: quartz_core::IconPort::unavailable(),
-                summary: None,
+                summary: quartz_core::core::app::ports::summary::SummaryTask::channel(
+                    std::sync::Arc::new(|| {}),
+                )
+                .task,
                 timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
                 queries: query_port.unwrap_or_else(|| database.port.clone()),
                 writes: quartz_core::ipc::WriteChannel::new().port,
@@ -325,9 +328,12 @@ fn first_instance_refuses_an_occupied_name() {
         name: fixture.name.clone(),
         timeouts: server::ConnectionTimeouts::default(),
         services: quartz_core::ipc::Services {
-            selfreg: None,
+            selfreg: quartz_core::core::app::SelfregPort::unavailable(),
             icons: quartz_core::IconPort::unavailable(),
-            summary: None,
+            summary: quartz_core::core::app::ports::summary::SummaryTask::channel(
+                std::sync::Arc::new(|| {}),
+            )
+            .task,
             timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
             queries: fixture.database.port.clone(),
             writes: quartz_core::ipc::WriteChannel::new().port,
@@ -649,9 +655,12 @@ impl SlowClientRun {
             name: name.clone(),
             timeouts: server::ConnectionTimeouts::default(),
             services: quartz_core::ipc::Services {
-                selfreg: None,
+                selfreg: quartz_core::core::app::SelfregPort::unavailable(),
                 icons: quartz_core::IconPort::unavailable(),
-                summary: None,
+                summary: quartz_core::core::app::ports::summary::SummaryTask::channel(
+                    std::sync::Arc::new(|| {}),
+                )
+                .task,
                 timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
                 queries: workers.queries.clone(),
                 writes: workers.writes.clone(),

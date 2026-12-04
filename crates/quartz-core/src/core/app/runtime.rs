@@ -284,10 +284,10 @@ impl CoreRuntime {
             shutdown_timeout: SHUTDOWN_TIMEOUT,
             services: Services {
                 icons: icons.clone(),
-                summary: Some(summary.task),
+                summary: summary.task,
                 queries: workers.queries.clone(),
                 writes: workers.writes.clone(),
-                selfreg: Some(workers.selfreg.clone()),
+                selfreg: workers.selfreg.clone(),
                 versions: workers.versions.clone(),
                 status: status.subscribe(),
                 browser_streams,

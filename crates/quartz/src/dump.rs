@@ -795,9 +795,12 @@ mod tests {
                 name: name.clone(),
                 timeouts: Default::default(),
                 services: quartz_core::ipc::Services {
-                    selfreg: None,
+                    selfreg: quartz_core::core::app::SelfregPort::unavailable(),
                     icons: quartz_core::IconPort::unavailable(),
-                    summary: None,
+                    summary: quartz_core::core::app::ports::summary::SummaryTask::channel(
+                        std::sync::Arc::new(|| {}),
+                    )
+                    .task,
                     queries: database.port.clone(),
                     versions: database.versions.clone(),
                     writes: quartz_core::ipc::WriteChannel::new().port,

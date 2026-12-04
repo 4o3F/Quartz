@@ -24,6 +24,17 @@ impl std::fmt::Debug for SelfregPortBuilder {
 }
 
 impl SelfregPort {
+    pub fn unavailable() -> Self {
+        let (sender, _) = crossbeam_channel::bounded(SELFREG_REQUEST_CAPACITY);
+        Self {
+            queries: crate::persistence::query_dispatch::QueryChannel::new().port,
+            sender,
+            life: CaptureLife::default(),
+            updates: tokio::sync::watch::channel(()).0,
+            hotkey_status: Default::default(),
+        }
+    }
+
     /// Starts a test port configuration with its read handler.
     pub fn test_builder(
         read: impl FnMut(calls::ReadRequest) -> Result<calls::ReadResponse, ProtocolError>
