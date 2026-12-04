@@ -3956,3 +3956,145 @@ fn discarded_browser_observation_requires_review_before_reopening_linked_interva
         vec![(reopened_web, at(40), WebEndReason::Shutdown)]
     );
 }
+
+#[test]
+fn captured_fields_debug_redacts_capture_text() {
+    let title = "Private document 私密 https://title.example/private";
+    let label = "Private label https://label.example/private";
+    for retained in [Some(title.to_owned()), Some(String::new()), None] {
+        let fields = CapturedFields {
+            level: CaptureLevel::Full,
+            title: retained.clone(),
+            title_status: TitleStatus::Ok,
+            privacy: Some(PrivacyExplanation {
+                rule_id: "user.capture/hide@1".into(),
+                label: Some(PrivacyLabel::Text(label.into())),
+            }),
+            web: crate::rules::WebAction::Full,
+        };
+        for debug in [format!("{fields:?}"), format!("{fields:#?}")] {
+            for secret in [
+                "Private document",
+                "私密",
+                "title.example",
+                "Private label",
+                "label.example",
+                "https://",
+            ] {
+                assert!(
+                    !debug.contains(secret),
+                    "CapturedFields Debug leaked fixture marker {secret}"
+                );
+            }
+        }
+        let debug = format!("{fields:?}");
+        assert!(debug.contains(&format!(
+            "title_len: {:?}",
+            retained.as_ref().map(String::len)
+        )));
+        assert!(debug.contains(&format!("text_len: {}", label.len())));
+        assert!(debug.contains("level: Full"));
+        assert!(debug.contains("title_status: Ok"));
+        assert!(debug.contains("user.capture/hide@1"));
+        assert_eq!(
+            fields.title, retained,
+            "debug formatting preserves captured fields"
+        );
+    }
+    let builtin = PrivacyLabel::Key("privacy.label.title_hidden".into());
+    assert!(format!("{builtin:?}").contains("privacy.label.title_hidden"));
+}
+
+#[test]
+fn capture_core_debug_redacts_capture_text() {
+    let mut fixture = Fixture::active();
+    let tab_title = "Private tab https://tab.example/private";
+    let window_title =
+        format!("{tab_title} - Private window https://window.example/private - Google Chrome");
+    let host = "retained-host.example";
+    let user_label = "Private rule https://rule-label.example/private";
+    let stream = browser_stream(1, BrowserFamily::Chrome);
+    let _ = fixture.send(
+        at(5),
+        CaptureEvent::BrowserState {
+            stream,
+            snapshot: focused_tab_snapshot(Some(host), tab_title),
+        },
+    );
+    let _ = fixture.send(
+        at(6),
+        CaptureEvent::BrowserState {
+            stream: browser_stream(2, BrowserFamily::Firefox),
+            snapshot: focused_tab_snapshot(
+                Some("background-host.example"),
+                "Private background https://background.example/private",
+            ),
+        },
+    );
+    let observed = fixture.hook(
+        at(10),
+        browser_window(2, BrowserFamily::Chrome, &window_title),
+    );
+    assert_eq!(
+        fields(&observed).title.as_deref(),
+        Some(window_title.as_str())
+    );
+    assert_eq!(
+        web_opens(&observed)
+            .first()
+            .expect("linked web interval")
+            .domain
+            .as_deref(),
+        Some(host)
+    );
+    let assert_redacted = |core: &CaptureCore| {
+        for debug in [format!("{core:?}"), format!("{core:#?}")] {
+            for secret in [
+                "Private tab",
+                "Private window",
+                "Private background",
+                "Private rule",
+                "tab.example",
+                "window.example",
+                "background.example",
+                "rule-label.example",
+                host,
+                "background-host.example",
+                "https://",
+            ] {
+                assert!(
+                    !debug.contains(secret),
+                    "CaptureCore Debug leaked fixture marker {secret}"
+                );
+            }
+        }
+    };
+    assert_redacted(&fixture.core);
+
+    let policy = rule(
+        "title_hidden",
+        "{field='app.exe_name',op='equals',value='chrome.exe'}",
+    )
+    .replace("label='Sensitive'", &format!("label='{user_label}'"));
+    fixture.policy(&policy, 0);
+    let hidden = fixture.hook(
+        at(20),
+        browser_window(2, BrowserFamily::Chrome, &window_title),
+    );
+    assert!(fields(&hidden).title.is_none());
+    assert_eq!(
+        fields(&hidden)
+            .privacy
+            .as_ref()
+            .and_then(|privacy| privacy.label.as_ref()),
+        Some(&PrivacyLabel::Text(user_label.into()))
+    );
+    assert_redacted(&fixture.core);
+
+    let _ = fixture.send(
+        at(30),
+        CaptureEvent::Stop(StopChange::Begin(StopReason::Locked)),
+    );
+    assert_redacted(&fixture.core);
+    fixture.finish(at(40));
+}

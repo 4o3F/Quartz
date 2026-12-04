@@ -87,15 +87,30 @@ pub struct PrivacyExplanation {
     pub label: Option<PrivacyLabel>,
 }
 /// Historical user label or stable builtin localization key.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Debug formatting preserves keys and reports user text byte lengths.
+#[derive(Clone, PartialEq, Eq)]
 pub enum PrivacyLabel {
     /// A stable builtin localization key.
     Key(String),
     /// A historical user-provided label snapshot.
     Text(String),
 }
+impl fmt::Debug for PrivacyLabel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Key(key) => f.debug_tuple("Key").field(key).finish(),
+            Self::Text(text) => f
+                .debug_struct("Text")
+                .field("text_len", &text.len())
+                .finish(),
+        }
+    }
+}
 /// Allowed foreground fields after evaluating one immutable rule snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Debug formatting reports the retained title's byte length.
+#[derive(Clone, PartialEq, Eq)]
 pub struct CapturedFields {
     /// Summary for the foreground row.
     pub level: CaptureLevel,
@@ -107,6 +122,17 @@ pub struct CapturedFields {
     pub privacy: Option<PrivacyExplanation>,
     /// Merged web action for the later browser integration.
     pub web: WebAction,
+}
+impl fmt::Debug for CapturedFields {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CapturedFields")
+            .field("level", &self.level)
+            .field("title_len", &self.title.as_ref().map(String::len))
+            .field("title_status", &self.title_status)
+            .field("privacy", &self.privacy)
+            .field("web", &self.web)
+            .finish()
+    }
 }
 /// Core-resolved browser stream context for one foreground window evaluation.
 #[derive(Debug)]
