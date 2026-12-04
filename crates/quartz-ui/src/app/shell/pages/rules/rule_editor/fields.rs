@@ -7,13 +7,13 @@ impl RulesScreen {
         session: &RuleEditorSession,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let busy = session.saving == MutationActivity::Busy;
         let title = match &session.mode {
-            RuleEditorMode::EditExisting { key, .. } => shell.formatter.text_with(
+            RuleEditorMode::EditExisting { key, .. } => shell_formatter.text_with(
                 Msg::RulesEditorTitleEdit,
                 &[Arg::Name.with(
                     self.state
@@ -23,7 +23,7 @@ impl RulesScreen {
                         .map_or(key.as_str(), |node| node.name.as_str()),
                 )],
             ),
-            RuleEditorMode::CreateNew { .. } => shell.formatter.text(Msg::RulesEditorTitleNew),
+            RuleEditorMode::CreateNew { .. } => shell_formatter.text(Msg::RulesEditorTitleNew),
         };
 
         let close_btn = if busy {
@@ -63,7 +63,7 @@ impl RulesScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(palette.text_secondary)
-                            .child(shell.formatter.text(Msg::RulesEditorFormat)),
+                            .child(shell_formatter.text(Msg::RulesEditorFormat)),
                     ),
             )
     }
@@ -74,7 +74,7 @@ impl RulesScreen {
         session: &RuleEditorSession,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let mut notices = Vec::new();
@@ -105,7 +105,7 @@ impl RulesScreen {
                             .child(
                                 div()
                                     .ramp(ui, Ramp::BodyStrong)
-                                    .child(shell.formatter.text(Msg::RulesEditorUnsavedPrompt)),
+                                    .child(shell_formatter.text(Msg::RulesEditorUnsavedPrompt)),
                             ),
                     )
                     .child(
@@ -119,7 +119,7 @@ impl RulesScreen {
                                     "rule-editor-unsaved-discard",
                                     Density::Compact,
                                     ButtonContent::Label(
-                                        shell.formatter.text(Msg::RulesEditorUnsavedDiscard),
+                                        shell_formatter.text(Msg::RulesEditorUnsavedDiscard),
                                     ),
                                 )
                                 .on_click(cx.listener(
@@ -133,7 +133,7 @@ impl RulesScreen {
                                     "rule-editor-unsaved-stay",
                                     Density::Compact,
                                     ButtonContent::Label(
-                                        shell.formatter.text(Msg::RulesEditorUnsavedStay),
+                                        shell_formatter.text(Msg::RulesEditorUnsavedStay),
                                     ),
                                 )
                                 .on_click(cx.listener(
@@ -182,7 +182,7 @@ impl RulesScreen {
                             .flex_1()
                             .min_w(px(0.))
                             .gap(space.xxs)
-                            .child(div().ramp(ui, Ramp::Body).child(shell.formatter.text(msg)))
+                            .child(div().ramp(ui, Ramp::Body).child(shell_formatter.text(msg)))
                             .child(
                                 div()
                                     .ramp(ui, Ramp::Caption)
@@ -204,7 +204,7 @@ impl RulesScreen {
         error: &LoadDataError,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         div()
@@ -227,7 +227,7 @@ impl RulesScreen {
                         div()
                             .ramp(ui, Ramp::Body)
                             .text_color(ui.palette.text_primary)
-                            .child(shell.formatter.text(if error.is_busy() {
+                            .child(shell_formatter.text(if error.is_busy() {
                                 Msg::DayBusy
                             } else {
                                 Msg::RulesEditorLoadFailed
@@ -246,7 +246,7 @@ impl RulesScreen {
                     ui.button(
                         "rule-editor-retry-load",
                         Density::Compact,
-                        ButtonContent::Label(shell.formatter.text(Msg::RetryDay)),
+                        ButtonContent::Label(shell_formatter.text(Msg::RetryDay)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.retry_rule_editor_load(cx))),
                 ),
@@ -352,7 +352,7 @@ impl RulesScreen {
         busy: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -362,24 +362,24 @@ impl RulesScreen {
             [
                 Segment {
                     id: "rule-editor-kind-classification",
-                    label: shell.formatter.text(Msg::RulesKindClassification),
+                    label: shell_formatter.text(Msg::RulesKindClassification),
                     value: RuleKind::Classification,
                 },
                 Segment {
                     id: "rule-editor-kind-extraction",
-                    label: shell.formatter.text(Msg::RulesKindExtraction),
+                    label: shell_formatter.text(Msg::RulesKindExtraction),
                     value: RuleKind::Extraction,
                 },
                 Segment {
                     id: "rule-editor-kind-privacy",
-                    label: shell.formatter.text(Msg::RulesKindPrivacy),
+                    label: shell_formatter.text(Msg::RulesKindPrivacy),
                     value: RuleKind::Privacy,
                 },
             ]
             .into_iter()
             .chain((kind == RuleKind::PolicyCheck).then(|| Segment {
                 id: "rule-editor-kind-policy",
-                label: shell.formatter.text(Msg::PolicyRuleKind),
+                label: shell_formatter.text(Msg::PolicyRuleKind),
                 value: RuleKind::PolicyCheck,
             })),
             kind,
@@ -421,7 +421,7 @@ impl RulesScreen {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(palette.status_critical)
-                .child(shell.formatter.text(msg))
+                .child(shell_formatter.text(msg))
         });
 
         let parent_options = self
@@ -431,7 +431,7 @@ impl RulesScreen {
             .map_or_else(Vec::new, |tree| valid_parents_for_kind(tree, kind));
 
         let none_selected = selected_parent.is_none();
-        let none_label = shell.formatter.text(Msg::RulesEditorParentNone);
+        let none_label = shell_formatter.text(Msg::RulesEditorParentNone);
         let none_button = if busy {
             ui.disabled_button(
                 "rule-editor-parent-none",
@@ -464,8 +464,8 @@ impl RulesScreen {
                 let indent =
                     f32::from(u16::try_from(clamped).unwrap_or(0)) * PARENT_PICKER_INDENT_STEP;
                 let suffix = match option.source {
-                    RuleSetSource::Builtin => shell.formatter.text(Msg::RulesSourceBuiltin),
-                    RuleSetSource::User => shell.formatter.text(Msg::RulesSourceUser),
+                    RuleSetSource::Builtin => shell_formatter.text(Msg::RulesSourceBuiltin),
+                    RuleSetSource::User => shell_formatter.text(Msg::RulesSourceUser),
                 };
                 let label = format!("{} ({suffix})", option.key);
                 let parent_key = option.key;
@@ -512,7 +512,7 @@ impl RulesScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(palette.text_secondary)
-                            .child(shell.formatter.text(Msg::RulesEditorKindLabel)),
+                            .child(shell_formatter.text(Msg::RulesEditorKindLabel)),
                     )
                     .child(kind_control),
             )
@@ -525,7 +525,7 @@ impl RulesScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(palette.text_secondary)
-                            .child(shell.formatter.text(Msg::RulesEditorKeyLabel)),
+                            .child(shell_formatter.text(Msg::RulesEditorKeyLabel)),
                     )
                     .child(key_control)
                     .children(key_error_line),
@@ -539,7 +539,7 @@ impl RulesScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(palette.text_secondary)
-                            .child(shell.formatter.text(Msg::RulesEditorParentLabel)),
+                            .child(shell_formatter.text(Msg::RulesEditorParentLabel)),
                     )
                     .child(
                         div()

@@ -97,7 +97,7 @@ impl crate::app::shell::pages::today::TodayScreen {
         open_create_error: bool,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         self.state.day = sample_live_day();
         self.category_store().update(cx, |store, cx| {
@@ -107,7 +107,7 @@ impl crate::app::shell::pages::today::TodayScreen {
                     for category in &mut response.entities {
                         if category.uuid == parse_uuid(CAT_BROWSE_UUID) {
                             category.name =
-                                Some(shell.formatter.text(
+                                Some(shell_formatter.text(
                                     crate::format::preview::Msg::PreviewCategoryBrowsing.into(),
                                 ));
                         }
@@ -155,8 +155,8 @@ impl crate::app::shell::pages::today::TodayScreen {
                         None,
                     ),
                 ]) {
-                    item.label = Some(shell.formatter.text(label));
-                    item.note = note.map(|message| shell.formatter.text(message));
+                    item.label = Some(shell_formatter.text(label));
+                    item.note = note.map(|message| shell_formatter.text(message));
                 }
                 response
             }),
@@ -174,9 +174,7 @@ impl crate::app::shell::pages::today::TodayScreen {
                 .annotation_editor
                 .set_kind(wire::annotations::AnnotationKind::OfflineActivity);
             self.state.annotation_editor.set_label_input(
-                shell
-                    .formatter
-                    .text(crate::format::preview::Msg::PreviewAnnotationReading.into()),
+                shell_formatter.text(crate::format::preview::Msg::PreviewAnnotationReading.into()),
             );
             self.state
                 .annotation_editor
@@ -294,7 +292,7 @@ impl TodayScreen {
         data: TodayPreviewData,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let TodayPreviewData {
             today,
@@ -375,7 +373,7 @@ impl TodayScreen {
                 recording: stop_reason.is_none(),
                 stop_reason,
                 browser_streams: Vec::new(),
-                ui_language: if shell.formatter.language()
+                ui_language: if shell_formatter.language()
                     == quartz_i18n::Language::SimplifiedChinese
                 {
                     wire::state::UiLanguage::SimplifiedChinese

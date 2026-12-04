@@ -6,9 +6,10 @@ impl RulesScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_page = self.context.nav.read(cx).page;
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        if !(shell.page == crate::app::shell::Page::Rules) {
+        if !(shell_page == crate::app::shell::Page::Rules) {
             return None;
         }
         let menu = self.state.rules_menu.clone()?;
@@ -54,7 +55,7 @@ impl RulesScreen {
                                 ui.menu_item(
                                     format!("rules-menu-{index}"),
                                     MenuItem {
-                                        label: &shell.formatter.text(label),
+                                        label: &shell_formatter.text(label),
                                         state: if enabled {
                                             ControlState::Rest
                                         } else {

@@ -120,7 +120,7 @@ impl RulesScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         self.load_fixture_rules_and_categories(cx);
         self.state.rules.set_active_tab(RulesTab::Categories);
@@ -134,9 +134,7 @@ impl RulesScreen {
             )
         });
         cx.emit(RulesEvent::CategoryPanel(true));
-        let placeholder = shell
-            .formatter
-            .text(Msg::RulesCategoriesEditorNamePlaceholder);
+        let placeholder = shell_formatter.text(Msg::RulesCategoriesEditorNamePlaceholder);
         self.categories.update(cx, |store, cx| {
             store.sync_category_name_input("", placeholder, window, cx)
         });

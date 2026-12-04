@@ -17,13 +17,13 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &gpui_kit::App,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut chips = div().flex().flex_wrap().gap(ui.metrics.space.xs);
         if policy.definition.strengthenable.is_some() {
             chips = chips.child(ui.chip(
                 ChipTone::Neutral,
-                shell.formatter.text_with(
+                shell_formatter.text_with(
                     Msg::PolicyStrengthenLevel,
                     &[Arg::Count.with(&policy.strength.to_string())],
                 ),
@@ -43,21 +43,17 @@ impl PolicyTreeView<'_> {
                 .until
                 .parse::<wire::topic::LocalDate>()
                 .ok()
-                .map(|date| shell.formatter.month_day(date))
+                .map(|date| shell_formatter.month_day(date))
                 .unwrap_or_else(|| range.until.clone());
-            chips = chips.child(
-                ui.chip(
-                    ChipTone::Muted,
-                    shell
-                        .formatter
-                        .text_with(Msg::PolicyFreezeFrozenUntil, &[Arg::Value.with(&until)]),
-                ),
-            );
+            chips = chips.child(ui.chip(
+                ChipTone::Muted,
+                shell_formatter.text_with(Msg::PolicyFreezeFrozenUntil, &[Arg::Value.with(&until)]),
+            ));
         }
         if policy.thaw_on(&date) {
             chips = chips.child(ui.chip(
                 ChipTone::Accent,
-                shell.formatter.text(Msg::PolicyFreezeThaw),
+                shell_formatter.text(Msg::PolicyFreezeThaw),
             ));
         }
         chips.into_any_element()
@@ -69,7 +65,7 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<SelfRegScreen>,
     ) -> Vec<crate::app::widgets::Button> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut actions = Vec::new();
         if policy.group.is_some() {
@@ -82,7 +78,7 @@ impl PolicyTreeView<'_> {
                 ui.button_in_state(
                     "policy-strengthen",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::PolicyStrengthenAction)),
+                    ButtonContent::Label(shell_formatter.text(Msg::PolicyStrengthenAction)),
                     ButtonStyle::Standard,
                     if reason.is_some() || self.selfreg.busy() {
                         ControlState::Disabled
@@ -106,7 +102,7 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<SelfRegScreen>,
     ) -> crate::app::widgets::Button {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let date = self.selfreg.policy_date();
         let frozen = policy.frozen_on(&date);
@@ -118,7 +114,7 @@ impl PolicyTreeView<'_> {
         ui.button_in_state(
             "policy-freeze",
             Density::Standard,
-            ButtonContent::Label(shell.formatter.text(if ended {
+            ButtonContent::Label(shell_formatter.text(if ended {
                 Msg::PolicyFreezeUnfreezePending
             } else if frozen {
                 Msg::PolicyFreezeUnfreeze
@@ -149,7 +145,7 @@ impl PolicyTreeView<'_> {
         ui: &Widgets<'_>,
         cx: &Context<SelfRegScreen>,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let PolicyPanel::Freeze(object) = self.selfreg.policies().panel().as_ref()? else {
             return None;
@@ -160,7 +156,7 @@ impl PolicyTreeView<'_> {
         let actions = self.policy_freeze_actions(ui, object.clone(), valid, cx);
         Some(
             ui.dialog_smoke(ui.dialog(
-                &shell.formatter.text(Msg::PolicyFreezeTitle),
+                &shell_formatter.text(Msg::PolicyFreezeTitle),
                 body,
                 actions,
             ))
@@ -173,13 +169,13 @@ impl PolicyTreeView<'_> {
         from: &str,
         cx: &gpui_kit::App,
     ) -> gpui_kit::Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        let mut body = div().flex().flex_col().gap(ui.metrics.space.m).child(
-            shell
-                .formatter
-                .text_with(Msg::PolicyFreezeFrom, &[Arg::Value.with(from)]),
-        );
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(ui.metrics.space.m)
+            .child(shell_formatter.text_with(Msg::PolicyFreezeFrom, &[Arg::Value.with(from)]));
         for (input, label) in [
             (&self.state.freeze_until_input, Msg::PolicyFreezeUntil),
             (&self.state.freeze_reason_input, Msg::PolicyFreezeReason),
@@ -188,7 +184,7 @@ impl PolicyTreeView<'_> {
                 body = body.child(
                     ui.field(
                         FieldOptions {
-                            label: Some(&shell.formatter.text(label)),
+                            label: Some(&shell_formatter.text(label)),
                             required: true,
                             ..Default::default()
                         },
@@ -209,7 +205,7 @@ impl PolicyTreeView<'_> {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_secondary)
-                .child(shell.formatter.text(Msg::PolicyFreezeHelp)),
+                .child(shell_formatter.text(Msg::PolicyFreezeHelp)),
         );
         if let Some(error) = &self.selfreg.page_error() {
             body = body.child(
@@ -227,13 +223,13 @@ impl PolicyTreeView<'_> {
         valid: bool,
         cx: &Context<SelfRegScreen>,
     ) -> Vec<crate::app::widgets::Button> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         vec![
             ui.button(
                 "policy-freeze-cancel",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
+                ButtonContent::Label(shell_formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.policy_model().busy() {
@@ -244,7 +240,7 @@ impl PolicyTreeView<'_> {
             ui.button_in_state(
                 "policy-freeze-confirm",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(Msg::PolicyFreezeConfirm)),
+                ButtonContent::Label(shell_formatter.text(Msg::PolicyFreezeConfirm)),
                 ButtonStyle::Accent,
                 if valid {
                     ControlState::Rest

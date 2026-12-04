@@ -25,8 +25,7 @@ use crate::{
 /// Settings page entity, including input subscriptions and local rendering.
 #[derive(Debug)]
 pub(crate) struct SettingsScreen {
-    pub(in crate::app::shell) context:
-        gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+    pub(in crate::app::shell) context: crate::app::shell::shell_context::PageContext,
 
     pub(super) focus: FocusHandle,
     pub(super) panel_focus: FocusHandle,
@@ -48,21 +47,13 @@ pub(crate) struct SettingsScreen {
 
 impl SettingsScreen {
     pub(in crate::app::shell) fn new(
-        context: gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&context, |_, context, cx| {
-            if crate::app::shell::shell_context::should_refresh_page(
-                context.read(cx).page,
-                crate::app::shell::Page::Settings,
-            ) {
-                cx.notify();
-            }
-        })
-        .detach();
+        context.observe(crate::app::shell::Page::Settings, cx);
 
         cx.subscribe(
-            &context,
+            &context.env,
             |this, _, _: &crate::app::shell::shell_context::FormatterChanged, _| {
                 this.settings_selects.mark_dirty();
             },
@@ -220,6 +211,7 @@ impl SettingsScreen {
     pub(in crate::app::shell) fn can_leave(
         &self,
         _: crate::app::shell::Page,
+        _: crate::app::shell::page_lifecycle::LeaveDecision,
         _: &mut Context<Self>,
     ) -> crate::app::shell::page_lifecycle::LeaveOutcome {
         if self.selfreg_settings.can_close_dialog() {
@@ -336,17 +328,20 @@ impl SettingsScreen {
 }
 impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_tokens = self.context.env.read(cx).tokens.clone();
+        let shell_mode = self.context.env.read(cx).mode;
+        let shell_text_scale = self.context.env.read(cx).text_scale;
+        let shell_arrangement = self.context.nav.read(cx).arrangement;
 
         self.sync_settings_selects_if_needed(window, cx);
-        let tokens = shell.tokens.clone();
-        let ui = Widgets::new(&tokens, shell.mode, shell.text_scale);
+        let tokens = shell_tokens;
+        let ui = Widgets::new(&tokens, shell_mode, shell_text_scale);
         div()
             .flex()
             .flex_col()
             .size_full()
             .track_focus(&self.focus)
-            .child(self.render_settings(&ui, shell.arrangement, window, cx))
+            .child(self.render_settings(&ui, shell_arrangement, window, cx))
     }
 }
 

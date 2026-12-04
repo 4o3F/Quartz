@@ -766,9 +766,9 @@ impl TodayScreen {
         measure: &TextMeasure<'_>,
         cx: &gpui_kit::App,
     ) -> f32 {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        let main = measure.width(&shell.formatter.text(Msg::TimelineMainTrack), Ramp::Caption);
+        let main = measure.width(&shell_formatter.text(Msg::TimelineMainTrack), Ramp::Caption);
         let icon = f32::from(ui.metrics.density(Density::Compact).icon_size)
             + f32::from(ui.metrics.space.s);
         let lanes = self.state.visible_lanes().into_iter().map(|lane| {
@@ -778,7 +778,7 @@ impl TodayScreen {
     }
 
     pub(super) fn timeline_header(&self, ui: &Widgets<'_>, cx: &mut Context<Self>) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let density = Density::Compact;
         div()
@@ -796,7 +796,7 @@ impl TodayScreen {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .ramp(ui, Ramp::Subtitle)
-                    .child(shell.formatter.text(Msg::TimelineTitle)),
+                    .child(shell_formatter.text(Msg::TimelineTitle)),
             )
             .child(
                 // The span the plot shows, which is not the activity range after a zoom, in
@@ -819,7 +819,7 @@ impl TodayScreen {
                 "timeline-drag-mode",
                 DRAG_MODES.map(|option| SegmentedItem {
                     id: option.id,
-                    label: shell.formatter.text(option.label),
+                    label: shell_formatter.text(option.label),
                     value: option.mode,
                 }),
                 self.state.drag_mode,
@@ -866,7 +866,7 @@ impl TodayScreen {
                     density,
                     ButtonContent::IconLabel(
                         IconName::Menu,
-                        shell.formatter.text(Msg::TimelineView),
+                        shell_formatter.text(Msg::TimelineView),
                     ),
                 )
                 .child(ui.icon(IconName::ChevronDown, density, ui.palette.text_secondary))
@@ -881,7 +881,7 @@ impl TodayScreen {
     }
 
     pub(super) fn timeline_legend(&self, ui: &Widgets<'_>, cx: &gpui_kit::App) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         div()
             .flex()
@@ -927,7 +927,7 @@ impl TodayScreen {
                         } else {
                             mark
                         })
-                        .child(shell.formatter.text(message))
+                        .child(shell_formatter.text(message))
                 }),
             )
     }
@@ -938,7 +938,7 @@ impl TodayScreen {
         id: CategoryId,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let category = self.state.day.category(id);
         div()
@@ -962,7 +962,7 @@ impl TodayScreen {
                 div()
                     .min_w(px(0.))
                     .whitespace_normal()
-                    .child(shell.formatter.category_name(&category.name)),
+                    .child(shell_formatter.category_name(&category.name)),
             )
     }
 }

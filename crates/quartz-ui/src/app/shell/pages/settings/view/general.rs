@@ -7,7 +7,7 @@ impl SettingsScreen {
         values: &SettingsValues,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let saving = self.settings.save_activity() == SaveActivity::Saving;
         let mut card = ui.card().flex().flex_col().w_full().overflow_hidden();
@@ -59,7 +59,7 @@ impl SettingsScreen {
             {
                 continue;
             }
-            let label = shell.formatter.text(if on {
+            let label = shell_formatter.text(if on {
                 Msg::SettingsOn
             } else {
                 Msg::SettingsOff
@@ -102,7 +102,7 @@ impl SettingsScreen {
                     ui,
                     message,
                     description
-                        .map(|message| shell.formatter.text(message))
+                        .map(|message| shell_formatter.text(message))
                         .unwrap_or_default(),
                     control.into_any_element(),
                     RowLayout {
@@ -127,7 +127,7 @@ impl SettingsScreen {
                 self.render_select_control(
                     ui,
                     "settings-language-select",
-                    shell.formatter.text(Msg::SettingsLanguageLabel),
+                    shell_formatter.text(Msg::SettingsLanguageLabel),
                     self.settings_selects.state.language.as_ref(),
                     self.settings.save_activity(),
                 ),
@@ -137,7 +137,7 @@ impl SettingsScreen {
                 self.render_select_control(
                     ui,
                     "settings-hour-cycle-select",
-                    shell.formatter.text(Msg::SettingsHourCycleLabel),
+                    shell_formatter.text(Msg::SettingsHourCycleLabel),
                     self.settings_selects.state.hour_cycle.as_ref(),
                     self.settings.save_activity(),
                 ),
@@ -147,7 +147,7 @@ impl SettingsScreen {
                 self.render_select_control(
                     ui,
                     "settings-first-weekday-select",
-                    shell.formatter.text(Msg::SettingsFirstWeekdayLabel),
+                    shell_formatter.text(Msg::SettingsFirstWeekdayLabel),
                     self.settings_selects.state.first_weekday.as_ref(),
                     self.settings.save_activity(),
                 ),
@@ -173,16 +173,16 @@ impl SettingsScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        let label = shell.formatter.text(Msg::SettingsTitleRetentionLabel);
+        let label = shell_formatter.text(Msg::SettingsTitleRetentionLabel);
         ui.card()
             .w_full()
             .overflow_hidden()
             .child(self.render_setting_row(
                 ui,
                 Msg::SettingsTitleRetentionLabel,
-                shell.formatter.text(Msg::SettingsTitleRetentionDescription),
+                shell_formatter.text(Msg::SettingsTitleRetentionDescription),
                 self.render_select_control(
                     ui,
                     "settings-title-retention-select",

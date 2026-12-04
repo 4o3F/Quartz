@@ -40,8 +40,11 @@ impl RulesLayer {
 impl Render for RulesLayer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.page.update(cx, |page, cx| {
-            let shared = page.context.read(cx).clone();
-            let ui = Widgets::new(&shared.tokens, shared.mode, shared.text_scale);
+            let shared_tokens = page.context.env.read(cx).tokens.clone();
+            let shared_mode = page.context.env.read(cx).mode;
+            let shared_text_scale = page.context.env.read(cx).text_scale;
+            let shared_placement = page.context.nav.read(cx).placement;
+            let ui = Widgets::new(&shared_tokens, shared_mode, shared_text_scale);
             if self.panel {
                 div()
                     .flex()
@@ -50,7 +53,7 @@ impl Render for RulesLayer {
                     .child(page.categories.update(cx, |store, cx| {
                         div().track_focus(store.focus()).children(
                             store.model().category_editor().map(|draft| {
-                                store.render_category_editor_pane(&ui, draft, shared.placement, cx)
+                                store.render_category_editor_pane(&ui, draft, shared_placement, cx)
                             }),
                         )
                     }))
@@ -70,7 +73,7 @@ impl Render for RulesLayer {
 
 impl AppShell {
     pub(in crate::app::shell) fn new_rules(
-        context: Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         app_icons: Entity<crate::app::shell::app_icons::AppIcons>,
         categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
         cx: &mut Context<Self>,

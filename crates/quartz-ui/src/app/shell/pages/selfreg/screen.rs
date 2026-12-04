@@ -16,8 +16,7 @@ use crate::{
 /// SelfReg page state, effects and independently rendered view.
 #[derive(Debug)]
 pub(in crate::app::shell) struct SelfRegScreen {
-    pub(in crate::app::shell) context:
-        gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+    pub(in crate::app::shell) context: crate::app::shell::shell_context::PageContext,
 
     focus: gpui_kit::FocusHandle,
     pub(super) panel_focus: gpui_kit::FocusHandle,
@@ -93,13 +92,15 @@ impl SelfRegScreen {
     pub(in crate::app::shell) fn can_leave(
         &self,
         target: Page,
+        decision: crate::app::shell::page_lifecycle::LeaveDecision,
         cx: &mut gpui_kit::Context<Self>,
     ) -> crate::app::shell::page_lifecycle::LeaveOutcome {
         use crate::app::shell::page_lifecycle::LeaveOutcome;
-        let outcome = crate::app::shell::page_lifecycle::selfreg_leave_outcome(
+        let outcome = super::lifecycle::leave_outcome(
             &self.selfreg,
             self.selfreg_view.dirty,
             target,
+            decision,
         );
         if outcome == LeaveOutcome::BlockAndPrompt && !self.selfreg.busy() {
             let page = cx.entity();
@@ -143,19 +144,11 @@ impl SelfRegScreen {
     }
 
     pub(in crate::app::shell) fn new(
-        context: gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         categories: gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
         cx: &mut gpui_kit::Context<Self>,
     ) -> Self {
-        cx.observe(&context, |_, context, cx| {
-            if crate::app::shell::shell_context::should_refresh_page(
-                context.read(cx).page,
-                crate::app::shell::Page::SelfReg,
-            ) {
-                cx.notify();
-            }
-        })
-        .detach();
+        context.observe(crate::app::shell::Page::SelfReg, cx);
 
         cx.observe(&categories, |_, _, cx| cx.notify()).detach();
 
@@ -183,13 +176,15 @@ impl gpui_kit::Render for SelfRegScreen {
         window: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) -> impl gpui_kit::IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_tokens = self.context.env.read(cx).tokens.clone();
+        let shell_mode = self.context.env.read(cx).mode;
+        let shell_text_scale = self.context.env.read(cx).text_scale;
 
         use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _};
         self.sync_adjudication(window, cx);
         self.sync_selfreg_inputs(window, cx);
-        let tokens = shell.tokens.clone();
-        let ui = crate::app::widgets::Widgets::new(&tokens, shell.mode, shell.text_scale);
+        let tokens = shell_tokens;
+        let ui = crate::app::widgets::Widgets::new(&tokens, shell_mode, shell_text_scale);
         gpui_kit::div()
             .flex()
             .flex_col()
@@ -201,9 +196,9 @@ impl gpui_kit::Render for SelfRegScreen {
 
 impl SelfRegScreen {
     pub(in crate::app::shell) fn selfreg_visible(&self, cx: &gpui_kit::App) -> bool {
-        let shell = self.context.read(cx).clone();
+        let shell_enabled = self.context.env.read(cx).enabled;
 
-        shell.enabled == Some(true)
+        shell_enabled == Some(true)
     }
     pub(in crate::app::shell) fn selfreg_write_ready(&self, cx: &gpui_kit::App) -> bool {
         self.selfreg_visible(cx) && self.selfreg.write_ready()
@@ -252,7 +247,7 @@ impl SelfRegScreen {
         panel: Option<crate::app::shell::side_panel::SidePanel>,
     ) -> bool {
         use crate::app::shell::side_panel::SidePanel;
-        if !crate::app::shell::page_lifecycle::selfreg_panel_can_close(&self.selfreg, panel) {
+        if !super::lifecycle::panel_can_close(&self.selfreg, panel) {
             return false;
         }
         match panel {
@@ -272,7 +267,7 @@ impl SelfRegScreen {
         }
     }
     pub(in crate::app::shell) fn tree_key(&mut self, key: &str, cx: &gpui_kit::App) -> bool {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
         if self.selfreg.busy() {
             return false;
@@ -282,7 +277,7 @@ impl SelfRegScreen {
             return true;
         }
         if self.selfreg_view.tab != Tab::Policies
-            || shell.panel == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
+            || shell_panel == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
             || self.selfreg.policies().panel().is_some()
         {
             return false;
@@ -291,7 +286,7 @@ impl SelfRegScreen {
             "up" | "down" => self.selfreg.policies_mut().move_selection(key == "up"),
             "enter" => {
                 if let Some(object) = self.selfreg.policies().tree_selected().clone() {
-                    if !self.cancel_panel(shell.panel) {
+                    if !self.cancel_panel(shell_panel) {
                         return false;
                     }
                     self.close_policy_state();
@@ -317,10 +312,10 @@ impl SelfRegScreen {
         self.run_focus_effect(effect, cx);
     }
     fn sync_tree_panel(&mut self, cx: &mut gpui_kit::Context<Self>) {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
         use crate::app::shell::side_panel::SidePanel;
-        let current = shell.panel;
+        let current = shell_panel;
         let next = matches!(
             self.selfreg.policies().panel(),
             Some(crate::app::shell::pages::selfreg::view::PolicyPanel::Settle(_))
@@ -343,9 +338,9 @@ impl SelfRegScreen {
         next: crate::app::shell::side_panel::SidePanel,
         cx: &mut gpui_kit::Context<Self>,
     ) -> bool {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
-        if shell.panel != Some(next) && !self.cancel_panel(shell.panel) {
+        if shell_panel != Some(next) && !self.cancel_panel(shell_panel) {
             cx.notify();
             return false;
         }
@@ -357,18 +352,18 @@ impl SelfRegScreen {
         _window: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
-        if self.cancel_panel(shell.panel) {
+        if self.cancel_panel(shell_panel) {
             self.set_panel(None, cx);
         }
         cx.notify();
     }
     pub(in crate::app::shell) fn close_policy_panel(&mut self, cx: &mut gpui_kit::Context<Self>) {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
         self.close_policy_state();
-        if shell.panel == Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
+        if shell_panel == Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
             self.set_panel(None, cx);
         }
     }
@@ -390,9 +385,9 @@ impl SelfRegScreen {
         &mut self,
         cx: &mut gpui_kit::Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
-        if shell.panel != Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
+        if shell_panel != Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
             return;
         }
         let available = self.settlement_available();
@@ -465,29 +460,30 @@ impl SelfRegScreen {
         ui: &crate::app::widgets::Widgets<'_>,
         cx: &gpui_kit::Context<Self>,
     ) -> Option<gpui_kit::AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
+        let shell_placement = self.context.nav.read(cx).placement;
 
         use crate::app::shell::side_panel::SidePanel;
         use gpui_kit::{InteractiveElement as _, IntoElement as _};
-        match shell.panel {
+        match shell_panel {
             Some(SidePanel::SelfregForm) => {
                 self.selfreg_view.form.as_ref().map(|form| match form {
                     Form::Chain(_) => self
-                        .render_chain_panel(ui, shell.placement, cx)
+                        .render_chain_panel(ui, shell_placement, cx)
                         .track_focus(&self.panel_focus)
                         .into_any_element(),
                     Form::Policy(_) => self
                         .policy_tree()
-                        .render_policy_form_panel(ui, shell.placement, cx)
+                        .render_policy_form_panel(ui, shell_placement, cx)
                         .into_any_element(),
                 })
             }
             Some(SidePanel::PolicySettle) => self
                 .policy_tree()
-                .render_policy_panel(ui, shell.placement, cx)
+                .render_policy_panel(ui, shell_placement, cx)
                 .map(|panel| panel.into_any_element()),
             Some(SidePanel::Adjudication) => Some(
-                self.render_adjudicate_panel(ui, shell.placement, cx)
+                self.render_adjudicate_panel(ui, shell_placement, cx)
                     .into_any_element(),
             ),
             _ => None,
@@ -553,6 +549,29 @@ impl SelfRegScreen {
         &self,
         cx: &gpui_kit::App,
     ) -> Option<crate::app::shell::side_panel::SidePanel> {
-        self.context.read(cx).panel
+        self.context.nav.read(cx).panel
+    }
+}
+
+impl SelfRegScreen {
+    pub(in crate::app::shell) fn global_escape(
+        &mut self,
+        panel: Option<crate::app::shell::side_panel::SidePanel>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> crate::app::shell::page_lifecycle::EscapeOutcome {
+        use crate::app::shell::{page_lifecycle::EscapeOutcome, side_panel::SidePanel};
+        if panel == Some(SidePanel::PolicySettle) {
+            return EscapeOutcome::ClosePanel;
+        }
+        if self.dismiss_global_transient(cx) {
+            return EscapeOutcome::Handled;
+        }
+        if matches!(
+            panel,
+            Some(SidePanel::SelfregForm | SidePanel::Adjudication)
+        ) {
+            return EscapeOutcome::ClosePanel;
+        }
+        EscapeOutcome::Continue
     }
 }

@@ -8,7 +8,7 @@ impl WeekScreen {
         categories: Option<&crate::model::CategoryCatalog>,
         cx: &gpui_kit::App,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let WeekEffect::Query {
             week_start,
@@ -87,8 +87,7 @@ impl WeekScreen {
             for category in &mut data.categories {
                 if category.name == crate::model::CategoryName::Custom("浏览".into()) {
                     category.name = crate::model::CategoryName::Custom(
-                        shell
-                            .formatter
+                        shell_formatter
                             .text(crate::format::preview::Msg::PreviewCategoryBrowsing.into()),
                     );
                 }

@@ -70,7 +70,7 @@ impl TodayScreen {
         busy: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -82,21 +82,17 @@ impl TodayScreen {
                     [
                         Segment {
                             id: "annotation-kind-category",
-                            label: shell
-                                .formatter
-                                .text(Msg::TodayAnnotationsKindCategoryOverride),
+                            label: shell_formatter.text(Msg::TodayAnnotationsKindCategoryOverride),
                             value: wire::annotations::AnnotationKind::CategoryOverride,
                         },
                         Segment {
                             id: "annotation-kind-offline",
-                            label: shell
-                                .formatter
-                                .text(Msg::TodayAnnotationsKindOfflineActivity),
+                            label: shell_formatter.text(Msg::TodayAnnotationsKindOfflineActivity),
                             value: wire::annotations::AnnotationKind::OfflineActivity,
                         },
                         Segment {
                             id: "annotation-kind-note",
-                            label: shell.formatter.text(Msg::TodayAnnotationsKindNote),
+                            label: shell_formatter.text(Msg::TodayAnnotationsKindNote),
                             value: wire::annotations::AnnotationKind::Note,
                         },
                     ],
@@ -120,7 +116,7 @@ impl TodayScreen {
                 );
                 ui.field(
                     FieldOptions {
-                        label: Some(&shell.formatter.text(Msg::TodayAnnotationsEditorKindLabel)),
+                        label: Some(&shell_formatter.text(Msg::TodayAnnotationsEditorKindLabel)),
                         ..Default::default()
                     },
                     control,
@@ -140,13 +136,13 @@ impl TodayScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(palette.text_secondary)
-                        .child(shell.formatter.text(Msg::TodayAnnotationsEditorKindLabel)),
+                        .child(shell_formatter.text(Msg::TodayAnnotationsEditorKindLabel)),
                 )
                 .child(
                     div()
                         .ramp(ui, Ramp::BodyStrong)
                         .text_color(palette.text_primary)
-                        .child(shell.formatter.text(annotation_kind_msg(*kind))),
+                        .child(shell_formatter.text(annotation_kind_msg(*kind))),
                 )
                 .child(
                     div()
@@ -158,7 +154,7 @@ impl TodayScreen {
                         .border_color(palette.stroke_card)
                         .ramp(ui, Ramp::Caption)
                         .text_color(palette.text_tertiary)
-                        .child(shell.formatter.text(Msg::TodayAnnotationsEditorKindFixed)),
+                        .child(shell_formatter.text(Msg::TodayAnnotationsEditorKindFixed)),
                 ),
         }
     }
@@ -170,7 +166,7 @@ impl TodayScreen {
         busy: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -208,7 +204,7 @@ impl TodayScreen {
                     content,
                 )
                 .w(px(88.) * ui.text_scale.for_gpui())
-                .aria_label(shell.formatter.text(if role == EndpointRole::Start {
+                .aria_label(shell_formatter.text(if role == EndpointRole::Start {
                     Msg::TodayAnnotationsEditorStartLabel
                 } else {
                     Msg::TodayAnnotationsEditorEndLabel
@@ -277,7 +273,7 @@ impl TodayScreen {
         let error = time_error.map(|error| self.format_validation_error(error, cx));
         ui.field(
             FieldOptions {
-                label: Some(&shell.formatter.text(Msg::TodayAnnotationsEditorTimeRange)),
+                label: Some(&shell_formatter.text(Msg::TodayAnnotationsEditorTimeRange)),
                 error: error.as_deref(),
                 ..Default::default()
             },
@@ -360,7 +356,7 @@ impl TodayScreen {
         busy: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -377,11 +373,7 @@ impl TodayScreen {
                     .border_color(palette.stroke_card)
                     .ramp(ui, Ramp::Body)
                     .text_color(palette.text_secondary)
-                    .child(
-                        shell
-                            .formatter
-                            .text(Msg::TodayAnnotationsEditorCategoryLoading),
-                    ),
+                    .child(shell_formatter.text(Msg::TodayAnnotationsEditorCategoryLoading)),
             ),
             LoadState::Stale | LoadState::Failed(_) => (
                 None,
@@ -399,13 +391,13 @@ impl TodayScreen {
                         div()
                             .ramp(ui, Ramp::Body)
                             .text_color(palette.text_secondary)
-                            .child(shell.formatter.text(Msg::RulesCategoriesLoadFailedTitle)),
+                            .child(shell_formatter.text(Msg::RulesCategoriesLoadFailedTitle)),
                     )
                     .child(
                         ui.button(
                             "annotation-reload-categories",
                             Density::Compact,
-                            ButtonContent::Label(shell.formatter.text(Msg::RetryDay)),
+                            ButtonContent::Label(shell_formatter.text(Msg::RetryDay)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.reload_rules_categories(cx);
@@ -421,7 +413,7 @@ impl TodayScreen {
                     div()
                         .ramp(ui, Ramp::Body)
                         .text_color(palette.text_tertiary)
-                        .child(shell.formatter.text_with(
+                        .child(shell_formatter.text_with(
                             Msg::TodayAnnotationsEditorCategoryArchivedNote,
                             &[Arg::Count.with(&archived_count.to_string())],
                         ))
@@ -449,11 +441,7 @@ impl TodayScreen {
                             .border_dashed()
                             .border_color(palette.text_tertiary),
                     )
-                    .child(
-                        shell
-                            .formatter
-                            .text(Msg::TodayAnnotationsEditorCategoryNone),
-                    )
+                    .child(shell_formatter.text(Msg::TodayAnnotationsEditorCategoryNone))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !busy {
                             this.state.annotation_editor.set_category(None);
@@ -476,7 +464,7 @@ impl TodayScreen {
                         )
                         .when(selected, |chip| chip.border_color(palette.accent_fill))
                         .child(ui.category_mark(div().size(px(10.)).rounded(px(2.)), item.color))
-                        .child(shell.formatter.category_name(&item.display_name))
+                        .child(shell_formatter.category_name(&item.display_name))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !busy {
                                 this.state
@@ -503,11 +491,7 @@ impl TodayScreen {
             .map(|error| self.format_validation_error(error, cx));
         ui.field(
             FieldOptions {
-                label: Some(
-                    &shell
-                        .formatter
-                        .text(Msg::TodayAnnotationsEditorCategoryLabel),
-                ),
+                label: Some(&shell_formatter.text(Msg::TodayAnnotationsEditorCategoryLabel)),
                 error: error.as_deref(),
                 ..Default::default()
             },
@@ -527,10 +511,10 @@ impl TodayScreen {
         busy: bool,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let count = draft.label_input.chars().count();
-        let counter = shell.formatter.text_with(
+        let counter = shell_formatter.text_with(
             Msg::TodayAnnotationsEditorScalarCount,
             &[
                 Arg::Count.with(&count.to_string()),
@@ -549,7 +533,7 @@ impl TodayScreen {
             .map(|error| self.format_validation_error(error, cx));
         ui.field(
             FieldOptions {
-                label: Some(&shell.formatter.text(Msg::TodayAnnotationsEditorLabelField)),
+                label: Some(&shell_formatter.text(Msg::TodayAnnotationsEditorLabelField)),
                 error: error.as_deref(),
                 ..Default::default()
             },
@@ -589,10 +573,10 @@ impl TodayScreen {
         busy: bool,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let count = draft.note_input.chars().count();
-        let counter = shell.formatter.text_with(
+        let counter = shell_formatter.text_with(
             Msg::TodayAnnotationsEditorScalarCount,
             &[
                 Arg::Count.with(&count.to_string()),
@@ -619,7 +603,7 @@ impl TodayScreen {
             .map(|error| self.format_validation_error(error, cx));
         ui.field(
             FieldOptions {
-                label: Some(&shell.formatter.text(Msg::TodayAnnotationsEditorNoteField)),
+                label: Some(&shell_formatter.text(Msg::TodayAnnotationsEditorNoteField)),
                 error: error.as_deref(),
                 ..Default::default()
             },
@@ -647,16 +631,12 @@ impl TodayScreen {
         busy: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let colors = ui.info_bar_colors(InfoBarStyle::Critical);
-        let cancel_label = shell
-            .formatter
-            .text(Msg::TodayAnnotationsEditorActionCancel);
-        let confirm_label = shell
-            .formatter
-            .text(Msg::TodayAnnotationsEditorDeleteConfirmConfirm);
+        let cancel_label = shell_formatter.text(Msg::TodayAnnotationsEditorActionCancel);
+        let confirm_label = shell_formatter.text(Msg::TodayAnnotationsEditorDeleteConfirmConfirm);
 
         let cancel_btn = if busy {
             ui.disabled_button(
@@ -717,8 +697,7 @@ impl TodayScreen {
                             .whitespace_normal()
                             .ramp(ui, Ramp::Caption)
                             .child(
-                                shell
-                                    .formatter
+                                shell_formatter
                                     .text(Msg::TodayAnnotationsEditorDeleteConfirmPrompt),
                             ),
                     ),
@@ -739,7 +718,7 @@ impl TodayScreen {
         draft: &AnnotationDraft,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -756,20 +735,18 @@ impl TodayScreen {
             ui.disabled_button(
                 "annotation-save",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(save_msg)),
+                ButtonContent::Label(shell_formatter.text(save_msg)),
             )
         } else {
             ui.accent_button(
                 "annotation-save",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(save_msg)),
+                ButtonContent::Label(shell_formatter.text(save_msg)),
             )
             .on_click(cx.listener(|this, _, _, cx| this.submit_annotation_draft(cx)))
         };
 
-        let cancel_label = shell
-            .formatter
-            .text(Msg::TodayAnnotationsEditorActionCancel);
+        let cancel_label = shell_formatter.text(Msg::TodayAnnotationsEditorActionCancel);
         let cancel_button = if busy {
             ui.disabled_button(
                 "annotation-cancel",
@@ -789,9 +766,7 @@ impl TodayScreen {
         };
 
         let delete_button = matches!(draft.mode, AnnotationEditorMode::Edit { .. }).then(|| {
-            let delete_label = shell
-                .formatter
-                .text(Msg::TodayAnnotationsEditorActionDelete);
+            let delete_label = shell_formatter.text(Msg::TodayAnnotationsEditorActionDelete);
             if busy {
                 ui.disabled_button(
                     "annotation-delete",
@@ -829,43 +804,37 @@ impl TodayScreen {
         error: ValidateAnnotationDraftError,
         cx: &gpui_kit::App,
     ) -> String {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         match error {
             ValidateAnnotationDraftError::Time {
                 source: ValidateAnnotationTimeError::InvalidFormat,
-            } => shell
-                .formatter
-                .text(Msg::TodayAnnotationsValidationInvalidTime),
+            } => shell_formatter.text(Msg::TodayAnnotationsValidationInvalidTime),
             ValidateAnnotationDraftError::Time {
                 source: ValidateAnnotationTimeError::DstGap,
-            } => shell.formatter.text(Msg::TodayAnnotationsValidationDstGap),
+            } => shell_formatter.text(Msg::TodayAnnotationsValidationDstGap),
             ValidateAnnotationDraftError::Time {
                 source: ValidateAnnotationTimeError::OutsideDay,
-            } => shell
-                .formatter
-                .text(Msg::TodayAnnotationsValidationOutsideDay),
+            } => shell_formatter.text(Msg::TodayAnnotationsValidationOutsideDay),
             ValidateAnnotationDraftError::Time {
                 source: ValidateAnnotationTimeError::EndNotAfterStart,
-            } => shell
-                .formatter
-                .text(Msg::TodayAnnotationsValidationEndBeforeStart),
-            ValidateAnnotationDraftError::LabelTooLong => shell.formatter.text_with(
+            } => shell_formatter.text(Msg::TodayAnnotationsValidationEndBeforeStart),
+            ValidateAnnotationDraftError::LabelTooLong => shell_formatter.text_with(
                 Msg::TodayAnnotationsValidationLabelTooLong,
                 &[Arg::Count.with(&wire::annotations::ANNOTATION_MAX_LABEL_SCALARS.to_string())],
             ),
-            ValidateAnnotationDraftError::NoteTooLong => shell.formatter.text_with(
+            ValidateAnnotationDraftError::NoteTooLong => shell_formatter.text_with(
                 Msg::TodayAnnotationsValidationNoteTooLong,
                 &[Arg::Count.with(&wire::annotations::ANNOTATION_MAX_NOTE_SCALARS.to_string())],
             ),
-            ValidateAnnotationDraftError::CategoryRequired => shell
-                .formatter
-                .text(Msg::TodayAnnotationsValidationCategoryRequired),
-            ValidateAnnotationDraftError::NoteContentRequired => shell
-                .formatter
-                .text(Msg::TodayAnnotationsValidationNoteContentRequired),
+            ValidateAnnotationDraftError::CategoryRequired => {
+                shell_formatter.text(Msg::TodayAnnotationsValidationCategoryRequired)
+            }
+            ValidateAnnotationDraftError::NoteContentRequired => {
+                shell_formatter.text(Msg::TodayAnnotationsValidationNoteContentRequired)
+            }
             ValidateAnnotationDraftError::MissingDayContext => {
-                shell.formatter.text(Msg::TodayAnnotationsValidationNoDay)
+                shell_formatter.text(Msg::TodayAnnotationsValidationNoDay)
             }
         }
     }
@@ -875,17 +844,17 @@ impl TodayScreen {
         utc_ms: i64,
         cx: &gpui_kit::App,
     ) -> String {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let Some(ctx) = self.state.annotation_editor.day_context() else {
             return String::new();
         };
         match ctx.outside_day_hint(utc_ms) {
-            OutsideDayHint::PreviousDay { hm } => shell.formatter.text_with(
+            OutsideDayHint::PreviousDay { hm } => shell_formatter.text_with(
                 Msg::TodayAnnotationsEditorPrevDayTime,
                 &[Arg::Value.with(&hm)],
             ),
-            OutsideDayHint::NextDay { hm } => shell.formatter.text_with(
+            OutsideDayHint::NextDay { hm } => shell_formatter.text_with(
                 Msg::TodayAnnotationsEditorNextDayTime,
                 &[Arg::Value.with(&hm)],
             ),

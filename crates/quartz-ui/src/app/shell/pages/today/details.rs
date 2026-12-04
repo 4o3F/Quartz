@@ -24,7 +24,7 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         div()
             .flex()
@@ -49,7 +49,7 @@ impl TodayScreen {
                 ui.accent_button(
                     "details-classify",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::DetailsClassify)),
+                    ButtonContent::Label(shell_formatter.text(Msg::DetailsClassify)),
                 )
                 .child(ui.icon(
                     IconName::ChevronDown,
@@ -69,9 +69,9 @@ impl TodayScreen {
         content: Div,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        ui.panel_section(Some(shell.formatter.text(title)), None)
+        ui.panel_section(Some(shell_formatter.text(title)), None)
             .child(content)
     }
 }

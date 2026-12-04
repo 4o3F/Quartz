@@ -118,13 +118,13 @@ impl TodayScreen {
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let rows = self.state.ranking_rows();
         let shown = || rows.iter();
         let longest = rows.iter().map(|row| row.total).max().unwrap_or_default();
         let durations: Vec<String> = shown()
-            .map(|row| shell.formatter.duration(row.total))
+            .map(|row| shell_formatter.duration(row.total))
             .collect();
         let value_width = VALUE_RANGE.select(
             frame
@@ -152,7 +152,7 @@ impl TodayScreen {
             "ranking-tabs",
             TABS.into_iter().map(|tab| Segment {
                 id: tab.id,
-                label: shell.formatter.ranking_tab(tab.kind),
+                label: shell_formatter.ranking_tab(tab.kind),
                 value: tab.kind,
             }),
             self.state.ranking,
@@ -166,7 +166,7 @@ impl TodayScreen {
         let truncated_notice =
             (self.state.day.ranking_truncated() && !rows.is_empty()).then(|| {
                 crate::app::shell::pages::rules::view::render_truncated_notice(
-                    shell.formatter,
+                    shell_formatter,
                     ui,
                     Msg::RankingTruncated,
                     rows.len(),
@@ -199,7 +199,7 @@ impl TodayScreen {
                             .flex_auto()
                             .min_w(px(0.))
                             .ramp(ui, Ramp::BodyStrong)
-                            .child(shell.formatter.text(Msg::RankingTitle)),
+                            .child(shell_formatter.text(Msg::RankingTitle)),
                     )
                     .child(tabs),
             )
@@ -208,7 +208,7 @@ impl TodayScreen {
     }
 
     pub(super) fn render_empty_documents(&self, ui: &Widgets<'_>, cx: &mut Context<Self>) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let palette = ui.palette;
         let space = &ui.metrics.space;
@@ -244,20 +244,20 @@ impl TodayScreen {
                     .ramp(ui, Ramp::BodyStrong)
                     .text_color(palette.text_primary)
                     .whitespace_normal()
-                    .child(shell.formatter.text(Msg::RankingDocumentsEmptyTitle)),
+                    .child(shell_formatter.text(Msg::RankingDocumentsEmptyTitle)),
             )
             .child(
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.text_secondary)
                     .whitespace_normal()
-                    .child(shell.formatter.text(Msg::RankingDocumentsEmptyMessage)),
+                    .child(shell_formatter.text(Msg::RankingDocumentsEmptyMessage)),
             )
             .child(
                 ui.button(
                     "ranking-documents-open-rules",
                     Density::Compact,
-                    ButtonContent::Label(shell.formatter.text(Msg::RankingDocumentsEmptyAction)),
+                    ButtonContent::Label(shell_formatter.text(Msg::RankingDocumentsEmptyAction)),
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.set_page(Page::Rules, cx);
@@ -289,7 +289,7 @@ impl TodayScreen {
         bar: RankBar,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let palette = ui.palette;
         let space = &ui.metrics.space;
@@ -307,7 +307,7 @@ impl TodayScreen {
             .map_or(palette.text_secondary, |id| {
                 palette.category(self.state.day.category(id).color)
             });
-        let name = shell.formatter.rank_label(&row.label);
+        let name = shell_formatter.rank_label(&row.label);
         let has_meta =
             row.meta.project.is_some() || row.meta.profile.is_some() || row.meta.app_name.is_some();
         let name_column = if has_meta {

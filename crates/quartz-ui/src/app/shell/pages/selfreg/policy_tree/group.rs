@@ -16,13 +16,13 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &gpui_kit::App,
     ) -> String {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         policy
             .group
             .as_ref()
             .map(|group| {
-                shell.formatter.text_with(
+                shell_formatter.text_with(
                     Msg::PolicyGroupCaption,
                     &[
                         Arg::Count.with(
@@ -80,23 +80,23 @@ impl PolicyTreeView<'_> {
         member: &wire::selfreg::PolicyState,
         cx: &gpui_kit::App,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let date = self.selfreg.policy_date();
         let (tone, label) = if member.failed {
             (
                 ChipTone::Outline,
-                shell.formatter.text(Msg::PolicyGroupFailed),
+                shell_formatter.text(Msg::PolicyGroupFailed),
             )
         } else if member.frozen_on(&date) {
             (
                 ChipTone::Muted,
-                shell.formatter.text(Msg::PolicyFreezeFrozen),
+                shell_formatter.text(Msg::PolicyFreezeFrozen),
             )
         } else if member.strength > 0 {
             (
                 ChipTone::Neutral,
-                shell.formatter.text_with(
+                shell_formatter.text_with(
                     Msg::PolicyStrengthenLevel,
                     &[Arg::Count.with(&member.strength.to_string())],
                 ),
@@ -105,7 +105,7 @@ impl PolicyTreeView<'_> {
             let satisfied = self.selfreg.group_member_satisfied(member);
             (
                 ChipTone::Neutral,
-                shell.formatter.text(if satisfied {
+                shell_formatter.text(if satisfied {
                     Msg::SelfregSatisfied
                 } else {
                     Msg::PolicyTodayPending
@@ -120,7 +120,7 @@ impl PolicyTreeView<'_> {
         ui: &Widgets<'_>,
         cx: &Context<SelfRegScreen>,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let input = self.state.group_name_input.as_ref()?;
         let valid = self.selfreg.policies().group_valid();
@@ -129,7 +129,7 @@ impl PolicyTreeView<'_> {
             .flex()
             .flex_col()
             .gap(ui.metrics.space.s)
-            .child(shell.formatter.text(Msg::PolicyGroupName))
+            .child(shell_formatter.text(Msg::PolicyGroupName))
             .child(
                 ui.input(
                     "group-name",
@@ -141,7 +141,7 @@ impl PolicyTreeView<'_> {
                         .disabled(self.selfreg.busy()),
                 ),
             )
-            .child(shell.formatter.text(Msg::PolicyGroupMembers));
+            .child(shell_formatter.text(Msg::PolicyGroupMembers));
         body = body.child(self.render_group_member_picker(ui, cx));
         body = body.child(self.group_tolerance_stepper(ui, cx));
         if self.selfreg.policies().lit_today() || !valid {
@@ -150,13 +150,11 @@ impl PolicyTreeView<'_> {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
                     .child(
-                        shell
-                            .formatter
-                            .text(if self.selfreg.policies().lit_today() {
-                                Msg::PolicyJoinReason
-                            } else {
-                                Msg::PolicyGroupValid
-                            }),
+                        shell_formatter.text(if self.selfreg.policies().lit_today() {
+                            Msg::PolicyJoinReason
+                        } else {
+                            Msg::PolicyGroupValid
+                        }),
                     ),
             );
         }
@@ -167,7 +165,7 @@ impl PolicyTreeView<'_> {
             ui.button(
                 "group-cancel",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
+                ButtonContent::Label(shell_formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.policy_model().busy() {
@@ -178,7 +176,7 @@ impl PolicyTreeView<'_> {
             ui.button_in_state(
                 "group-create",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(Msg::PolicyGroupCreate)),
+                ButtonContent::Label(shell_formatter.text(Msg::PolicyGroupCreate)),
                 ButtonStyle::Accent,
                 if enabled {
                     ControlState::Rest
@@ -194,7 +192,7 @@ impl PolicyTreeView<'_> {
         ];
         Some(
             ui.dialog_smoke(ui.dialog(
-                &shell.formatter.text(Msg::PolicyGroupDialogTitle),
+                &shell_formatter.text(Msg::PolicyGroupDialogTitle),
                 body,
                 actions,
             ))
@@ -240,14 +238,14 @@ impl PolicyTreeView<'_> {
         ui: &Widgets<'_>,
         cx: &Context<SelfRegScreen>,
     ) -> gpui_kit::Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut row =
             div()
                 .flex()
                 .items_center()
                 .gap(ui.metrics.space.s)
-                .child(shell.formatter.text_with(
+                .child(shell_formatter.text_with(
                     Msg::PolicyGroupTolerance,
                     &[Arg::Count.with(&self.selfreg.policies().group_tolerance().to_string())],
                 ));

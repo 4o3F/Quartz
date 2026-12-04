@@ -24,7 +24,7 @@ impl PolicyTreeView<'_> {
         placement: PanelPlacement,
         cx: &Context<SelfRegScreen>,
     ) -> Stateful<Div> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let Some(Form::Policy(form)) = &self.form else {
             return div().id("policy-form-closed");
@@ -60,7 +60,7 @@ impl PolicyTreeView<'_> {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.status_critical)
-                    .child(shell.formatter.text(validation)),
+                    .child(shell_formatter.text(validation)),
             );
         }
         let footer = div()
@@ -71,7 +71,7 @@ impl PolicyTreeView<'_> {
                 ui.button(
                     "policy-form-cancel",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
+                    ButtonContent::Label(shell_formatter.text(Msg::SelfregCancel)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !this.policy_model().busy() {
@@ -83,7 +83,7 @@ impl PolicyTreeView<'_> {
                 ui.accent_button(
                     "policy-form-save",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(if form.existing {
+                    ButtonContent::Label(shell_formatter.text(if form.existing {
                         Msg::SelfregSavePolicy
                     } else {
                         Msg::PolicySaveToLibrary
@@ -92,7 +92,7 @@ impl PolicyTreeView<'_> {
                 .on_click(cx.listener(|this, _, _, cx| this.save_policy_form(cx))),
             )
             .into_any_element();
-        let title = shell.formatter.text(if form.existing {
+        let title = shell_formatter.text(if form.existing {
             Msg::PolicyEditTitle
         } else {
             Msg::SelfregNewPolicy
@@ -122,14 +122,14 @@ impl PolicyTreeView<'_> {
         form: &PolicyForm,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let toggle = ui
             .toggle(
                 "policy-strengthenable",
                 ToggleOptions {
                     on: form.strengthenable,
-                    label: Some(&shell.formatter.text(if form.strengthenable {
+                    label: Some(&shell_formatter.text(if form.strengthenable {
                         Msg::SettingsOn
                     } else {
                         Msg::SettingsOff
@@ -149,7 +149,7 @@ impl PolicyTreeView<'_> {
             }));
         ui.field(
             FieldOptions {
-                label: Some(&shell.formatter.text(Msg::PolicyStrengthenField)),
+                label: Some(&shell_formatter.text(Msg::PolicyStrengthenField)),
                 ..Default::default()
             },
             div()
@@ -157,7 +157,7 @@ impl PolicyTreeView<'_> {
                 .items_center()
                 .justify_start()
                 .gap(ui.metrics.space.m)
-                .child(shell.formatter.text(Msg::PolicyStrengthenEnabled))
+                .child(shell_formatter.text(Msg::PolicyStrengthenEnabled))
                 .child(toggle),
         )
         .into_any_element()
@@ -170,7 +170,7 @@ impl PolicyTreeView<'_> {
         required: bool,
         cx: &gpui_kit::App,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let invalid = field == Field::Name
             && matches!(&self.form,Some(Form::Policy(form)) if form.name.trim().is_empty())
@@ -222,10 +222,10 @@ impl PolicyTreeView<'_> {
         } else {
             div().into_any_element()
         };
-        let error = invalid.then(|| shell.formatter.text(Msg::SelfregFormNameError));
+        let error = invalid.then(|| shell_formatter.text(Msg::SelfregFormNameError));
         ui.field(
             FieldOptions {
-                label: Some(&shell.formatter.text(label)),
+                label: Some(&shell_formatter.text(label)),
                 required,
                 error: error.as_deref(),
                 help: None,
@@ -240,7 +240,7 @@ impl PolicyTreeView<'_> {
         form: &PolicyForm,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let control = ui.segmented(
             "policy-kind",
@@ -264,7 +264,7 @@ impl PolicyTreeView<'_> {
             .map(|(id, value, label)| Segment {
                 id,
                 value,
-                label: shell.formatter.text(label),
+                label: shell_formatter.text(label),
             }),
             form.kind,
             |kind| {
@@ -282,8 +282,8 @@ impl PolicyTreeView<'_> {
         );
         ui.field(
             FieldOptions {
-                label: Some(&shell.formatter.text(Msg::RulesMetaKind)),
-                help: Some(&shell.formatter.text(Msg::PolicyKindHelp)),
+                label: Some(&shell_formatter.text(Msg::RulesMetaKind)),
+                help: Some(&shell_formatter.text(Msg::PolicyKindHelp)),
                 ..Default::default()
             },
             control,
@@ -296,7 +296,7 @@ impl PolicyTreeView<'_> {
         form: &PolicyForm,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut controls = div().flex().flex_col();
         for (index, mode, label, help) in [
@@ -324,8 +324,8 @@ impl PolicyTreeView<'_> {
                     ("policy-evaluation", index),
                     ChoiceOptions {
                         on: form.evaluation == mode,
-                        label: Some(&shell.formatter.text(label)),
-                        description: Some(&shell.formatter.text(help)),
+                        label: Some(&shell_formatter.text(label)),
+                        description: Some(&shell_formatter.text(help)),
                         state: if self.selfreg.busy() {
                             ControlState::Disabled
                         } else {
@@ -347,7 +347,7 @@ impl PolicyTreeView<'_> {
         }
         ui.field(
             FieldOptions {
-                label: Some(&shell.formatter.text(Msg::PolicyCheckMode)),
+                label: Some(&shell_formatter.text(Msg::PolicyCheckMode)),
                 ..Default::default()
             },
             controls,
@@ -360,7 +360,7 @@ impl PolicyTreeView<'_> {
         form: &PolicyForm,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let selected = self
             .selfreg
@@ -372,13 +372,11 @@ impl PolicyTreeView<'_> {
             })
             .map(|(label, _, _)| label.clone())
             .unwrap_or_else(|| {
-                shell
-                    .formatter
-                    .text(if self.selfreg.policies().rule_choices_loading() {
-                        Msg::PolicyRuleLoading
-                    } else {
-                        Msg::PolicyChooseRule
-                    })
+                shell_formatter.text(if self.selfreg.policies().rule_choices_loading() {
+                    Msg::PolicyRuleLoading
+                } else {
+                    Msg::PolicyChooseRule
+                })
             });
         let trigger = ui
             .select(
@@ -415,7 +413,7 @@ impl PolicyTreeView<'_> {
                 .border_color(ui.palette.stroke_surface)
                 .rounded(ui.metrics.radius.control);
             if self.selfreg.policies().rule_choices().is_empty() {
-                menu = menu.child(shell.formatter.text(Msg::PolicyChooseRule));
+                menu = menu.child(shell_formatter.text(Msg::PolicyChooseRule));
             }
             for (index, (label, name, version)) in
                 self.selfreg.policies().rule_choices().iter().enumerate()
@@ -448,8 +446,8 @@ impl PolicyTreeView<'_> {
         }
         let field = ui.field(
             FieldOptions {
-                label: Some(&shell.formatter.text(Msg::PolicyCheckRule)),
-                help: Some(&shell.formatter.text(Msg::PolicyRuleHelp)),
+                label: Some(&shell_formatter.text(Msg::PolicyCheckRule)),
+                help: Some(&shell_formatter.text(Msg::PolicyRuleHelp)),
                 ..Default::default()
             },
             choice,
@@ -465,7 +463,7 @@ impl PolicyTreeView<'_> {
             .child(
                 div()
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::PolicyRecordedAs)),
+                    .child(shell_formatter.text(Msg::PolicyRecordedAs)),
             )
             .child(
                 div()
@@ -475,13 +473,13 @@ impl PolicyTreeView<'_> {
             .child(
                 div()
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::PolicyRuleUpgrade)),
+                    .child(shell_formatter.text(Msg::PolicyRuleUpgrade)),
             );
         let new = ui
             .button_in_state(
                 "policy-create-rule",
                 Density::Compact,
-                ButtonContent::Label(shell.formatter.text(Msg::PolicyNewRule)),
+                ButtonContent::Label(shell_formatter.text(Msg::PolicyNewRule)),
                 ButtonStyle::Link,
                 ControlState::Rest,
             )

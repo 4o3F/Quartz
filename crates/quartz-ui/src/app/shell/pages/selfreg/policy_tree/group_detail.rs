@@ -15,7 +15,7 @@ impl PolicyTreeView<'_> {
         row: &wire::selfreg::PolicyTreeRow,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let policy = &row.policy;
         if policy.group.is_some() {
@@ -30,7 +30,7 @@ impl PolicyTreeView<'_> {
                     } else {
                         IconName::ChevronRight
                     },
-                    shell.formatter.text(if expanded {
+                    shell_formatter.text(if expanded {
                         Msg::PolicyGroupCollapse
                     } else {
                         Msg::PolicyGroupExpand
@@ -75,7 +75,7 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let object = policy.definition.id.clone();
         let head = div()
@@ -101,7 +101,7 @@ impl PolicyTreeView<'_> {
                             .gap(ui.metrics.space.s)
                             .child(ui.chip(
                                 ChipTone::Neutral,
-                                shell.formatter.text(Msg::PolicyGroupType),
+                                shell_formatter.text(Msg::PolicyGroupType),
                             ))
                             .child(ui.chip(ChipTone::Neutral, self.group_caption(policy, cx))),
                     ),
@@ -110,7 +110,7 @@ impl PolicyTreeView<'_> {
                 ui.button(
                     "group-extinguish",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::PolicyExtinguish)),
+                    ButtonContent::Label(shell_formatter.text(Msg::PolicyExtinguish)),
                 )
                 .on_click(
                     cx.listener(move |this, _, _, cx| this.preview_extinguish(object.clone(), cx)),
@@ -138,7 +138,7 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let Some(group) = &policy.group else {
             return div().into_any_element();
@@ -146,7 +146,7 @@ impl PolicyTreeView<'_> {
         let mut section = div().flex().flex_col().gap(ui.metrics.space.s).child(
             div()
                 .ramp(ui, Ramp::BodyStrong)
-                .child(shell.formatter.text(Msg::PolicyGroupMemberTitle)),
+                .child(shell_formatter.text(Msg::PolicyGroupMemberTitle)),
         );
         for member in &group.members {
             section = section.child(self.render_group_detail_member(
@@ -161,7 +161,7 @@ impl PolicyTreeView<'_> {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::PolicyJoinReason)),
+                    .child(shell_formatter.text(Msg::PolicyJoinReason)),
             );
         }
         section.into_any_element()
@@ -173,7 +173,7 @@ impl PolicyTreeView<'_> {
         member: &wire::selfreg::PolicyState,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut row = div().flex().items_center().gap(ui.metrics.space.m).child(
             div()
@@ -195,7 +195,7 @@ impl PolicyTreeView<'_> {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(shell.formatter.text_with(
+                        .child(shell_formatter.text_with(
                             Msg::PolicyGroupDays,
                             &[Arg::Count.with(&member.internalized_days.to_string())],
                         )),
@@ -209,7 +209,7 @@ impl PolicyTreeView<'_> {
                 ui.button_in_state(
                     format!("group-relight-{member}"),
                     Density::Compact,
-                    ButtonContent::Label(shell.formatter.text(Msg::PolicyGroupRelight)),
+                    ButtonContent::Label(shell_formatter.text(Msg::PolicyGroupRelight)),
                     ButtonStyle::Standard,
                     if enabled {
                         ControlState::Rest
@@ -232,7 +232,7 @@ impl PolicyTreeView<'_> {
         member: &wire::selfreg::PolicyState,
         cx: &gpui_kit::App,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         div()
             .flex()
@@ -250,14 +250,14 @@ impl PolicyTreeView<'_> {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(shell.formatter.text(Msg::PolicyGroupReturn)),
+                            .child(shell_formatter.text(Msg::PolicyGroupReturn)),
                     ),
             )
             .child(
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text_with(
+                    .child(shell_formatter.text_with(
                         Msg::PolicyGroupDays,
                         &[Arg::Count.with(&member.internalized_days.to_string())],
                     )),

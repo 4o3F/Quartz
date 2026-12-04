@@ -1,13 +1,14 @@
-//! Shell values shared by page bodies and their separately rendered surfaces.
+//! Shared application inputs and independently observed shell navigation.
 
 use std::rc::Rc;
 
-use gpui_kit::{Context, component::ActiveTheme as _};
+use gpui_kit::{Context, Entity, component::ActiveTheme as _};
 
 use super::{AppShell, Page};
 
+/// Application inputs that do not change when navigating or resizing the window.
 #[derive(Debug, Clone)]
-pub(in crate::app::shell) struct ShellContext {
+pub(in crate::app::shell) struct AppEnv {
     pub formatter: crate::format::Formatter,
     pub tokens: Rc<crate::app::tokens::Tokens>,
     pub text_scale: crate::text_scale::TextScale,
@@ -15,18 +16,83 @@ pub(in crate::app::shell) struct ShellContext {
     pub today: quartz_schema::topic::LocalDate,
     pub first_weekday: Option<jiff::civil::Weekday>,
     pub hour_cycle: Option<quartz_schema::state::HourCycle>,
+    pub enabled: Option<bool>,
+    pub link: Option<crate::link::Link>,
+}
+
+/// Navigation and layout inputs, updated independently of application settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app::shell) struct ShellNav {
     pub page: Page,
     pub panel: Option<super::side_panel::SidePanel>,
     pub placement: crate::layout::PanelPlacement,
     pub arrangement: crate::layout::ChartArrangement,
     pub focus_two_columns: bool,
-    pub enabled: Option<bool>,
-    pub link: Option<crate::link::Link>,
+}
+
+/// Handles to the independently observable inputs used by pages and their surfaces.
+#[derive(Debug, Clone)]
+pub(in crate::app::shell) struct PageContext {
+    pub env: Entity<AppEnv>,
+    pub nav: Entity<ShellNav>,
+}
+
+impl PageContext {
+    pub(in crate::app::shell) fn observe<T: 'static>(&self, page: Page, cx: &mut Context<T>) {
+        let nav = self.nav.clone();
+        let mut previous = self.env.read(cx).clone();
+        cx.observe(&self.env, move |_, env, cx| {
+            let next = env.read(cx);
+            let refresh = next.refreshes(&previous, page) && nav.read(cx).page == page;
+            previous = next.clone();
+            if refresh {
+                cx.notify();
+            }
+        })
+        .detach();
+        let mut previous = *self.nav.read(cx);
+        cx.observe(&self.nav, move |_, nav, cx| {
+            let next = *nav.read(cx);
+            if next.refreshes(previous, page) {
+                cx.notify();
+            }
+            previous = next;
+        })
+        .detach();
+    }
+}
+
+impl ShellNav {
+    fn refreshes(self, previous: Self, page: Page) -> bool {
+        if self.page != page {
+            return false;
+        }
+        if previous.page != self.page {
+            return true;
+        }
+        match page {
+            Page::Week => false,
+            Page::Settings | Page::Rules => {
+                self.placement != previous.placement || self.arrangement != previous.arrangement
+            }
+            Page::Today => {
+                self.panel != previous.panel
+                    || self.placement != previous.placement
+                    || self.arrangement != previous.arrangement
+            }
+            Page::SelfReg => {
+                self.panel != previous.panel
+                    || self.placement != previous.placement
+                    || self.arrangement != previous.arrangement
+                    || self.focus_two_columns != previous.focus_two_columns
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
 pub(in crate::app::shell) struct FormatterChanged;
-impl gpui_kit::EventEmitter<FormatterChanged> for ShellContext {}
+impl gpui_kit::EventEmitter<FormatterChanged> for AppEnv {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ContextChange {
@@ -40,12 +106,44 @@ impl ContextChange {
     }
 }
 
-pub(super) fn should_refresh_page(selected: Page, page: Page) -> bool {
-    selected == page
-}
+impl AppEnv {
+    fn refreshes(&self, previous: &Self, page: Page) -> bool {
+        if self.formatter != previous.formatter
+            || !Rc::ptr_eq(&self.tokens, &previous.tokens)
+            || self.mode != previous.mode
+            || self.text_scale != previous.text_scale
+        {
+            return true;
+        }
+        if page != Page::Today && !self.same_link(previous) {
+            return true;
+        }
+        match page {
+            Page::Today => false,
+            Page::Week => {
+                self.today != previous.today || self.first_weekday != previous.first_weekday
+            }
+            Page::Rules => self.today != previous.today,
+            Page::SelfReg => {
+                self.enabled != previous.enabled || self.hour_cycle != previous.hour_cycle
+            }
+            Page::Settings => {
+                self.today != previous.today
+                    || self.first_weekday != previous.first_weekday
+                    || self.hour_cycle != previous.hour_cycle
+            }
+        }
+    }
 
-impl ShellContext {
-    pub(in crate::app::shell) fn replace(&mut self, next: Self, cx: &mut Context<Self>) {
+    fn same_link(&self, other: &Self) -> bool {
+        match (&self.link, &other.link) {
+            (Some(a), Some(b)) => a.same_connection(b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    fn replace(&mut self, next: Self, cx: &mut Context<Self>) {
         let change = self.change(&next);
         if !change.should_notify() {
             return;
@@ -67,17 +165,8 @@ impl ShellContext {
             && self.today == other.today
             && self.first_weekday == other.first_weekday
             && self.hour_cycle == other.hour_cycle
-            && self.page == other.page
-            && self.panel == other.panel
-            && self.placement == other.placement
-            && self.arrangement == other.arrangement
-            && self.focus_two_columns == other.focus_two_columns
             && self.enabled == other.enabled
-            && match (&self.link, &other.link) {
-                (Some(a), Some(b)) => a.same_connection(b),
-                (None, None) => true,
-                _ => false,
-            };
+            && self.same_link(other);
         if unchanged {
             ContextChange::Unchanged
         } else {
@@ -89,17 +178,16 @@ impl ShellContext {
 impl AppShell {
     pub(super) fn sync_panel_context(&mut self, cx: &mut Context<Self>) {
         let panel = self.side_panel;
-        if self.context.read(cx).panel != panel {
-            self.context.update(cx, |shared, cx| {
-                shared.panel = panel;
+        if self.context.nav.read(cx).panel != panel {
+            self.context.nav.update(cx, |nav, cx| {
+                nav.panel = panel;
                 cx.notify();
             });
         }
     }
 
     pub(super) fn sync_shell_context(&mut self, cx: &mut Context<Self>) {
-        let previous = self.context.read(cx);
-        let context = ShellContext {
+        let env = AppEnv {
             formatter: self.formatter,
             tokens: crate::app::system_theme::SystemTheme::tokens(cx),
             text_scale: self.text_scale.current(),
@@ -110,27 +198,27 @@ impl AppShell {
                 .day_snapshot(cx)
                 .and_then(|snapshot| snapshot.locale.as_ref())
                 .map(|locale| locale.hour_cycle),
-            page: self.page,
-            panel: self.side_panel,
-            placement: previous.placement,
-            arrangement: previous.arrangement,
-            focus_two_columns: previous.focus_two_columns,
             enabled: self.selfreg_enabled,
             link: self.live_link(cx),
         };
-        if previous.change(&context).should_notify() {
-            self.categories.update(cx, |store, cx| {
-                store.sync_context(
-                    context.formatter,
-                    context.link.clone(),
-                    context.page == Page::Rules,
-                    cx,
-                );
-            });
-            self.context.update(cx, |shared, cx| {
-                shared.replace(context, cx);
+        self.categories.update(cx, |store, cx| {
+            store.sync_context(
+                env.formatter,
+                env.link.clone(),
+                self.page == Page::Rules,
+                cx,
+            );
+        });
+        self.context
+            .env
+            .update(cx, |shared, cx| shared.replace(env, cx));
+        if self.context.nav.read(cx).page != self.page {
+            self.context.nav.update(cx, |nav, cx| {
+                nav.page = self.page;
+                cx.notify();
             });
         }
+        self.sync_panel_context(cx);
     }
 
     pub(super) fn sync_shell_layout(
@@ -141,21 +229,21 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.sync_shell_context(cx);
-        let shared = self.context.read(cx);
-        if shared.placement != placement
-            || shared.arrangement != arrangement
-            || shared.focus_two_columns != focus_two_columns
-        {
-            self.context.update(cx, |shared, cx| {
-                shared.placement = placement;
-                shared.arrangement = arrangement;
-                shared.focus_two_columns = focus_two_columns;
+        let next = ShellNav {
+            placement,
+            arrangement,
+            focus_two_columns,
+            ..*self.context.nav.read(cx)
+        };
+        if *self.context.nav.read(cx) != next {
+            self.context.nav.update(cx, |nav, cx| {
+                *nav = next;
                 cx.notify();
             });
         }
-        let shared = self.context.read(cx).clone();
+        let text_scale = self.context.env.read(cx).text_scale;
         self.categories.update(cx, |store, cx| {
-            store.sync_layout(shared.text_scale, shared.arrangement, cx);
+            store.sync_layout(text_scale, arrangement, cx)
         });
     }
 }
@@ -167,8 +255,8 @@ mod tests {
     use gpui_kit::component::ThemeMode;
     use jiff::civil::{Weekday, date};
 
-    fn context() -> ShellContext {
-        ShellContext {
+    fn context() -> AppEnv {
+        AppEnv {
             formatter: Formatter::new(quartz_i18n::Language::English),
             tokens: ThemeBundle::embedded().expect("embedded theme").tokens(),
             text_scale: TextScale::UNSCALED,
@@ -176,11 +264,6 @@ mod tests {
             today: date(2026, 11, 21),
             first_weekday: Some(Weekday::Monday),
             hour_cycle: Some(quartz_schema::state::HourCycle::H24),
-            page: Page::Today,
-            panel: None,
-            placement: crate::layout::PanelPlacement::Closed,
-            arrangement: crate::layout::ChartArrangement::Stacked,
-            focus_two_columns: false,
             enabled: None,
             link: None,
         }
@@ -196,8 +279,8 @@ mod tests {
 
     #[test]
     fn every_shared_input_change_requests_notification() {
-        type Mutation = fn(&mut ShellContext);
-        let mutations: [(&str, Mutation); 13] = [
+        type Mutation = fn(&mut AppEnv);
+        let mutations: [(&str, Mutation); 8] = [
             ("tokens", |c| {
                 c.tokens = ThemeBundle::embedded().expect("embedded theme").tokens()
             }),
@@ -208,17 +291,6 @@ mod tests {
             ("today", |c| c.today = date(2026, 11, 22)),
             ("first_weekday", |c| c.first_weekday = None),
             ("hour_cycle", |c| c.hour_cycle = None),
-            ("page", |c| c.page = Page::Week),
-            ("panel", |c| {
-                c.panel = Some(super::super::side_panel::SidePanel::Details)
-            }),
-            ("placement", |c| {
-                c.placement = crate::layout::PanelPlacement::Beside
-            }),
-            ("arrangement", |c| {
-                c.arrangement = crate::layout::ChartArrangement::SideBySide
-            }),
-            ("focus_two_columns", |c| c.focus_two_columns = true),
             ("enabled", |c| c.enabled = Some(true)),
             ("link", |c| {
                 c.link = Some(crate::link::Link::closed_for_test())
@@ -244,30 +316,99 @@ mod tests {
         assert!(original.change(&next).should_notify());
     }
 
+    fn nav() -> ShellNav {
+        ShellNav {
+            page: Page::Today,
+            panel: None,
+            placement: crate::layout::PanelPlacement::Closed,
+            arrangement: crate::layout::ChartArrangement::Stacked,
+            focus_two_columns: false,
+        }
+    }
+
     #[test]
-    fn only_the_selected_page_refreshes_after_a_context_change() {
-        let pages = [
+    fn navigation_refreshes_only_the_destination_page() {
+        let previous = nav();
+        let next = ShellNav {
+            page: Page::Week,
+            ..previous
+        };
+        for page in [
             Page::Today,
             Page::Week,
             Page::Rules,
             Page::SelfReg,
             Page::Settings,
-        ];
-        for selected in pages {
-            let refreshed: Vec<_> = pages
-                .into_iter()
-                .filter(|page| should_refresh_page(selected, *page))
-                .collect();
-            assert_eq!(refreshed, vec![selected]);
+        ] {
+            assert_eq!(next.refreshes(previous, page), page == Page::Week);
         }
+    }
+
+    #[test]
+    fn week_ignores_panel_and_layout_changes_and_selfreg_reads_its_grid_layout() {
+        let previous = ShellNav {
+            page: Page::Week,
+            ..nav()
+        };
+        let next = ShellNav {
+            panel: Some(super::super::side_panel::SidePanel::Details),
+            placement: crate::layout::PanelPlacement::Overlay,
+            arrangement: crate::layout::ChartArrangement::SideBySide,
+            focus_two_columns: true,
+            ..previous
+        };
+        assert!(!next.refreshes(previous, Page::Week));
+        let previous = ShellNav {
+            page: Page::SelfReg,
+            ..nav()
+        };
+        let next = ShellNav {
+            arrangement: crate::layout::ChartArrangement::SideBySide,
+            ..previous
+        };
+        assert!(next.refreshes(previous, Page::SelfReg));
+    }
+
+    #[test]
+    fn environment_changes_refresh_only_the_pages_that_read_them() {
         let original = context();
-        let mut next = original.clone();
-        next.today = date(2026, 11, 22);
-        assert!(original.change(&next).should_notify());
-        assert!(!should_refresh_page(next.page, Page::Week));
-        next.page = Page::Week;
-        assert!(original.change(&next).should_notify());
-        assert!(should_refresh_page(next.page, Page::Week));
+        type Mutation = fn(&mut AppEnv);
+        let cases: [(Mutation, &[Page]); 5] = [
+            (|env| env.enabled = Some(true), &[Page::SelfReg]),
+            (
+                |env| env.hour_cycle = None,
+                &[Page::SelfReg, Page::Settings],
+            ),
+            (
+                |env| env.first_weekday = None,
+                &[Page::Week, Page::Settings],
+            ),
+            (
+                |env| env.today = date(2026, 11, 22),
+                &[Page::Week, Page::Rules, Page::Settings],
+            ),
+            (
+                |env| env.link = Some(crate::link::Link::closed_for_test()),
+                &[Page::Week, Page::Rules, Page::SelfReg, Page::Settings],
+            ),
+        ];
+        for (mutate, consumers) in cases {
+            let mut next = original.clone();
+            mutate(&mut next);
+            for page in [
+                Page::Today,
+                Page::Week,
+                Page::Rules,
+                Page::SelfReg,
+                Page::Settings,
+            ] {
+                assert_eq!(
+                    next.refreshes(&original, page),
+                    consumers.contains(&page),
+                    "consumer {page:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@ impl RulesScreen {
         arrangement: ChartArrangement,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let card =
@@ -42,7 +42,7 @@ impl RulesScreen {
                     div()
                         .ramp(ui, Ramp::Body)
                         .text_color(ui.palette.text_secondary)
-                        .child(shell.formatter.text(Msg::RulesDetailSelectPrompt)),
+                        .child(shell_formatter.text(Msg::RulesDetailSelectPrompt)),
                 )
                 .into_any_element();
         };
@@ -64,7 +64,7 @@ impl RulesScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(shell.formatter.text(Msg::RulesDetailLoading)),
+                        .child(shell_formatter.text(Msg::RulesDetailLoading)),
                 )
                 .children((0..SKELETON_DETAIL_ROWS).map(|_| {
                     ui.skeleton_block(SkeletonTone::Subtle)
@@ -117,7 +117,7 @@ impl RulesScreen {
         detail: Option<&RuleSetDetail>,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let busy = self.state.rules.mutating() == MutationActivity::Busy;
@@ -127,7 +127,7 @@ impl RulesScreen {
         let edit = (node.source == RuleSetSource::User).then(|| {
             let content = ButtonContent::IconLabel(
                 IconName::Pencil,
-                shell.formatter.text(Msg::RulesActionEdit),
+                shell_formatter.text(Msg::RulesActionEdit),
             );
             if busy || version == 0 {
                 ui.disabled_button("rules-edit", Density::Standard, content)
@@ -155,26 +155,24 @@ impl RulesScreen {
         let diff = format!(
             "+{} {} · ~{} {} · −{} {}",
             node.counts.added,
-            shell.formatter.text(Msg::RulesEntryKindRule),
+            shell_formatter.text(Msg::RulesEntryKindRule),
             node.counts.overridden,
-            shell.formatter.text(Msg::RulesEntryKindOverride),
+            shell_formatter.text(Msg::RulesEntryKindOverride),
             node.counts.disabled,
-            shell.formatter.text(Msg::RulesEntryKindDisable)
+            shell_formatter.text(Msg::RulesEntryKindDisable)
         );
         let metadata = [
             (
                 Msg::RulesMetaSource,
-                shell
-                    .formatter
-                    .text(if node.source == RuleSetSource::Builtin {
-                        Msg::RulesSourceBuiltin
-                    } else {
-                        Msg::RulesSourceUser
-                    }),
+                shell_formatter.text(if node.source == RuleSetSource::Builtin {
+                    Msg::RulesSourceBuiltin
+                } else {
+                    Msg::RulesSourceUser
+                }),
             ),
             (
                 Msg::RulesMetaKind,
-                shell.formatter.text(rule_kind_msg(node.kind)),
+                shell_formatter.text(rule_kind_msg(node.kind)),
             ),
             (Msg::RulesMetaVersion, format!("v{version}")),
             (
@@ -204,7 +202,7 @@ impl RulesScreen {
                                     .items_center()
                                     .gap(space.s)
                                     .child(div().ramp(ui, Ramp::Subtitle).child(
-                                        shell.formatter.rule_set_name(
+                                        shell_formatter.rule_set_name(
                                             &node.key,
                                             detail.map_or(node.name.as_str(), |d| d.name.as_str()),
                                         ),
@@ -215,7 +213,7 @@ impl RulesScreen {
                                         } else {
                                             ChipTone::Muted
                                         },
-                                        shell.formatter.text(if node.enablement.is_effective() {
+                                        shell_formatter.text(if node.enablement.is_effective() {
                                             Msg::RulesEntryStateEffective
                                         } else {
                                             Msg::RulesBadgeDisabled
@@ -247,7 +245,7 @@ impl RulesScreen {
                                 div()
                                     .ramp(ui, Ramp::Caption)
                                     .text_color(ui.palette.text_secondary)
-                                    .child(shell.formatter.text(label)),
+                                    .child(shell_formatter.text(label)),
                             )
                             .child(
                                 div()
@@ -274,7 +272,7 @@ impl RulesScreen {
         node: &RuleTreeNode,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let mut notices = Vec::new();
@@ -306,7 +304,7 @@ impl RulesScreen {
                             .min_w(px(0.))
                             .child(ui.icon(IconName::TriangleAlert, Density::Compact, colors.icon))
                             .child(div().ramp(ui, Ramp::BodyStrong).child(
-                                shell.formatter.text_with(
+                                shell_formatter.text_with(
                                     Msg::RulesActionDeleteConfirmPrompt,
                                     &[Arg::Name.with(&node.key)],
                                 ),
@@ -324,7 +322,7 @@ impl RulesScreen {
                                     Density::Compact,
                                     ButtonContent::IconLabel(
                                         IconName::Check,
-                                        shell.formatter.text(Msg::RulesActionDeleteConfirm),
+                                        shell_formatter.text(Msg::RulesActionDeleteConfirm),
                                     ),
                                 )
                                 .on_click(cx.listener(
@@ -339,7 +337,7 @@ impl RulesScreen {
                                     Density::Compact,
                                     ButtonContent::IconLabel(
                                         IconName::Close,
-                                        shell.formatter.text(Msg::RulesActionCancel),
+                                        shell_formatter.text(Msg::RulesActionCancel),
                                     ),
                                 )
                                 .on_click(cx.listener(
@@ -388,7 +386,7 @@ impl RulesScreen {
                             .child(
                                 div()
                                     .ramp(ui, Ramp::Body)
-                                    .child(shell.formatter.text(message)),
+                                    .child(shell_formatter.text(message)),
                             )
                             .child(
                                 div()
@@ -407,7 +405,7 @@ impl RulesScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::RulesDetailBuiltinReadonly))
+                    .child(shell_formatter.text(Msg::RulesDetailBuiltinReadonly))
                     .into_any_element(),
             );
         }
@@ -417,7 +415,7 @@ impl RulesScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::RulesDetailDisabledByParent))
+                    .child(shell_formatter.text(Msg::RulesDetailDisabledByParent))
                     .into_any_element(),
             );
         }
@@ -427,7 +425,7 @@ impl RulesScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::RulesActionDeleteHasChildren))
+                    .child(shell_formatter.text(Msg::RulesActionDeleteHasChildren))
                     .into_any_element(),
             );
         }
@@ -442,7 +440,7 @@ impl RulesScreen {
         detail: &RuleSetDetail,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let mut container = ui.card().flex().flex_col().gap(space.xs).p(space.xs).child(
@@ -451,7 +449,7 @@ impl RulesScreen {
                 .py(space.s)
                 .ramp(ui, Ramp::BodyStrong)
                 .text_color(ui.palette.text_primary)
-                .child(shell.formatter.text(Msg::RulesDetailEntriesHeading)),
+                .child(shell_formatter.text(Msg::RulesDetailEntriesHeading)),
         );
 
         container = container.child(
@@ -459,12 +457,12 @@ impl RulesScreen {
                 .px(space.m)
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_secondary)
-                .child(shell.formatter.text(Msg::RulesEntriesHelp)),
+                .child(shell_formatter.text(Msg::RulesEntriesHelp)),
         );
         if detail.truncated {
             container = container.child(
                 crate::app::shell::pages::rules::view::render_truncated_notice(
-                    shell.formatter,
+                    shell_formatter,
                     ui,
                     Msg::RulesDetailTruncated,
                     detail.entries.len(),
@@ -478,7 +476,7 @@ impl RulesScreen {
                     .py(space.m)
                     .ramp(ui, Ramp::Body)
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::RulesDetailEmpty)),
+                    .child(shell_formatter.text(Msg::RulesDetailEmpty)),
             );
         }
 
@@ -499,7 +497,7 @@ impl RulesScreen {
         entry: &RuleEntryDetail,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -560,7 +558,7 @@ impl RulesScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(palette.text_primary)
-                            .child(shell.formatter.category_name(&name)),
+                            .child(shell_formatter.category_name(&name)),
                     )
                     .into_any_element(),
                 ResolvedCategory::Missing => {
@@ -587,7 +585,7 @@ impl RulesScreen {
                             div()
                                 .ramp(ui, Ramp::Caption)
                                 .text_color(fg)
-                                .child(shell.formatter.text(Msg::RulesEntryCategoryMissing)),
+                                .child(shell_formatter.text(Msg::RulesEntryCategoryMissing)),
                         )
                         .into_any_element()
                 }
@@ -605,7 +603,7 @@ impl RulesScreen {
                 ui.button(
                     ("rules-override-child", index),
                     Density::Compact,
-                    ButtonContent::Label(shell.formatter.text(Msg::RulesActionOverrideInChild)),
+                    ButtonContent::Label(shell_formatter.text(Msg::RulesActionOverrideInChild)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.open_override_child_rule_set(
@@ -619,22 +617,22 @@ impl RulesScreen {
             });
 
         let status_text = if entry.state == RuleEntryState::TargetMissing {
-            shell.formatter.text(state_msg)
+            shell_formatter.text(state_msg)
         } else if entry.entry_kind == RuleEntryKind::Disable {
-            shell.formatter.text(Msg::RulesDisabledByThisSet)
+            shell_formatter.text(Msg::RulesDisabledByThisSet)
         } else if entry.entry_kind == RuleEntryKind::Override {
             entry
                 .target
                 .as_deref()
                 .map(|target| {
-                    shell.formatter.text_with(
+                    shell_formatter.text_with(
                         Msg::RulesOverrideTarget,
-                        &[Arg::Name.with(&shell.formatter.rule_target_name(target))],
+                        &[Arg::Name.with(&shell_formatter.rule_target_name(target))],
                     )
                 })
-                .unwrap_or_else(|| shell.formatter.text(kind_msg))
+                .unwrap_or_else(|| shell_formatter.text(kind_msg))
         } else {
-            shell.formatter.text(kind_msg)
+            shell_formatter.text(kind_msg)
         };
         let status = ui.chip(
             if inactive {
@@ -653,7 +651,7 @@ impl RulesScreen {
         let priority = entry
             .priority
             .map(|priority| {
-                shell.formatter.text_with(
+                shell_formatter.text_with(
                     Msg::RulesEntryPriority,
                     &[Arg::Priority.with(&priority.to_string())],
                 )
@@ -686,7 +684,7 @@ impl RulesScreen {
                                 div()
                                     .ramp(ui, Ramp::BodyStrong)
                                     .text_color(label_color)
-                                    .child(shell.formatter.rule_entry_label(&entry.label)),
+                                    .child(shell_formatter.rule_entry_label(&entry.label)),
                             )
                             .child(status),
                     )
@@ -729,7 +727,7 @@ impl RulesScreen {
         summary: &crate::model::rules::EntryConditionSummary,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         use crate::model::rules::EntryConditionSummary;
         let EntryConditionSummary::Conditions {
@@ -739,7 +737,7 @@ impl RulesScreen {
         } = summary
         else {
             return div().ramp(ui, Ramp::Body).child(
-                shell.formatter.entry_condition_summary(
+                shell_formatter.entry_condition_summary(
                     summary,
                     self.categories.read(cx).model().categories(),
                 ),
@@ -758,11 +756,11 @@ impl RulesScreen {
                     && item.polarity == crate::model::rules::ConditionPolarity::Positive
             })
         {
-            let (field, raw, operator) = shell.formatter.readable_rule_condition(first);
+            let (field, raw, operator) = shell_formatter.readable_rule_condition(first);
             let operator = if first.op == quartz_schema::RuleOperator::DomainSuffix {
                 operator
             } else {
-                shell.formatter.text(Msg::RulesOpIn)
+                shell_formatter.text(Msg::RulesOpIn)
             };
             let value = format!(
                 "[{}]",
@@ -780,7 +778,7 @@ impl RulesScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_tertiary)
-                        .child(shell.formatter.text(Msg::RulesMatchAll)),
+                        .child(shell_formatter.text(Msg::RulesMatchAll)),
                 )
                 .child(
                     div()
@@ -816,7 +814,7 @@ impl RulesScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_tertiary)
-                    .child(shell.formatter.text(
+                    .child(shell_formatter.text(
                         if *combinator == quartz_schema::rules::RuleMatch::All {
                             Msg::RulesMatchAll
                         } else {
@@ -826,7 +824,7 @@ impl RulesScreen {
             )
             .child(div().flex().flex_col().gap(ui.metrics.space.xxs).children(
                 items.iter().enumerate().map(|(index, condition)| {
-                    let (field, raw, operator) = shell.formatter.readable_rule_condition(condition);
+                    let (field, raw, operator) = shell_formatter.readable_rule_condition(condition);
                     div()
                         .flex()
                         .flex_wrap()

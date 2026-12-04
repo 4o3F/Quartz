@@ -71,7 +71,7 @@ impl SelfRegScreen {
         reservation: Option<&wire::selfreg::FocusObjectState>,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let id = &definition.id;
         let phase = if !state.pending.is_empty() {
@@ -103,14 +103,14 @@ impl SelfRegScreen {
                     .ramp(ui, Ramp::BodyStrong)
                     .child(definition.name.clone()),
             )
-            .child(ui.chip(tone, shell.formatter.text(phase)))
+            .child(ui.chip(tone, shell_formatter.text(phase)))
             .child(div().flex_1())
             .child(
                 ui.icon_button(
                     ("chain-more", index),
                     Density::Compact,
                     gpui_kit::assets::IconName::Ellipsis,
-                    shell.formatter.text(Msg::FocusMoreActions),
+                    shell_formatter.text(Msg::FocusMoreActions),
                     crate::app::widgets::ControlState::Rest,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -131,7 +131,7 @@ impl SelfRegScreen {
         state: &wire::selfreg::FocusObjectState,
         cx: &gpui_kit::App,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut position =
             div()
@@ -148,7 +148,7 @@ impl SelfRegScreen {
                         }),
                 )
                 .child(div().text_color(ui.palette.text_secondary).child(
-                    shell.formatter.text_with(
+                    shell_formatter.text_with(
                         Msg::FocusGenerationLabel,
                         &[Arg::Value.with(&state.generation.0.to_string())],
                     ),
@@ -173,7 +173,7 @@ impl SelfRegScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(shell.formatter.text_with(
+                        .child(shell_formatter.text_with(
                             Msg::FocusHierarchyLabel,
                             &[
                                 Arg::Count.with(&level.level.to_string()),
@@ -194,20 +194,20 @@ impl SelfRegScreen {
         reservation: Option<&wire::selfreg::FocusObjectState>,
         cx: &gpui_kit::App,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        let durations = DurationFormatter::new(shell.formatter.language());
+        let durations = DurationFormatter::new(shell_formatter.language());
         let task = match definition.task {
             wire::selfreg::FocusTaskSpecView::Fixed { duration_ms } => format!(
                 "{} {}",
-                shell.formatter.text(Msg::FocusFixed),
+                shell_formatter.text(Msg::FocusFixed),
                 durations.minute_count(duration_ms.get() / 60_000)
             ),
-            wire::selfreg::FocusTaskSpecView::Open => shell.formatter.text(Msg::FocusTaskOpen),
+            wire::selfreg::FocusTaskSpecView::Open => shell_formatter.text(Msg::FocusTaskOpen),
         };
         let mut meta = format!(
             "{} · {task}",
-            shell.formatter.text(match definition.observability {
+            shell_formatter.text(match definition.observability {
                 wire::selfreg::FocusObservability::OnComputer => Msg::SelfregOnComputer,
                 wire::selfreg::FocusObservability::OffComputer => Msg::SelfregOffComputer,
             })
@@ -220,7 +220,7 @@ impl SelfRegScreen {
                 .or_else(|| definition.stages.first().and_then(|s| s.within_ms))
                 .map(|d| durations.minute_count(d.get().div_ceil(60_000)))
                 .unwrap_or_default();
-            let reservation = shell.formatter.text_with(
+            let reservation = shell_formatter.text_with(
                 if definition.stages.len() == 1 {
                     Msg::FocusReserveSingle
                 } else {
@@ -230,7 +230,7 @@ impl SelfRegScreen {
             );
             meta.push_str(&format!(
                 " · {reservation} · {}",
-                shell.formatter.text_with(
+                shell_formatter.text_with(
                     Msg::FocusReservationChain,
                     &[Arg::Count.with(&r.node_number.to_string())]
                 )
@@ -270,7 +270,7 @@ impl SelfRegScreen {
         pending: &wire::selfreg::FocusPendingSuspect,
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut well = self.focus_well(ui);
         let mut actions = div().flex().flex_wrap().gap(ui.metrics.space.s);
@@ -283,7 +283,7 @@ impl SelfRegScreen {
                     .child(format!(
                         "{} {}",
                         state.pending.len(),
-                        shell.formatter.text(Msg::FocusPendingItems)
+                        shell_formatter.text(Msg::FocusPendingItems)
                     )),
             )
             .child(format!(
@@ -293,7 +293,7 @@ impl SelfRegScreen {
                     .pending_labels
                     .get(object_id(state))
                     .cloned()
-                    .unwrap_or_else(|| shell.formatter.text(Msg::SelfregPhasePending))
+                    .unwrap_or_else(|| shell_formatter.text(Msg::SelfregPhasePending))
             ));
         let target = pending.target.clone();
         actions = actions.child(
@@ -302,7 +302,7 @@ impl SelfRegScreen {
                 Density::Standard,
                 ButtonContent::DesignIconLabel(
                     crate::app::icons::DesignIcon::Gavel,
-                    shell.formatter.text(Msg::FocusRuleThis),
+                    shell_formatter.text(Msg::FocusRuleThis),
                 ),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -322,7 +322,7 @@ impl SelfRegScreen {
         task: &wire::selfreg::FocusTaskState,
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let id = object_id(state);
         let display_at = self
@@ -353,7 +353,7 @@ impl SelfRegScreen {
             let remaining = u64::try_from(deadline.saturating_sub(display_at).max(0))
                 .unwrap_or(0)
                 .div_ceil(60_000);
-            let timer = shell.formatter.text_with(
+            let timer = shell_formatter.text_with(
                 Msg::FocusRemaining,
                 &[
                     Arg::Minutes.with(&remaining.to_string()),
@@ -377,13 +377,13 @@ impl SelfRegScreen {
                     .text_color(ui.palette.text_secondary)
                     .child(format!(
                         "{} #{}",
-                        shell.formatter.text(Msg::FocusAutoRecord),
+                        shell_formatter.text(Msg::FocusAutoRecord),
                         state.node_number + 1
                     )),
             );
         } else {
             let minutes = display_at.saturating_sub(task.started_at).max(0) / 60_000;
-            well = well.child(task_meta.child(shell.formatter.text_with(
+            well = well.child(task_meta.child(shell_formatter.text_with(
                 Msg::FocusElapsed,
                 &[Arg::Minutes.with(&minutes.to_string())],
             )));
@@ -392,7 +392,7 @@ impl SelfRegScreen {
                 ui.accent_button(
                     ("complete-chain", index),
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::SelfregComplete)),
+                    ButtonContent::Label(shell_formatter.text(Msg::SelfregComplete)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.perform_focus(&object, FocusAction::Complete, cx)
@@ -403,7 +403,7 @@ impl SelfRegScreen {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_tertiary)
-                .child(shell.formatter.text(Msg::FocusAsOpened)),
+                .child(shell_formatter.text(Msg::FocusAsOpened)),
         );
 
         (well.into_any_element(), actions.into_any_element())
@@ -417,7 +417,7 @@ impl SelfRegScreen {
         reserved: &wire::selfreg::FocusObjectState,
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut well = self.focus_well(ui);
         let mut actions = div().flex().flex_wrap().gap(ui.metrics.space.s);
@@ -425,7 +425,7 @@ impl SelfRegScreen {
         if let Some(activity) = reservation_activity(&reserved.phase) {
             well = well.child(format!(
                 "{} {}/2",
-                shell.formatter.text(Msg::FocusReservationStage),
+                shell_formatter.text(Msg::FocusReservationStage),
                 activity.stage + 1
             ));
             if let Some(at) = activity.deadline {
@@ -436,7 +436,7 @@ impl SelfRegScreen {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_tertiary)
-                .child(shell.formatter.text(Msg::FocusAsOpened)),
+                .child(shell_formatter.text(Msg::FocusAsOpened)),
         );
         let immediate =
             focus_available(reserved, FocusAction::Immediate, self.selfreg.display_at());
@@ -449,7 +449,7 @@ impl SelfRegScreen {
             ui.accent_button(
                 ("signal-chain", index),
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(if immediate {
+                ButtonContent::Label(shell_formatter.text(if immediate {
                     Msg::FocusSendSignal
                 } else {
                     Msg::FocusStartTask
@@ -471,7 +471,7 @@ impl SelfRegScreen {
             let object = id.clone();
             let label = ButtonContent::DesignIconLabel(
                 crate::app::icons::DesignIcon::Play,
-                shell.formatter.text(Msg::FocusStartTask),
+                shell_formatter.text(Msg::FocusStartTask),
             );
             let start = if self.selfreg_write_ready(cx) {
                 ui.button(("reserved-start", index), Density::Standard, label)
@@ -495,7 +495,7 @@ impl SelfRegScreen {
         reservation: Option<&wire::selfreg::FocusObjectState>,
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let id = &definition.id;
         let mut well = self.focus_well(ui);
@@ -506,7 +506,7 @@ impl SelfRegScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::FocusRitual)),
+                    .child(shell_formatter.text(Msg::FocusRitual)),
             )
             .child(format!("“{}”", definition.marker));
         let object = id.clone();
@@ -516,7 +516,7 @@ impl SelfRegScreen {
                 Density::Standard,
                 ButtonContent::DesignIconLabel(
                     crate::app::icons::DesignIcon::Play,
-                    shell.formatter.text(Msg::FocusStartTask),
+                    shell_formatter.text(Msg::FocusStartTask),
                 ),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -535,7 +535,7 @@ impl SelfRegScreen {
                 && let Some(input) = self.selfreg_view.counts.get(&object)
             {
                 well = well
-                    .child(shell.formatter.text(Msg::SelfregCount))
+                    .child(shell_formatter.text(Msg::SelfregCount))
                     .child(Input::new(input).disabled(self.selfreg.busy()).w(px(120.)));
             }
             actions = actions.child(self.selfreg_write_button(
@@ -559,7 +559,7 @@ impl SelfRegScreen {
         node_number: u64,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let id = &definition.id;
 
@@ -578,11 +578,11 @@ impl SelfRegScreen {
             .shadow(ui.shadows(&ui.metrics.shadow.overlay))
             .child(div().ramp(ui, Ramp::BodyStrong).child(format!(
                 "{}“{}” #{}",
-                shell.formatter.text(Msg::SelfregStart),
+                shell_formatter.text(Msg::SelfregStart),
                 definition.name,
                 node_number
             )))
-            .child(shell.formatter.text(Msg::SelfregGoal));
+            .child(shell_formatter.text(Msg::SelfregGoal));
         if let Some(input) = self.selfreg_view.goals.get(id) {
             flyout = flyout.child(
                 ui.input(
@@ -609,7 +609,7 @@ impl SelfRegScreen {
                     ui.button(
                         "cancel-start",
                         Density::Standard,
-                        ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
+                        ButtonContent::Label(shell_formatter.text(Msg::SelfregCancel)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.selfreg_view.start_flyout = None;
@@ -620,7 +620,7 @@ impl SelfRegScreen {
                     ui.accent_button(
                         "confirm-start",
                         Density::Standard,
-                        ButtonContent::Label(shell.formatter.text(Msg::SelfregStart)),
+                        ButtonContent::Label(shell_formatter.text(Msg::SelfregStart)),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.perform_focus(&object, FocusAction::Start, cx);

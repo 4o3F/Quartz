@@ -128,9 +128,9 @@ impl SettingsScreen {
 
 impl SettingsScreen {
     pub(in crate::app::shell) fn load_selfreg_settings(&mut self, cx: &mut Context<Self>) {
-        let shell = self.context.read(cx).clone();
+        let shell_link = self.context.env.read(cx).link.clone();
 
-        let Some(link) = shell.link.clone() else {
+        let Some(link) = shell_link.clone() else {
             return;
         };
         self.selfreg_inputs.settings_generation =
@@ -161,7 +161,7 @@ impl SettingsScreen {
         values: wire::settings::SelfregSettings,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_link = self.context.env.read(cx).link.clone();
 
         let enabled = bool::from(values.enabled);
         self.selfreg_settings.apply_settings(values);
@@ -169,7 +169,7 @@ impl SettingsScreen {
             cx.emit(SettingsEvent::SourcePanel(false));
         }
         cx.emit(SettingsEvent::Enabled(self.selfreg_settings.enabled()));
-        let Some(link) = shell.link.clone() else {
+        let Some(link) = shell_link.clone() else {
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -199,12 +199,12 @@ impl SettingsScreen {
         request: wire::settings::SettingsSetRequest,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_link = self.context.env.read(cx).link.clone();
 
         if self.selfreg_settings.saving {
             return;
         }
-        let Some(link) = shell.link.clone() else {
+        let Some(link) = shell_link.clone() else {
             return;
         };
         self.selfreg_settings.saving = true;
@@ -235,12 +235,12 @@ impl SettingsScreen {
         cx.notify();
     }
     pub(in crate::app::shell) fn load_selfreg_data(&mut self, cx: &mut Context<Self>) {
-        let shell = self.context.read(cx).clone();
+        let shell_link = self.context.env.read(cx).link.clone();
 
         if !self.selfreg_settings.enabled() {
             return;
         }
-        let Some(link) = shell.link.clone() else {
+        let Some(link) = shell_link.clone() else {
             return;
         };
         self.selfreg_inputs.data_generation = self.selfreg_inputs.data_generation.wrapping_add(1);
@@ -261,7 +261,7 @@ impl SettingsScreen {
                             &chains,
                             policies,
                             sources,
-                            this.context.read(cx).formatter,
+                            this.context.env.read(cx).formatter,
                         );
                         cx.emit(SettingsEvent::Chains(chains));
                     }
@@ -321,12 +321,12 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         cx.emit(SettingsEvent::SourcePanel(true));
         self.selfreg_settings.open_create();
         let name = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(shell.formatter.text(Msg::SelfregSourceName))
+            InputState::new(window, cx).placeholder(shell_formatter.text(Msg::SelfregSourceName))
         });
         cx.subscribe(&name, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -361,7 +361,7 @@ impl SettingsScreen {
         cx.notify();
     }
     pub(in crate::app::shell::pages::settings) fn create_source(&mut self, cx: &mut Context<Self>) {
-        let shell = self.context.read(cx).clone();
+        let shell_link = self.context.env.read(cx).link.clone();
 
         if self.selfreg_settings.saving {
             return;
@@ -372,7 +372,7 @@ impl SettingsScreen {
         let Some(request) = self.selfreg_settings.create_request(uuid) else {
             return;
         };
-        let Some(link) = shell.link.clone() else {
+        let Some(link) = shell_link.clone() else {
             return;
         };
         let epoch = self.selfreg_settings.epoch();
@@ -402,7 +402,7 @@ impl SettingsScreen {
         &mut self,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_link = self.context.env.read(cx).link.clone();
 
         if self.selfreg_settings.saving {
             return;
@@ -423,7 +423,7 @@ impl SettingsScreen {
         let Some(request_uuid) = request_uuid() else {
             return;
         };
-        let Some(link) = shell.link.clone() else {
+        let Some(link) = shell_link.clone() else {
             return;
         };
         let version = self.selfreg_settings.source_version;

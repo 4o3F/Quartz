@@ -18,7 +18,7 @@ impl SelfRegScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let focus = match state {
             PreviewState::Selfreg(state) => state,
@@ -33,7 +33,7 @@ impl SelfRegScreen {
         self.selfreg
             .set_instance(Some(wire::InstanceId("preview".into())));
         if let Ok(chains) = fixture_focus_chains(
-            shell.formatter,
+            shell_formatter,
             self.selfreg.display_at(),
             focus == Focus::Cards,
         ) {
@@ -49,7 +49,7 @@ impl SelfRegScreen {
         for (index, state) in self.selfreg.chains().iter().enumerate() {
             self.selfreg_view.pending_labels.insert(
                 chains::object_id(state).clone(),
-                shell.formatter.text(if index == 0 {
+                shell_formatter.text(if index == 0 {
                     crate::format::preview::Msg::FocusMonitorActivity.into()
                 } else {
                     crate::format::preview::Msg::FocusReportedActivity.into()
@@ -58,8 +58,7 @@ impl SelfRegScreen {
         }
         self.selfreg_view.review_timeline =
             Some(crate::app::shell::pages::selfreg::view::ReviewTimeline {
-                settlement: shell
-                    .formatter
+                settlement: shell_formatter
                     .text(crate::format::preview::Msg::SampleFocusReviewSettled.into()),
                 entries: [
                     (
@@ -86,8 +85,8 @@ impl SelfRegScreen {
                     crate::app::shell::pages::selfreg::view::ReviewEntry {
                         time: time.into(),
                         kind,
-                        text: shell.formatter.text(text.into()),
-                        source: shell.formatter.text(source.into()),
+                        text: shell_formatter.text(text.into()),
+                        source: shell_formatter.text(source.into()),
                     }
                 })
                 .collect(),
@@ -124,7 +123,7 @@ impl SelfRegScreen {
                     if let Some(input) = self.selfreg_view.goals.get(&id) {
                         input.update(cx, |input, cx| {
                             input.set_value(
-                                shell.formatter.text(
+                                shell_formatter.text(
                                     crate::format::preview::Msg::SampleAdjudicateReviewGoal.into(),
                                 ),
                                 window,
@@ -159,8 +158,7 @@ impl SelfRegScreen {
                         "3,3"
                     }
                     .into();
-                    form.unit_type = shell
-                        .formatter
+                    form.unit_type = shell_formatter
                         .text(crate::format::preview::Msg::SampleFocusAssaultTask.into());
                     form.reservation = ReservationMode::Single;
                     self.show_selfreg_form(Form::Chain(Box::new(form)), window, cx);
@@ -191,7 +189,7 @@ impl SelfRegScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let Some(chain) = self.selfreg.chains().first().cloned() else {
             return;
@@ -243,15 +241,13 @@ impl SelfRegScreen {
             _ => None,
         };
         ready.evidence_loading = state == Ruling::EvLoading;
-        ready.new_text = shell
-            .formatter
-            .text(crate::format::preview::Msg::SampleAdjudicateTalkPrecedent.into());
+        ready.new_text =
+            shell_formatter.text(crate::format::preview::Msg::SampleAdjudicateTalkPrecedent.into());
         ready
             .model
             .write_new(ready.new_id.clone(), ready.new_text.clone());
         if matches!(state, Ruling::Preview | Ruling::Expired) {
-            ready.activity_rows = shell
-                .formatter
+            ready.activity_rows = shell_formatter
                 .text(crate::format::preview::Msg::SampleAdjudicateActivityList.into())
                 .lines()
                 .map(|row| {
@@ -264,8 +260,7 @@ impl SelfRegScreen {
                 })
                 .collect();
             ready.activity_summary = Some(
-                shell
-                    .formatter
+                shell_formatter
                     .text(crate::format::preview::Msg::SampleAdjudicateOtherApplications.into()),
             );
             ready.machine = true;
@@ -320,9 +315,8 @@ impl SelfRegScreen {
         }
         if state == Ruling::Brief {
             self.preview_review_copy(window, cx);
-            let text = shell
-                .formatter
-                .text(crate::format::preview::Msg::SampleAdjudicateBriefBody.into());
+            let text =
+                shell_formatter.text(crate::format::preview::Msg::SampleAdjudicateBriefBody.into());
             self.adjudication.state.copy_text = Some(text.clone());
             if let Some(input) = &self.adjudication.copy {
                 input.update(cx, |input, cx| {
@@ -463,7 +457,7 @@ impl SelfRegScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         use crate::app::{
             preview::PolicyPreviewState as Policy,
@@ -501,14 +495,14 @@ impl SelfRegScreen {
             } else {
                 yesterday.clone()
             }));
-        let Ok(mut policies) = fixture_policy_states(shell.formatter) else {
+        let Ok(mut policies) = fixture_policy_states(shell_formatter) else {
             return;
         };
         if matches!(state, Policy::Strengthen | Policy::Frozen)
             && let Some(p) = policies.first_mut()
         {
             p.definition.strengthenable = Some(
-                if shell.formatter.text(Msg::PolicyStrengthenEnabled) == "可强化" {
+                if shell_formatter.text(Msg::PolicyStrengthenEnabled) == "可强化" {
                     "每级提前 15 分钟"
                 } else {
                     "15 minutes earlier per level"
@@ -531,7 +525,7 @@ impl SelfRegScreen {
             state,
             Policy::Group | Policy::GroupOver | Policy::GroupCreate
         ) {
-            let Ok(group_policies) = fixture_group_policies(shell.formatter, state) else {
+            let Ok(group_policies) = fixture_group_policies(shell_formatter, state) else {
                 return;
             };
             policies = group_policies;
@@ -613,8 +607,7 @@ impl SelfRegScreen {
                 self.selfreg.policies_mut().set_parent(None);
                 self.open_policy_group(window, cx);
                 self.selfreg.policies_mut().set_group_name(
-                    shell
-                        .formatter
+                    shell_formatter
                         .text(crate::format::preview::Msg::SamplePolicyGroupEveningRoutine.into()),
                 );
                 self.selfreg.policies_mut().set_group_members(
@@ -680,10 +673,9 @@ impl SelfRegScreen {
             Policy::Form => {
                 if let Some(p) = policies.get(2) {
                     let mut form = PolicyForm::new(p.definition.id.clone());
-                    form.name = shell
-                        .formatter
+                    form.name = shell_formatter
                         .text(crate::format::preview::Msg::SamplePolicyWorkVideoRestriction.into());
-                    form.description = shell.formatter.text(
+                    form.description = shell_formatter.text(
                         crate::format::preview::Msg::SamplePolicyWorkVideoRestrictionDescription
                             .into(),
                     );

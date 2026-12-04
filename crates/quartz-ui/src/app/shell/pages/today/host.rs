@@ -14,36 +14,44 @@ use crate::{
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
-    Styled as _, WeakEntity, Window, div,
+    Styled as _, Window, div,
 };
 use quartz_schema::state::StateSnapshot;
 
-/// Synchronous acceptance of shell-owned panel cancellation from Today input handlers.
-#[derive(Debug)]
-pub(in crate::app::shell) struct TodayHost {
-    shell: WeakEntity<AppShell>,
+/// A Today operation applied only after other pages accept panel replacement.
+#[derive(Clone)]
+pub(in crate::app::shell) enum TodayPanelAction {
+    Select {
+        subject: crate::model::DetailsSubject,
+        window: gpui_kit::AnyWindowHandle,
+    },
+    Annotations {
+        window: Option<gpui_kit::AnyWindowHandle>,
+    },
+    CreateRange {
+        range: crate::link::UtcRange,
+        category: Option<quartz_schema::Uuid>,
+        window: gpui_kit::AnyWindowHandle,
+    },
+    CreateDefault,
+    Edit(quartz_schema::annotations::AnnotationId),
 }
-impl TodayHost {
-    pub(in crate::app::shell) fn open_panel(
-        &self,
-        panel: SidePanel,
-        cx: &mut Context<TodayScreen>,
-    ) -> bool {
-        self.shell
-            .update(cx, |shell, cx| {
-                let accepted = shell.accept_side_panel_change(Some(panel), cx);
-                if accepted {
-                    shell.side_panel = Some(panel);
-                    shell.sync_panel_context(cx);
-                }
-                cx.notify();
-                accepted
-            })
-            .unwrap_or(false)
+impl TodayPanelAction {
+    fn panel(&self) -> SidePanel {
+        match self {
+            Self::Select { .. } => SidePanel::Details,
+            _ => SidePanel::Annotation,
+        }
+    }
+}
+impl std::fmt::Debug for TodayPanelAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TodayPanelAction([redacted])")
     }
 }
 
 pub(in crate::app::shell) enum TodayEvent {
+    OpenPanel(TodayPanelAction),
     Panel(Option<SidePanel>),
     Navigate(Page),
     OpenUnclassified,
@@ -56,6 +64,7 @@ pub(in crate::app::shell) enum TodayEvent {
 impl std::fmt::Debug for TodayEvent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::OpenPanel(action) => f.debug_tuple("OpenPanel").field(action).finish(),
             Self::Panel(panel) => f.debug_tuple("Panel").field(panel).finish(),
             Self::Navigate(page) => f.debug_tuple("Navigate").field(page).finish(),
             Self::OpenUnclassified => f.write_str("OpenUnclassified"),
@@ -99,11 +108,14 @@ impl TodayLayer {
 impl Render for TodayLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.page.update(cx, |page, cx| {
-            let shared = page.context.read(cx).clone();
+            let shared_tokens = page.context.env.read(cx).tokens.clone();
+            let shared_mode = page.context.env.read(cx).mode;
+            let shared_text_scale = page.context.env.read(cx).text_scale;
+            let shared_placement = page.context.nav.read(cx).placement;
             page.sync_annotation_inputs_if_needed(window, cx);
             page.sync_selection_inputs(window, cx);
-            let tokens = shared.tokens.clone();
-            let ui = Widgets::new(&tokens, shared.mode, shared.text_scale);
+            let tokens = shared_tokens;
+            let ui = Widgets::new(&tokens, shared_mode, shared_text_scale);
             if matches!(self.surface, TodaySurface::Panel) {
                 div()
                     .flex()
@@ -116,12 +128,12 @@ impl Render for TodayLayer {
                         .state
                         .range_select
                         .is_some_and(crate::timeline_scale::RangeSelectGesture::is_dragging);
-                let tooltip = ((page.context.read(cx).page == crate::app::shell::Page::Today)
+                let tooltip = ((page.context.nav.read(cx).page == crate::app::shell::Page::Today)
                     && !suppressed
-                    && shared.placement != crate::layout::PanelPlacement::Overlay)
+                    && shared_placement != crate::layout::PanelPlacement::Overlay)
                     .then(|| page.render_tooltip(&ui, cx))
                     .flatten();
-                let menu = (page.context.read(cx).page == crate::app::shell::Page::Today)
+                let menu = (page.context.nav.read(cx).page == crate::app::shell::Page::Today)
                     .then(|| page.render_segment_context_menu(&ui, cx))
                     .flatten();
                 div()
@@ -145,17 +157,23 @@ impl AppShell {
     }
     pub(in crate::app::shell) fn new_today(
         state: TodayState,
-        context: Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
         app_icons: Entity<crate::app::shell::app_icons::AppIcons>,
         cx: &mut Context<Self>,
     ) -> TodayLayers {
-        let host = TodayHost {
-            shell: cx.entity().downgrade(),
-        };
-        let page = cx.new(|cx| TodayScreen::new(state, context, categories, app_icons, host, cx));
+        let page = cx.new(|cx| TodayScreen::new(state, context, categories, app_icons, cx));
         cx.subscribe(&page, |this, _, event: &TodayEvent, cx| {
             match event {
+                TodayEvent::OpenPanel(action) => {
+                    let panel = action.panel();
+                    if this.accept_side_panel_change(Some(panel), cx) {
+                        this.side_panel = Some(panel);
+                        this.sync_panel_context(cx);
+                        this.today_page()
+                            .update(cx, |page, cx| page.apply_panel_action(action.clone(), cx));
+                    }
+                }
                 TodayEvent::Panel(Some(panel)) => {
                     this.replace_side_panel(Some(*panel), cx);
                 }
@@ -356,18 +374,24 @@ impl AppShell {
         self.today_page()
             .update(cx, |page, cx| page.cancel_details(cx));
     }
-    pub(in crate::app::shell) fn dismiss_timeline_transient(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        self.today_page()
-            .update(cx, |page, cx| page.dismiss_timeline_transient(cx))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn panel_requests_redact_annotation_identity() {
+        let private_id = "abcdef00-0000-4000-8000-000000000001";
+        let action = TodayPanelAction::Edit(quartz_schema::annotations::AnnotationId(
+            private_id.parse().expect("valid annotation UUID"),
+        ));
+        assert_eq!(action.panel(), SidePanel::Annotation);
+        let event = TodayEvent::OpenPanel(action);
+        for debug in [format!("{event:?}"), format!("{event:#?}")] {
+            assert!(!debug.contains(private_id));
+            assert!(debug.contains("[redacted]"));
+        }
+    }
     #[test]
     pub(super) fn rule_events_redact_private_values() {
         let value = "private.example";

@@ -76,7 +76,7 @@ impl RulesScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let text_was_synced = self.state.rule_editor_text_input.is_dirty();
         if self.state.rule_editor_key_input.take_dirty()
@@ -84,21 +84,23 @@ impl RulesScreen {
             && let RuleEditorMode::CreateNew { key, .. } = &session.mode
         {
             let initial = key.clone();
-            let placeholder = shell.formatter.text(Msg::RulesEditorKeyPlaceholder);
+            let placeholder = shell_formatter.text(Msg::RulesEditorKeyPlaceholder);
             self.sync_rule_editor_key_input(&initial, placeholder, window, cx);
         }
         if self.state.rule_editor_text_input.take_dirty()
             && let Some(session) = self.state.rule_editor.session()
         {
             let initial = session.text().to_owned();
-            let placeholder = shell.formatter.text(Msg::RulesEditorTextPlaceholder);
+            let placeholder = shell_formatter.text(Msg::RulesEditorTextPlaceholder);
             self.sync_rule_editor_text_input(&initial, placeholder, window, cx);
         }
         self.sync_rule_editor_diagnostics(text_was_synced, cx);
     }
 
     pub(super) fn sync_rule_editor_diagnostics(&mut self, force: bool, cx: &mut Context<Self>) {
-        let shell = self.context.read(cx).clone();
+        let shell_page = self.context.nav.read(cx).page;
+        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_text_scale = self.context.env.read(cx).text_scale;
 
         use gpui_kit::{
             base::input::{
@@ -144,7 +146,7 @@ impl RulesScreen {
         if !geometry_ready
             && !diagnostics.is_empty()
             && self.state.rule_editor.is_open()
-            && (shell.page == crate::app::shell::Page::Rules)
+            && (shell_page == crate::app::shell::Page::Rules)
             && self.state.rules.active_tab() == RulesTab::RuleSets
         {
             // Recompute after the first layout supplies the actual line height and viewport.
@@ -153,7 +155,7 @@ impl RulesScreen {
         let Some(editor) = self.state.rule_editor_text_input.state.clone() else {
             return;
         };
-        let formatter = shell.formatter;
+        let formatter = shell_formatter;
         let (gutter, ranges) = editor.update(cx, |state, cx| {
             if let Some(marks) = state.diagnostics_mut() {
                 marks.clear();
@@ -200,12 +202,12 @@ impl RulesScreen {
             if let Some(line) = first_line {
                 let row_height = state
                     .line_height()
-                    .unwrap_or(px(20.) * shell.text_scale.for_gpui());
+                    .unwrap_or(px(20.) * shell_text_scale.for_gpui());
                 let viewport = state
                     .text_bounds()
                     .map(|bounds| bounds.size.height)
                     .filter(|height| *height > px(0.))
-                    .unwrap_or(px(EDITOR_TEXTAREA_HEIGHT) * shell.text_scale.for_gpui());
+                    .unwrap_or(px(EDITOR_TEXTAREA_HEIGHT) * shell_text_scale.for_gpui());
                 let viewport =
                     (viewport - tokens.metrics().space.xs * 2. - px(EDITOR_FOCUS_BORDER_HEIGHT))
                         .max(row_height);
@@ -388,9 +390,9 @@ impl RulesScreen {
         condition: crate::model::rule_editor::PrefilledCondition,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        let comment = shell.formatter.text(Msg::TodayDetailsPrivacyComment);
+        let comment = shell_formatter.text(Msg::TodayDetailsPrivacyComment);
         let effect = self.state.open_privacy_rule(condition, &comment);
         self.run_rule_editor_effect(effect, cx);
         cx.notify();
@@ -508,9 +510,9 @@ impl RulesScreen {
     }
 
     pub(super) fn preview_rule_editor(&mut self, cx: &mut Context<Self>) {
-        let shell = self.context.read(cx).clone();
+        let shell_today = self.context.env.read(cx).today;
 
-        let today = shell.today;
+        let today = shell_today;
         let effect = self.state.rule_editor.request_preview(today);
         self.run_rule_editor_effect(effect, cx);
         cx.notify();
@@ -554,12 +556,12 @@ impl RulesScreen {
         effect: RuleEditorEffect,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_link = self.context.env.read(cx).link.clone();
 
         match effect {
             RuleEditorEffect::None => {}
             RuleEditorEffect::ExportText { key, generation } => {
-                let Some(link) = shell.link.clone() else {
+                let Some(link) = shell_link.clone() else {
                     let next = self.state.rule_editor.apply_export_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -585,7 +587,7 @@ impl RulesScreen {
                 .detach();
             }
             RuleEditorEffect::ReloadStale { key, generation } => {
-                let Some(link) = shell.link.clone() else {
+                let Some(link) = shell_link.clone() else {
                     let next = self.state.rule_editor.apply_stale_reloaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -633,7 +635,7 @@ impl RulesScreen {
                 request,
                 generation,
             } => {
-                let Some(link) = shell.link.clone() else {
+                let Some(link) = shell_link.clone() else {
                     self.state.rule_editor.apply_validation_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -656,7 +658,7 @@ impl RulesScreen {
                 buffer_generation,
                 preview_generation,
             } => {
-                let Some(link) = shell.link.clone() else {
+                let Some(link) = shell_link.clone() else {
                     self.state.rule_editor.apply_preview_finished(
                         buffer_generation,
                         preview_generation,
@@ -708,7 +710,7 @@ impl RulesScreen {
                 request,
                 generation,
             } => {
-                let Some(link) = shell.link.clone() else {
+                let Some(link) = shell_link.clone() else {
                     let _ = self.state.rule_editor.apply_save_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -748,7 +750,7 @@ impl RulesScreen {
         arrangement: ChartArrangement,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let card = ui
@@ -775,7 +777,7 @@ impl RulesScreen {
                 .py(space.l)
                 .ramp(ui, Ramp::Body)
                 .text_color(ui.palette.text_secondary)
-                .child(shell.formatter.text(Msg::RulesEditorLoading))
+                .child(shell_formatter.text(Msg::RulesEditorLoading))
                 .into_any_element(),
             EditorLoadState::Failed(error) => self
                 .render_editor_load_failed(ui, error, cx)
@@ -797,7 +799,7 @@ impl RulesScreen {
         validation: &ValidationState,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -810,7 +812,7 @@ impl RulesScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(palette.text_secondary)
-                        .child(shell.formatter.text(Msg::RulesEditorValidationPending)),
+                        .child(shell_formatter.text(Msg::RulesEditorValidationPending)),
                 );
             }
             ValidationState::Validating => {
@@ -818,7 +820,7 @@ impl RulesScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(palette.text_secondary)
-                        .child(shell.formatter.text(Msg::RulesEditorValidationChecking)),
+                        .child(shell_formatter.text(Msg::RulesEditorValidationChecking)),
                 );
             }
             ValidationState::Valid => {}
@@ -833,7 +835,7 @@ impl RulesScreen {
                             .location
                             .as_ref()
                             .map(|loc| {
-                                shell.formatter.text_with(
+                                shell_formatter.text_with(
                                     Msg::RulesEditorDiagnosticLocation,
                                     &[
                                         Arg::Line.with(&loc.line.to_string()),
@@ -844,7 +846,7 @@ impl RulesScreen {
                             .unwrap_or_default();
                         (
                             format!("{} · {} · {}", diagnostic.code, location, diagnostic.path),
-                            shell.formatter.rule_diagnostic_message(diagnostic),
+                            shell_formatter.rule_diagnostic_message(diagnostic),
                         )
                     })
                     .collect();
@@ -853,7 +855,7 @@ impl RulesScreen {
                     .map(|(location, message)| format!("{location}\n{message}"))
                     .collect::<Vec<_>>()
                     .join("\n");
-                let title = shell.formatter.text_with(
+                let title = shell_formatter.text_with(
                     Msg::RulesEditorValidationInvalidCount,
                     &[Arg::Count.with(&diagnostics.len().to_string())],
                 );
@@ -872,7 +874,7 @@ impl RulesScreen {
                                         Density::Compact,
                                         ButtonContent::IconLabel(
                                             IconName::Copy,
-                                            shell.formatter.text(Msg::RulesEditorCopyDiagnostics),
+                                            shell_formatter.text(Msg::RulesEditorCopyDiagnostics),
                                         ),
                                     )
                                     .on_click(
@@ -911,7 +913,7 @@ impl RulesScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(palette.text_secondary)
-                            .child(shell.formatter.text_with(
+                            .child(shell_formatter.text_with(
                                 Msg::RulesEditorDiagnosticsTruncated,
                                 &[Arg::Count.with(&diagnostics.len().to_string())],
                             )),
@@ -936,7 +938,7 @@ impl RulesScreen {
                                 .flex()
                                 .flex_col()
                                 .gap(space.xxs)
-                                .child(div().ramp(ui, Ramp::Caption).child(shell.formatter.text(
+                                .child(div().ramp(ui, Ramp::Caption).child(shell_formatter.text(
                                     if error.is_busy() {
                                         Msg::DayBusy
                                     } else {
@@ -963,7 +965,7 @@ impl RulesScreen {
         session: &RuleEditorSession,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -973,7 +975,7 @@ impl RulesScreen {
 
         let preview_content = ButtonContent::IconLabel(
             IconName::Eye,
-            shell.formatter.text(Msg::RulesEditorActionPreview),
+            shell_formatter.text(Msg::RulesEditorActionPreview),
         );
         let preview_btn = if can_preview {
             ui.button("rule-editor-preview", Density::Standard, preview_content)
@@ -985,9 +987,9 @@ impl RulesScreen {
         };
 
         let save_label = if saving {
-            shell.formatter.text(Msg::RulesEditorActionSaving)
+            shell_formatter.text(Msg::RulesEditorActionSaving)
         } else {
-            shell.formatter.text(Msg::RulesEditorActionSave)
+            shell_formatter.text(Msg::RulesEditorActionSave)
         };
         let save_content = ButtonContent::Label(save_label);
         let save_btn = if can_save {
@@ -1005,7 +1007,7 @@ impl RulesScreen {
             )
         };
 
-        let cancel_content = ButtonContent::Label(shell.formatter.text(Msg::RulesActionCancel));
+        let cancel_content = ButtonContent::Label(shell_formatter.text(Msg::RulesActionCancel));
         let cancel_btn = if saving {
             ui.disabled_button("rule-editor-cancel", Density::Standard, cancel_content)
         } else {
@@ -1020,7 +1022,7 @@ impl RulesScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.text_tertiary)
-                    .child(shell.formatter.text(Msg::RulesPreviewHintValidateFirst))
+                    .child(shell_formatter.text(Msg::RulesPreviewHintValidateFirst))
             });
 
         div()

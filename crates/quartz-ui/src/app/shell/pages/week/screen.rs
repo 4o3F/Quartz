@@ -17,8 +17,7 @@ use crate::{
 /// Week page state and its independently rendered GPUI view.
 #[derive(Debug)]
 pub(crate) struct WeekScreen {
-    pub(in crate::app::shell) context:
-        gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+    pub(in crate::app::shell) context: crate::app::shell::shell_context::PageContext,
     pub(super) week: WeekPage,
 
     pub(super) categories: gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
@@ -32,6 +31,7 @@ impl WeekScreen {
     pub(in crate::app::shell) fn can_leave(
         &self,
         _: crate::app::shell::Page,
+        _: crate::app::shell::page_lifecycle::LeaveDecision,
         _: &mut Context<Self>,
     ) -> crate::app::shell::page_lifecycle::LeaveOutcome {
         crate::app::shell::page_lifecycle::LeaveOutcome::Allow
@@ -65,19 +65,11 @@ impl WeekScreen {
     }
 
     pub(in crate::app::shell) fn new(
-        context: gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         categories: gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&context, |_, context, cx| {
-            if crate::app::shell::shell_context::should_refresh_page(
-                context.read(cx).page,
-                crate::app::shell::Page::Week,
-            ) {
-                cx.notify();
-            }
-        })
-        .detach();
+        context.observe(crate::app::shell::Page::Week, cx);
 
         cx.observe(&categories, |_, _, cx| cx.notify()).detach();
 
@@ -96,15 +88,16 @@ impl WeekScreen {
 
 impl WeekScreen {
     pub(in crate::app::shell) fn open_week_state(&mut self, cx: &gpui_kit::App) -> WeekEffect {
-        let shell = self.context.read(cx).clone();
+        let shell_today = self.context.env.read(cx).today;
+        let shell_first_weekday = self.context.env.read(cx).first_weekday;
 
-        super::logic::open(&mut self.week, shell.today, shell.first_weekday)
+        super::logic::open(&mut self.week, shell_today, shell_first_weekday)
     }
 
     pub(in crate::app::shell) fn visibility(&self, cx: &gpui_kit::App) -> PageVisibility {
-        let shell = self.context.read(cx).clone();
+        let shell_page = self.context.nav.read(cx).page;
 
-        if shell.page == crate::app::shell::Page::Week {
+        if shell_page == crate::app::shell::Page::Week {
             PageVisibility::Visible
         } else {
             PageVisibility::Hidden
@@ -116,27 +109,30 @@ impl WeekScreen {
         previous_today: LocalDate,
         cx: &gpui_kit::App,
     ) -> WeekEffect {
-        let shell = self.context.read(cx).clone();
+        let shell_today = self.context.env.read(cx).today;
+        let shell_first_weekday = self.context.env.read(cx).first_weekday;
 
         self.week.on_snapshot_changed(
             previous_today,
-            shell.today,
-            shell.first_weekday,
+            shell_today,
+            shell_first_weekday,
             self.visibility(cx),
         )
     }
 
     pub(in crate::app::shell) fn subtitle(&self, cx: &gpui_kit::App) -> Option<String> {
-        super::logic::subtitle(&self.week, &self.context.read(cx).formatter)
+        super::logic::subtitle(&self.week, &self.context.env.read(cx).formatter)
     }
 }
 
 impl Render for WeekScreen {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_tokens = self.context.env.read(cx).tokens.clone();
+        let shell_mode = self.context.env.read(cx).mode;
+        let shell_text_scale = self.context.env.read(cx).text_scale;
 
-        let tokens = shell.tokens.clone();
-        let ui = Widgets::new(&tokens, shell.mode, shell.text_scale);
+        let tokens = shell_tokens;
+        let ui = Widgets::new(&tokens, shell_mode, shell_text_scale);
         div()
             .flex()
             .flex_col()

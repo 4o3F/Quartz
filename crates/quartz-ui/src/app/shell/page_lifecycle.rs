@@ -10,29 +10,18 @@ pub(super) enum LeaveOutcome {
     BlockAndPrompt,
 }
 
-/// A busy self-regulation write blocks navigation; a dirty form blocks leaving its page.
-pub(super) fn selfreg_leave_outcome(
-    page: &crate::model::selfreg::chains::SelfRegPage,
-    dirty: bool,
-    target: Page,
-) -> LeaveOutcome {
-    if page.busy() || (target != Page::SelfReg && dirty) {
-        LeaveOutcome::BlockAndPrompt
-    } else {
-        LeaveOutcome::Allow
-    }
+/// Navigation that retains a draft is used when opening a related editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LeaveDecision {
+    Check,
+    RetainDraft,
 }
 
-pub(super) fn selfreg_panel_can_close(
-    page: &crate::model::selfreg::chains::SelfRegPage,
-    panel: Option<super::side_panel::SidePanel>,
-) -> bool {
-    use super::side_panel::SidePanel;
-    !page.busy()
-        || !matches!(
-            panel,
-            Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
-        )
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EscapeOutcome {
+    Continue,
+    Handled,
+    ClosePanel,
 }
 
 // Each arm supplies the page's own GPUI context to the same inherent method call.
@@ -62,8 +51,14 @@ impl AppShell {
         dispatch_page!(self, self.page, cx, |page, cx| page.activate(cx));
     }
 
-    pub(super) fn can_leave_page(&mut self, target: Page, cx: &mut Context<Self>) -> LeaveOutcome {
-        dispatch_page!(self, self.page, cx, |page, cx| page.can_leave(target, cx))
+    pub(super) fn can_leave_page(
+        &mut self,
+        target: Page,
+        decision: LeaveDecision,
+        cx: &mut Context<Self>,
+    ) -> LeaveOutcome {
+        dispatch_page!(self, self.page, cx, |page, cx| page
+            .can_leave(target, decision, cx))
     }
 
     pub(super) fn deactivate_page(&mut self, cx: &mut Context<Self>) {
@@ -88,64 +83,5 @@ impl AppShell {
         }
         dispatch_page!(self, self.page, cx, |page, cx| page
             .handle_page_key(event, window, cx))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::side_panel::SidePanel;
-    use super::*;
-    use crate::model::selfreg::chains::SelfRegPage;
-
-    #[test]
-    fn dirty_forms_block_leaving_and_busy_writes_also_block_reselecting() {
-        let mut page = SelfRegPage::default();
-        assert_eq!(
-            selfreg_leave_outcome(&page, false, Page::Today),
-            LeaveOutcome::Allow
-        );
-        assert_eq!(
-            selfreg_leave_outcome(&page, true, Page::Settings),
-            LeaveOutcome::BlockAndPrompt
-        );
-        assert_eq!(
-            selfreg_leave_outcome(&page, true, Page::SelfReg),
-            LeaveOutcome::Allow
-        );
-        page.set_busy(true);
-        for target in [
-            Page::Today,
-            Page::Week,
-            Page::Rules,
-            Page::SelfReg,
-            Page::Settings,
-        ] {
-            assert_eq!(
-                selfreg_leave_outcome(&page, false, target),
-                LeaveOutcome::BlockAndPrompt
-            );
-            assert_eq!(
-                selfreg_leave_outcome(&page, true, target),
-                LeaveOutcome::BlockAndPrompt
-            );
-        }
-    }
-
-    #[test]
-    fn busy_selfreg_panels_cannot_close_or_be_replaced() {
-        let mut page = SelfRegPage::default();
-        for panel in [
-            SidePanel::SelfregForm,
-            SidePanel::Adjudication,
-            SidePanel::PolicySettle,
-        ] {
-            assert!(selfreg_panel_can_close(&page, Some(panel)));
-            page.set_busy(true);
-            assert!(!selfreg_panel_can_close(&page, Some(panel)));
-            page.set_busy(false);
-        }
-        page.set_busy(true);
-        assert!(selfreg_panel_can_close(&page, None));
-        assert!(selfreg_panel_can_close(&page, Some(SidePanel::Details)));
     }
 }

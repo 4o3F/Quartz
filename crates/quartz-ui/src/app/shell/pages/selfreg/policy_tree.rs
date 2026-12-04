@@ -12,7 +12,7 @@ use super::{
     view::{Form, View},
 };
 use crate::{
-    app::{shell::shell_context::ShellContext, widgets::Widgets},
+    app::{shell::shell_context::PageContext, widgets::Widgets},
     format::{Arg, Msg},
     model::selfreg::{
         chains::SelfRegPage,
@@ -39,7 +39,7 @@ pub(super) struct PolicyTree {
 
 #[derive(Debug)]
 pub(super) struct PolicyTreeView<'a> {
-    context: &'a Entity<ShellContext>,
+    context: &'a PageContext,
     selfreg: &'a SelfRegPage,
     state: &'a PolicyTree,
     form: &'a Option<Form>,
@@ -55,7 +55,7 @@ impl PolicyTree {
     pub(super) fn view<'a>(
         &'a self,
         model: &'a SelfRegPage,
-        context: &'a Entity<ShellContext>,
+        context: &'a PageContext,
         form: &'a View,
         panel_focus: &'a FocusHandle,
     ) -> PolicyTreeView<'a> {
@@ -118,7 +118,7 @@ impl PolicyTree {
 
 impl PolicyTreeView<'_> {
     fn selfreg_visible(&self, cx: &gpui_kit::App) -> bool {
-        self.context.read(cx).enabled == Some(true)
+        self.context.env.read(cx).enabled == Some(true)
     }
     fn selfreg_write_ready(&self, cx: &gpui_kit::App) -> bool {
         self.selfreg_visible(cx) && self.selfreg.write_ready()
@@ -134,18 +134,19 @@ impl PolicyTreeView<'_> {
             ui,
             id,
             label,
-            self.context.read(cx).formatter,
+            self.context.env.read(cx).formatter,
             self.selfreg.busy() || !self.selfreg_visible(cx),
         )
     }
     fn deadline_time(&self, at: i64, cx: &gpui_kit::App) -> String {
-        let shell = self.context.read(cx);
+        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_hour_cycle = self.context.env.read(cx).hour_cycle;
         super::view::format_deadline_time(
             at,
             self.time_labels,
             self.time_pattern,
-            shell.formatter,
-            shell.hour_cycle,
+            shell_formatter,
+            shell_hour_cycle,
         )
     }
 }

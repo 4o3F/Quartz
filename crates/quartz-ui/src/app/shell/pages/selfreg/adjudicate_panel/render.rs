@@ -28,7 +28,7 @@ impl SelfRegScreen {
         placement: PanelPlacement,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let mut body = div().flex().flex_col().min_w(px(0.)).gap(space.xl);
@@ -39,18 +39,18 @@ impl SelfRegScreen {
             .justify_end()
             .w_full()
             .gap(space.s);
-        let mut title = shell.formatter.text(Msg::AdjudicateRuling);
+        let mut title = shell_formatter.text(Msg::AdjudicateRuling);
         let mut subtitle;
         if let Panel::Ready(ready) = &self.adjudication.state.panel {
             let busy = ready.model.submission == Submission::Submitting;
             let name = match &ready.definition {
                 wire::selfreg::FocusDefinitionView::Chain { definition } => definition.name.clone(),
                 wire::selfreg::FocusDefinitionView::Reservation { .. } => {
-                    shell.formatter.text(Msg::SelfregReservationConfig)
+                    shell_formatter.text(Msg::SelfregReservationConfig)
                 }
             };
             title = format!("{title} · {name}");
-            subtitle = shell.formatter.text_with(
+            subtitle = shell_formatter.text_with(
                 Msg::AdjudicateChainPosition,
                 &[
                     Arg::Value.with(&ready.target.generation.0.to_string()),
@@ -58,11 +58,11 @@ impl SelfRegScreen {
                 ],
             );
             let source = match &ready.evidence.source {
-                Source::Monitor => shell.formatter.text(Msg::SelfregSourceMonitor),
-                Source::User => shell.formatter.text(Msg::SelfregSourceUser),
+                Source::Monitor => shell_formatter.text(Msg::SelfregSourceMonitor),
+                Source::User => shell_formatter.text(Msg::SelfregSourceUser),
                 Source::External(name) => format!(
                     "{} · {}",
-                    shell.formatter.text(Msg::SelfregSourceExternal),
+                    shell_formatter.text(Msg::SelfregSourceExternal),
                     name.as_deref().unwrap_or_default()
                 ),
             };
@@ -87,14 +87,14 @@ impl SelfRegScreen {
                             ui,
                             InfoBarStyle::Caution,
                             None,
-                            shell.formatter.text(Msg::AdjudicatePreviewExpired),
+                            shell_formatter.text(Msg::AdjudicatePreviewExpired),
                         )
                     } else {
                         self.ruling_notice(
                             ui,
                             InfoBarStyle::Critical,
-                            Some(shell.formatter.text(Msg::AdjudicateOperationFailed)),
-                            shell.formatter.text(Msg::AdjudicateCheckRetry),
+                            Some(shell_formatter.text(Msg::AdjudicateOperationFailed)),
+                            shell_formatter.text(Msg::AdjudicateCheckRetry),
                         )
                     },
                 );
@@ -102,7 +102,7 @@ impl SelfRegScreen {
             let summary = if let Some(summary) = ready
                 .summary
                 .as_ref()
-                .and_then(|summary| shell.formatter.focus_event_summary(&name, summary))
+                .and_then(|summary| shell_formatter.focus_event_summary(&name, summary))
             {
                 summary
             } else {
@@ -110,19 +110,17 @@ impl SelfRegScreen {
                     "{} · {} · {}",
                     name,
                     ready.evidence.domain.as_deref().unwrap_or_default(),
-                    shell
-                        .formatter
-                        .detail_duration(std::time::Duration::from_millis(
-                            ready.evidence.duration_ms
-                        ))
+                    shell_formatter.detail_duration(std::time::Duration::from_millis(
+                        ready.evidence.duration_ms
+                    ))
                 )
             };
             body = body.child(
-                self.ruling_step(ui, 1, shell.formatter.text(Msg::AdjudicateWhatHappened))
+                self.ruling_step(ui, 1, shell_formatter.text(Msg::AdjudicateWhatHappened))
                     .child(summary),
             );
             let mut evidence =
-                self.ruling_step(ui, 2, shell.formatter.text(Msg::AdjudicateEvidence));
+                self.ruling_step(ui, 2, shell_formatter.text(Msg::AdjudicateEvidence));
             if ready.evidence_loading {
                 evidence = evidence
                     .child(
@@ -130,7 +128,7 @@ impl SelfRegScreen {
                             .flex()
                             .gap(space.s)
                             .child(ui.ring(RingSize::Small, RingTone::Accent))
-                            .child(shell.formatter.text(Msg::AdjudicateEvidenceLoading)),
+                            .child(shell_formatter.text(Msg::AdjudicateEvidenceLoading)),
                     )
                     .child(ui.skeleton(px(220.), px(14.)))
                     .child(ui.skeleton(px(160.), px(14.)));
@@ -139,7 +137,7 @@ impl SelfRegScreen {
                     ui,
                     InfoBarStyle::Neutral,
                     None,
-                    shell.formatter.text(Msg::AdjudicateEvidenceDeleted),
+                    shell_formatter.text(Msg::AdjudicateEvidenceDeleted),
                 ));
             } else {
                 if ready.evidence.incomplete {
@@ -147,29 +145,27 @@ impl SelfRegScreen {
                         ui,
                         InfoBarStyle::Caution,
                         None,
-                        shell.formatter.text(Msg::AdjudicateEvidencePartial),
+                        shell_formatter.text(Msg::AdjudicateEvidencePartial),
                     ));
                 }
                 let mut well = self.focus_well(ui);
                 for (label, value) in [
                     (
-                        shell.formatter.text(Msg::AdjudicateApplication),
+                        shell_formatter.text(Msg::AdjudicateApplication),
                         ready.evidence.application.clone().unwrap_or_default(),
                     ),
                     (
-                        shell.formatter.text(Msg::AdjudicateEvidenceTitle),
+                        shell_formatter.text(Msg::AdjudicateEvidenceTitle),
                         ready.evidence.fields.title.clone().unwrap_or_else(|| {
-                            shell.formatter.text(Msg::AdjudicateTitleUnavailable)
+                            shell_formatter.text(Msg::AdjudicateTitleUnavailable)
                         }),
                     ),
                     (
-                        shell.formatter.text(Msg::AdjudicateDomain),
+                        shell_formatter.text(Msg::AdjudicateDomain),
                         ready.evidence.domain.clone().unwrap_or_default(),
                     ),
                     (
-                        shell
-                            .formatter
-                            .text(Msg::TodayAnnotationsEditorCategoryLabel),
+                        shell_formatter.text(Msg::TodayAnnotationsEditorCategoryLabel),
                         ready
                             .evidence
                             .fields
@@ -181,24 +177,20 @@ impl SelfRegScreen {
                                     .model()
                                     .categories()
                                     .and_then(|catalog| catalog.find(id))
-                                    .map(|item| shell.formatter.category_name(&item.display_name))
+                                    .map(|item| shell_formatter.category_name(&item.display_name))
                                     .unwrap_or_else(|| id.to_string())
                             })
                             .unwrap_or_default(),
                     ),
                     (
-                        shell.formatter.text(Msg::AdjudicateDuration),
-                        shell
-                            .formatter
-                            .detail_duration(std::time::Duration::from_millis(
-                                ready.evidence.duration_ms,
-                            )),
+                        shell_formatter.text(Msg::AdjudicateDuration),
+                        shell_formatter.detail_duration(std::time::Duration::from_millis(
+                            ready.evidence.duration_ms,
+                        )),
                     ),
                 ] {
                     let value = if label
-                        == shell
-                            .formatter
-                            .text(Msg::TodayAnnotationsEditorCategoryLabel)
+                        == shell_formatter.text(Msg::TodayAnnotationsEditorCategoryLabel)
                     {
                         let color = ready
                             .evidence
@@ -245,7 +237,7 @@ impl SelfRegScreen {
             body = body.child(self.render_ruling_choices(ui, ready, cx));
             if ready.outcome == Some(true) {
                 let mut precedent_section =
-                    self.ruling_step(ui, 4, shell.formatter.text(Msg::AdjudicatePrecedent));
+                    self.ruling_step(ui, 4, shell_formatter.text(Msg::AdjudicatePrecedent));
                 for (index, precedent) in ready.precedents.iter().enumerate() {
                     let id = precedent.id.clone();
                     let selected = matches!(ready.model.precedent(),PrecedentDraft::Existing {id:selected} if selected==&id);
@@ -260,7 +252,7 @@ impl SelfRegScreen {
                                     ControlState::Rest
                                 },
                                 label: Some(&precedent.text),
-                                description: Some(&shell.formatter.text_with(
+                                description: Some(&shell_formatter.text_with(
                                     Msg::FocusReuseCount,
                                     &[Arg::Count.with(&precedent.reuse_count.to_string())],
                                 )),
@@ -284,7 +276,7 @@ impl SelfRegScreen {
                             } else {
                                 ControlState::Rest
                             },
-                            label: Some(&shell.formatter.text(Msg::FocusNewOne)),
+                            label: Some(&shell_formatter.text(Msg::FocusNewOne)),
                             description: None,
                         },
                     )
@@ -333,8 +325,8 @@ impl SelfRegScreen {
                                 } else {
                                     ControlState::Disabled
                                 },
-                                label: Some(&shell.formatter.text(Msg::AdjudicateMachine)),
-                                description: Some(&shell.formatter.text(Msg::FocusAutoAllow)),
+                                label: Some(&shell_formatter.text(Msg::AdjudicateMachine)),
+                                description: Some(&shell_formatter.text(Msg::FocusAutoAllow)),
                             },
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_review_machine(cx)));
@@ -344,7 +336,7 @@ impl SelfRegScreen {
                             div()
                                 .ramp(ui, Ramp::Caption)
                                 .text_color(ui.palette.text_secondary)
-                                .child(shell.formatter.text(Msg::AdjudicateNoTitle)),
+                                .child(shell_formatter.text(Msg::AdjudicateNoTitle)),
                         );
                     }
                     if ready.machine {
@@ -373,7 +365,7 @@ impl SelfRegScreen {
                                     ("adjudicate-scope", index),
                                     crate::app::widgets::ChoiceOptions {
                                         on: scope == ready.model.scope(),
-                                        label: Some(&shell.formatter.text(scope_msg(scope))),
+                                        label: Some(&shell_formatter.text(scope_msg(scope))),
                                         description: Some(description),
                                         state: if busy {
                                             ControlState::Disabled
@@ -398,7 +390,7 @@ impl SelfRegScreen {
                             ),
                         ] {
                             precedent_section =
-                                precedent_section.child(shell.formatter.text(label));
+                                precedent_section.child(shell_formatter.text(label));
                             if let Some(input) = input {
                                 precedent_section = precedent_section.child(
                                     Input::new(input)
@@ -411,7 +403,7 @@ impl SelfRegScreen {
                         }
                         if ready.invalid_caps() {
                             precedent_section = precedent_section
-                                .child(shell.formatter.text(Msg::AdjudicateCapsInvalid));
+                                .child(shell_formatter.text(Msg::AdjudicateCapsInvalid));
                         }
                         precedent_section =
                             precedent_section.child(self.review_preview(ui, ready, cx));
@@ -427,7 +419,7 @@ impl SelfRegScreen {
                         Density::Compact,
                         ButtonContent::IconLabel(
                             gpui_kit::assets::IconName::Copy,
-                            shell.formatter.text(Msg::AdjudicateCopySummary),
+                            shell_formatter.text(Msg::AdjudicateCopySummary),
                         ),
                     )
                     .on_click(
@@ -436,12 +428,12 @@ impl SelfRegScreen {
                 )
                 .child(div().flex_1());
             let label = if busy {
-                shell.formatter.text(Msg::AdjudicateSavingRuling)
+                shell_formatter.text(Msg::AdjudicateSavingRuling)
             } else {
                 match ready.outcome {
-                    Some(true) => shell.formatter.text(Msg::AdjudicateSaveAllow),
-                    Some(false) => shell.formatter.text(Msg::AdjudicateConfirmFail),
-                    None => shell.formatter.text(Msg::AdjudicateChooseOutcome),
+                    Some(true) => shell_formatter.text(Msg::AdjudicateSaveAllow),
+                    Some(false) => shell_formatter.text(Msg::AdjudicateConfirmFail),
+                    None => shell_formatter.text(Msg::AdjudicateChooseOutcome),
                 }
             };
             let enabled = self.selfreg_write_ready(cx)
@@ -488,7 +480,7 @@ impl SelfRegScreen {
                             .flex()
                             .gap(space.s)
                             .child(ui.ring(RingSize::Small, RingTone::Accent))
-                            .child(shell.formatter.text(Msg::AdjudicateEvidenceLoading)),
+                            .child(shell_formatter.text(Msg::AdjudicateEvidenceLoading)),
                     )
                     .child(ui.skeleton(px(220.), px(14.)))
                     .child(ui.skeleton(px(160.), px(14.)));
@@ -501,14 +493,14 @@ impl SelfRegScreen {
                         InfoBarStyle::Neutral
                     },
                     Some(if failed {
-                        shell.formatter.text(Msg::AdjudicateItemLoadFailed)
+                        shell_formatter.text(Msg::AdjudicateItemLoadFailed)
                     } else {
-                        shell.formatter.text(Msg::AdjudicateNothingToRule)
+                        shell_formatter.text(Msg::AdjudicateNothingToRule)
                     }),
                     if failed {
-                        shell.formatter.text(Msg::SettingsLoadFailedMessage)
+                        shell_formatter.text(Msg::SettingsLoadFailedMessage)
                     } else {
-                        shell.formatter.text(Msg::AdjudicateAlreadyHandled)
+                        shell_formatter.text(Msg::AdjudicateAlreadyHandled)
                     },
                 ));
             }
@@ -516,7 +508,7 @@ impl SelfRegScreen {
                 ui.button(
                     "ruling-close-footer",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::SelfregClose)),
+                    ButtonContent::Label(shell_formatter.text(Msg::SelfregClose)),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.close_side_panel(window, cx))),
             );
@@ -525,7 +517,7 @@ impl SelfRegScreen {
                     ui.accent_button(
                         "retry-adjudication",
                         Density::Standard,
-                        ButtonContent::Label(shell.formatter.text(Msg::SelfregRetry)),
+                        ButtonContent::Label(shell_formatter.text(Msg::SelfregRetry)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(target) = this.adjudication.state.target.clone() {
@@ -548,7 +540,7 @@ impl SelfRegScreen {
                 "adjudicate-close",
                 Density::Standard,
                 gpui_kit::assets::IconName::Close,
-                shell.formatter.text(Msg::SelfregClose),
+                shell_formatter.text(Msg::SelfregClose),
                 ControlState::Rest,
             )
             .on_click(cx.listener(|this, _, window, cx| this.close_side_panel(window, cx))),
@@ -568,24 +560,24 @@ impl SelfRegScreen {
         ready: &Ready,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let busy = ready.model.submission == Submission::Submitting;
-        let mut choice = self.ruling_step(ui, 3, shell.formatter.text(Msg::AdjudicateRuling));
+        let mut choice = self.ruling_step(ui, 3, shell_formatter.text(Msg::AdjudicateRuling));
         for (allow, label, description) in [
             (
                 false,
-                shell.formatter.text(Msg::AdjudicateNotAllowed),
-                shell.formatter.text_with(
+                shell_formatter.text(Msg::AdjudicateNotAllowed),
+                shell_formatter.text_with(
                     Msg::FocusFailConsequence,
                     &[Arg::Value.with(&(ready.target.generation.0 + 1).to_string())],
                 ),
             ),
             (
                 true,
-                shell.formatter.text(Msg::AdjudicateAllowed),
-                shell.formatter.text(Msg::AdjudicateAllowExplanation),
+                shell_formatter.text(Msg::AdjudicateAllowed),
+                shell_formatter.text(Msg::AdjudicateAllowExplanation),
             ),
         ] {
             let selected = ready.outcome == Some(allow);
@@ -672,7 +664,7 @@ impl SelfRegScreen {
         )
     }
     fn review_preview(&self, ui: &Widgets<'_>, ready: &Ready, cx: &Context<Self>) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let mut view = div().flex().flex_col().min_w(px(0.)).gap(space.s);
@@ -681,14 +673,14 @@ impl SelfRegScreen {
                 ui.button(
                     "adjudicate-preview",
                     Density::Compact,
-                    ButtonContent::Label(shell.formatter.text(Msg::AdjudicatePreview)),
+                    ButtonContent::Label(shell_formatter.text(Msg::AdjudicatePreview)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.request_review_preview(cx))),
             );
         }
         if ready.previewing {
             return view
-                .child(shell.formatter.text(Msg::AdjudicatePreviewLoading))
+                .child(shell_formatter.text(Msg::AdjudicatePreviewLoading))
                 .child(ui.skeleton_block(SkeletonTone::Subtle).w_full().h(px(48.)));
         }
         if let Some(preview) = ready.model.preview() {
@@ -701,36 +693,32 @@ impl SelfRegScreen {
                         ui,
                         InfoBarStyle::Caution,
                         None,
-                        shell.formatter.text(Msg::AdjudicatePreviewExpired),
+                        shell_formatter.text(Msg::AdjudicatePreviewExpired),
                     )
                     .child(
                         ui.button(
                             "preview-again",
                             Density::Compact,
-                            ButtonContent::Label(shell.formatter.text(Msg::AdjudicatePreviewAgain)),
+                            ButtonContent::Label(shell_formatter.text(Msg::AdjudicatePreviewAgain)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.request_review_preview(cx))),
                     );
             }
-            view = view.child(
-                shell.formatter.text_with(
-                    Msg::AdjudicatePreviewSummary,
-                    &[
-                        Arg::Count.with(&preview.matched_segments.to_string()),
-                        Arg::Duration.with(&shell.formatter.detail_duration(
-                            std::time::Duration::from_millis(preview.matched_duration_ms),
-                        )),
-                    ],
-                ),
-            );
-            view = view.child(
-                shell.formatter.text_with(
-                    Msg::AdjudicatePreviewCapped,
-                    &[Arg::Duration.with(&shell.formatter.detail_duration(
-                        std::time::Duration::from_millis(preview.capped_duration_ms),
-                    ))],
-                ),
-            );
+            view = view.child(shell_formatter.text_with(
+                Msg::AdjudicatePreviewSummary,
+                &[
+                    Arg::Count.with(&preview.matched_segments.to_string()),
+                    Arg::Duration.with(&shell_formatter.detail_duration(
+                        std::time::Duration::from_millis(preview.matched_duration_ms),
+                    )),
+                ],
+            ));
+            view = view.child(shell_formatter.text_with(
+                Msg::AdjudicatePreviewCapped,
+                &[Arg::Duration.with(&shell_formatter.detail_duration(
+                    std::time::Duration::from_millis(preview.capped_duration_ms),
+                ))],
+            ));
             for row in &ready.activity_rows {
                 view = view.child(
                     div()
@@ -781,14 +769,13 @@ impl SelfRegScreen {
                     .border_color(ui.palette.stroke_card)
                     .child(div().whitespace_normal().child(entity.name.clone()))
                     .child(
-                        shell
-                            .formatter
+                        shell_formatter
                             .detail_duration(std::time::Duration::from_millis(entity.duration_ms)),
                     );
                 if !entity.explicitly_mentioned {
                     line = line
                         .border_color(ui.palette.accent_fill)
-                        .child(shell.formatter.text(Msg::AdjudicateUnmentioned));
+                        .child(shell_formatter.text(Msg::AdjudicateUnmentioned));
                 }
                 view = view.child(line);
             }
@@ -798,10 +785,10 @@ impl SelfRegScreen {
                 }
             }
             if preview.missing_facts > 0 || preview.truncated {
-                view = view.child(shell.formatter.text(Msg::AdjudicateEvidenceIncomplete));
+                view = view.child(shell_formatter.text(Msg::AdjudicateEvidenceIncomplete));
             }
         } else {
-            view = view.child(shell.formatter.text(Msg::AdjudicatePreviewRequired));
+            view = view.child(shell_formatter.text(Msg::AdjudicatePreviewRequired));
         }
         view
     }

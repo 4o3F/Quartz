@@ -110,7 +110,7 @@ impl TodayScreen {
         block: PixelPlacement,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let palette = ui.palette;
         let metrics = ui.metrics;
@@ -124,9 +124,9 @@ impl TodayScreen {
             }
             StateKind::Locked | StateKind::Sleep | StateKind::CoreStopped => {
                 let label = if state.kind == StateKind::Locked {
-                    shell.formatter.text(Msg::TimelineLocked)
+                    shell_formatter.text(Msg::TimelineLocked)
                 } else {
-                    shell.formatter.state_name(state.kind)
+                    shell_formatter.state_name(state.kind)
                 };
                 ui.block_text(
                     body.bg(palette.fill_subtle_hover),
@@ -137,12 +137,12 @@ impl TodayScreen {
                 .italic()
             }
             kind @ (StateKind::NoForeground | StateKind::Excluded | StateKind::CollectionGap) => {
-                let name = shell.formatter.state_name(kind);
-                let full = shell.formatter.text_with(
+                let name = shell_formatter.state_name(kind);
+                let full = shell_formatter.text_with(
                     Msg::TimelineStateLabel,
                     &[
                         Arg::State.with(&name),
-                        Arg::Duration.with(&shell.formatter.duration(state.span.duration())),
+                        Arg::Duration.with(&shell_formatter.duration(state.span.duration())),
                     ],
                 );
                 ui.block_text(
@@ -361,7 +361,7 @@ impl TodayScreen {
         segment: &Segment,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let p = ui.palette;
         let app = self.state.day.app(segment.app);
@@ -394,7 +394,7 @@ impl TodayScreen {
                             .ramp(ui, Ramp::Caption)
                             .text_color(p.text_secondary)
                             .tabular_figures()
-                            .child(shell.formatter.duration(segment.duration())),
+                            .child(shell_formatter.duration(segment.duration())),
                     ),
             )
             .children(segment.domain.as_deref().map(|domain| {
@@ -410,7 +410,7 @@ impl TodayScreen {
                             .flex_1()
                             .min_w(px(0.))
                             .whitespace_normal()
-                            .child(shell.formatter.rank_label(&domain_label(domain))),
+                            .child(shell_formatter.rank_label(&domain_label(domain))),
                     )
             }))
             .children(segment.visible_title().map(|title| {
@@ -445,8 +445,8 @@ impl TodayScreen {
                     .ramp(ui, Ramp::Caption)
                     .text_color(p.text_secondary)
                     .child(ui.category_mark(ui.swatch(p.category(category.color)), category.color))
-                    .child(shell.formatter.category_name(&category.name))
-                    .child(shell.formatter.classification(
+                    .child(shell_formatter.category_name(&category.name))
+                    .child(shell_formatter.classification(
                         &self.state.day,
                         &segment.source,
                         SourceText::WithCategory(&category.name),
@@ -460,7 +460,7 @@ impl TodayScreen {
         block: &MainBlock,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         if matches!(block, MainBlock::Active { .. })
             && let Some(segment) = self
@@ -477,7 +477,7 @@ impl TodayScreen {
             MainBlock::Active { category, .. } => self.category_chip(ui, *category, cx),
             MainBlock::State(state) => div()
                 .ramp(ui, Ramp::BodyStrong)
-                .child(shell.formatter.state_name(state.kind)),
+                .child(shell_formatter.state_name(state.kind)),
         };
         div()
             .flex()
@@ -493,7 +493,7 @@ impl TodayScreen {
         span: TimeSpan,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         div()
             .flex()
@@ -506,6 +506,6 @@ impl TodayScreen {
                 self.clock_label(span.start(), cx),
                 self.clock_label(span.end(), cx)
             ))
-            .child(shell.formatter.duration(span.duration()))
+            .child(shell_formatter.duration(span.duration()))
     }
 }

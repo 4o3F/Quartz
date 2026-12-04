@@ -38,7 +38,7 @@ impl RulesScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         if !self.state.rule_import_text_input.take_dirty() {
             return;
@@ -47,7 +47,7 @@ impl RulesScreen {
             return;
         };
         let initial = session.text().to_owned();
-        let placeholder = shell.formatter.text(Msg::RulesImportTextPlaceholder);
+        let placeholder = shell_formatter.text(Msg::RulesImportTextPlaceholder);
         self.sync_rule_import_text_input(&initial, placeholder, window, cx);
     }
 
@@ -141,9 +141,9 @@ impl RulesScreen {
     }
 
     pub(super) fn preview_rule_import(&mut self, cx: &mut Context<Self>) {
-        let shell = self.context.read(cx).clone();
+        let shell_today = self.context.env.read(cx).today;
 
-        let today = shell.today;
+        let today = shell_today;
         let effect = self.state.rule_import.request_preview(today);
         self.run_rule_import_effect(effect, cx);
         cx.notify();
@@ -170,7 +170,7 @@ impl RulesScreen {
         effect: RuleImportEffect,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_link = self.context.env.read(cx).link.clone();
 
         match effect {
             RuleImportEffect::None => {}
@@ -189,7 +189,7 @@ impl RulesScreen {
                 request,
                 generation,
             } => {
-                let Some(link) = shell.link.clone() else {
+                let Some(link) = shell_link.clone() else {
                     self.state.rule_import.apply_validation_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -212,7 +212,7 @@ impl RulesScreen {
                 buffer_generation,
                 preview_generation,
             } => {
-                let Some(link) = shell.link.clone() else {
+                let Some(link) = shell_link.clone() else {
                     self.state.rule_import.apply_preview_finished(
                         buffer_generation,
                         preview_generation,
@@ -264,7 +264,7 @@ impl RulesScreen {
                 request,
                 generation,
             } => {
-                let Some(link) = shell.link.clone() else {
+                let Some(link) = shell_link.clone() else {
                     let _ = self.state.rule_import.apply_import_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -388,7 +388,7 @@ impl RulesScreen {
         busy: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -416,13 +416,13 @@ impl RulesScreen {
                         div()
                             .ramp(ui, Ramp::Subtitle)
                             .text_color(palette.text_primary)
-                            .child(shell.formatter.text(Msg::RulesImportTitle)),
+                            .child(shell_formatter.text(Msg::RulesImportTitle)),
                     )
                     .child(
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(palette.text_secondary)
-                            .child(shell.formatter.text(Msg::RulesEditorFormat)),
+                            .child(shell_formatter.text(Msg::RulesEditorFormat)),
                     ),
             )
     }
@@ -433,7 +433,7 @@ impl RulesScreen {
         target: &ImportTarget,
         cx: &gpui_kit::App,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         match target {
@@ -461,17 +461,16 @@ impl RulesScreen {
                                 .flex_1()
                                 .min_w(px(0.))
                                 .ramp(ui, Ramp::Body)
-                                .child(shell.formatter.text(msg)),
+                                .child(shell_formatter.text(msg)),
                         )
                         .into_any_element(),
                 )
             }
             ImportTarget::Resolved(plan) => {
                 let message = match plan.action {
-                    ImportAction::Create => shell
-                        .formatter
+                    ImportAction::Create => shell_formatter
                         .text_with(Msg::RulesImportPlanCreate, &[Arg::Name.with(&plan.key)]),
-                    ImportAction::Replace { base_version } => shell.formatter.text_with(
+                    ImportAction::Replace { base_version } => shell_formatter.text_with(
                         Msg::RulesImportPlanReplace,
                         &[
                             Arg::Name.with(&plan.key),
@@ -489,7 +488,7 @@ impl RulesScreen {
                                 InfoBarStyle::Info
                             },
                             title: matches!(plan.action, ImportAction::Replace { .. })
-                                .then_some(shell.formatter.text(Msg::RulesImportReplaceTitle))
+                                .then_some(shell_formatter.text(Msg::RulesImportReplaceTitle))
                                 .as_deref(),
                             body: &message,
                             code: None,
@@ -510,7 +509,7 @@ impl RulesScreen {
         session: &RuleImportSession,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let mut notices = Vec::new();
@@ -545,11 +544,11 @@ impl RulesScreen {
                                     .gap(space.xxs)
                                     .child(
                                         div().ramp(ui, Ramp::BodyStrong).child(
-                                            shell.formatter.text(Msg::RulesEditorStaleTitle),
+                                            shell_formatter.text(Msg::RulesEditorStaleTitle),
                                         ),
                                     )
                                     .child(div().ramp(ui, Ramp::Body).child(
-                                        shell.formatter.text_with(
+                                        shell_formatter.text_with(
                                             Msg::RulesImportStaleMessage,
                                             &[Arg::Value.with(&current_version.to_string())],
                                         ),
@@ -560,7 +559,7 @@ impl RulesScreen {
                         ui.accent_button(
                             "rule-import-reload-stale",
                             Density::Compact,
-                            ButtonContent::Label(shell.formatter.text(Msg::RulesActionReload)),
+                            ButtonContent::Label(shell_formatter.text(Msg::RulesActionReload)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.reload_rule_import_stale(cx);
@@ -605,7 +604,7 @@ impl RulesScreen {
                             .flex_1()
                             .min_w(px(0.))
                             .gap(space.xxs)
-                            .child(div().ramp(ui, Ramp::Body).child(shell.formatter.text(msg)))
+                            .child(div().ramp(ui, Ramp::Body).child(shell_formatter.text(msg)))
                             .child(
                                 div()
                                     .ramp(ui, Ramp::Caption)
@@ -627,7 +626,7 @@ impl RulesScreen {
         session: &RuleImportSession,
         cx: &Context<Self>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -636,9 +635,9 @@ impl RulesScreen {
         let importing = session.importing == MutationActivity::Busy;
 
         let import_label = if importing {
-            shell.formatter.text(Msg::RulesImportActionImporting)
+            shell_formatter.text(Msg::RulesImportActionImporting)
         } else {
-            shell.formatter.text(Msg::RulesImportActionImport)
+            shell_formatter.text(Msg::RulesImportActionImport)
         };
         let import_content = ButtonContent::Label(import_label);
         let import_btn = if can_import {
@@ -657,7 +656,7 @@ impl RulesScreen {
         };
 
         let preview_content =
-            ButtonContent::IconLabel(IconName::Eye, shell.formatter.text(Msg::RulesImportPreview));
+            ButtonContent::IconLabel(IconName::Eye, shell_formatter.text(Msg::RulesImportPreview));
         let preview_btn = if can_preview {
             ui.button("rule-import-preview", Density::Standard, preview_content)
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -667,7 +666,7 @@ impl RulesScreen {
             ui.disabled_button("rule-import-preview", Density::Standard, preview_content)
         };
 
-        let cancel_content = ButtonContent::Label(shell.formatter.text(Msg::RulesActionCancel));
+        let cancel_content = ButtonContent::Label(shell_formatter.text(Msg::RulesActionCancel));
         let cancel_btn = if importing {
             ui.disabled_button("rule-import-cancel", Density::Standard, cancel_content)
         } else {
@@ -682,7 +681,7 @@ impl RulesScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.text_tertiary)
-                    .child(shell.formatter.text(Msg::RulesPreviewHintValidateFirst))
+                    .child(shell_formatter.text(Msg::RulesPreviewHintValidateFirst))
             });
 
         div()

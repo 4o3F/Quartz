@@ -13,7 +13,7 @@ impl EventEmitter<WeekEvent> for WeekScreen {}
 
 impl AppShell {
     pub(in crate::app::shell) fn new_week(
-        context: Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
         cx: &mut Context<Self>,
     ) -> Entity<WeekScreen> {

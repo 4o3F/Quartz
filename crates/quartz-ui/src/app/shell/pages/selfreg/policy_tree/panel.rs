@@ -22,9 +22,10 @@ impl PolicyTreeView<'_> {
         placement: PanelPlacement,
         cx: &Context<SelfRegScreen>,
     ) -> Option<Stateful<Div>> {
-        let shell = self.context.read(cx).clone();
+        let shell_page = self.context.nav.read(cx).page;
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        if !(shell.page == crate::app::shell::Page::SelfReg) || !self.selfreg_visible(cx) {
+        if !(shell_page == crate::app::shell::Page::SelfReg) || !self.selfreg_visible(cx) {
             return None;
         }
         let PolicyPanel::Settle(object) = self.selfreg.policies().panel().as_ref()? else {
@@ -43,17 +44,15 @@ impl PolicyTreeView<'_> {
             .policies()
             .review_day()
             .as_ref()
-            .map(|d| shell.formatter.month_day(d.date))
+            .map(|d| shell_formatter.month_day(d.date))
             .unwrap_or_default();
         let title = if early {
-            shell.formatter.text(Msg::PolicyEarlyTitle)
+            shell_formatter.text(Msg::PolicyEarlyTitle)
         } else {
-            shell
-                .formatter
-                .text_with(Msg::PolicySettleTitle, &[Arg::Value.with(&date)])
+            shell_formatter.text_with(Msg::PolicySettleTitle, &[Arg::Value.with(&date)])
         };
         let subtitle = if early {
-            shell.formatter.text_with(
+            shell_formatter.text_with(
                 Msg::PolicyEarlySubtitle,
                 &[
                     Arg::Value.with(&date),
@@ -61,7 +60,7 @@ impl PolicyTreeView<'_> {
                 ],
             )
         } else {
-            shell.formatter.text_with(
+            shell_formatter.text_with(
                 Msg::PolicySettleSubtitle,
                 &[Arg::Count.with(&policies.len().to_string())],
             )
@@ -72,7 +71,7 @@ impl PolicyTreeView<'_> {
                 InfoBarOptions {
                     style: InfoBarStyle::Info,
                     title: None,
-                    body: &shell.formatter.text(Msg::PolicyEarlyNotice),
+                    body: &shell_formatter.text(Msg::PolicyEarlyNotice),
                     code: None,
                     page: false,
                 },
@@ -110,9 +109,7 @@ impl PolicyTreeView<'_> {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
                     .child(
-                        shell
-                            .formatter
-                            .text_with(Msg::PolicyUnselected, &[Arg::Name.with(name)]),
+                        shell_formatter.text_with(Msg::PolicyUnselected, &[Arg::Name.with(name)]),
                     ),
             );
         }
@@ -120,7 +117,7 @@ impl PolicyTreeView<'_> {
             content = content.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Critical,
-                    title: Some(&shell.formatter.text(Msg::SelfregPageError)),
+                    title: Some(&shell_formatter.text(Msg::SelfregPageError)),
                     body: &error.code().to_string(),
                     code: None,
                     page: false,
@@ -134,7 +131,7 @@ impl PolicyTreeView<'_> {
             .button_in_state(
                 "policy-confirm-settle",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(Msg::PolicyConfirmSettle)),
+                ButtonContent::Label(shell_formatter.text(Msg::PolicyConfirmSettle)),
                 crate::app::widgets::ButtonStyle::Accent,
                 if enabled {
                     ControlState::Rest
@@ -151,7 +148,7 @@ impl PolicyTreeView<'_> {
                 ui.button(
                     "policy-settle-later",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::PolicyLater)),
+                    ButtonContent::Label(shell_formatter.text(Msg::PolicyLater)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !this.policy_model().busy() {
@@ -191,7 +188,7 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         if policy.group.is_some() {
             let id = policy.definition.id.clone();
@@ -210,7 +207,7 @@ impl PolicyTreeView<'_> {
                     ui.button(
                         ("group-over-preview", index),
                         Density::Compact,
-                        ButtonContent::Label(shell.formatter.text(Msg::PolicyExtinguish)),
+                        ButtonContent::Label(shell_formatter.text(Msg::PolicyExtinguish)),
                     )
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.preview_extinguish(id.clone(), cx)),
@@ -222,7 +219,7 @@ impl PolicyTreeView<'_> {
         if policy.failed {
             return div()
                 .child(policy.definition.name.clone())
-                .child(shell.formatter.text(Msg::PolicyGroupFailed))
+                .child(shell_formatter.text(Msg::PolicyGroupFailed))
                 .into_any_element();
         }
         let mut row = div()
@@ -245,10 +242,8 @@ impl PolicyTreeView<'_> {
                             .text_color(ui.palette.text_secondary)
                             .child(format!(
                                 "{} · {}",
-                                shell.formatter.text(kind_msg(policy.definition.kind)),
-                                shell
-                                    .formatter
-                                    .text(evaluation_msg(&policy.definition.evaluation))
+                                shell_formatter.text(kind_msg(policy.definition.kind)),
+                                shell_formatter.text(evaluation_msg(&policy.definition.evaluation))
                             )),
                     ),
             );
@@ -261,11 +256,11 @@ impl PolicyTreeView<'_> {
             .unwrap_or_default();
         if policy.frozen_on(&date) {
             return row
-                .child(shell.formatter.text(Msg::PolicyFreezeFrozen))
+                .child(shell_formatter.text(Msg::PolicyFreezeFrozen))
                 .into_any_element();
         }
         if policy.thaw_on(&date) {
-            row = row.child(shell.formatter.text(Msg::PolicyFreezeThaw));
+            row = row.child(shell_formatter.text(Msg::PolicyFreezeThaw));
         }
         let suggestion = self
             .selfreg
@@ -289,7 +284,7 @@ impl PolicyTreeView<'_> {
                 } else {
                     crate::app::widgets::ChipTone::Accent
                 },
-                shell.formatter.text(if unknown {
+                shell_formatter.text(if unknown {
                     Msg::PolicySuggestUnknown
                 } else {
                     Msg::PolicySuggestMet
@@ -301,16 +296,14 @@ impl PolicyTreeView<'_> {
                 }),
             )));
             let evidence = if unknown {
-                shell.formatter.text(Msg::PolicyEvidenceMissing)
+                shell_formatter.text(Msg::PolicyEvidenceMissing)
             } else {
-                shell.formatter.text_with(
+                shell_formatter.text_with(
                     self.state
                         .suggestion_caption
                         .unwrap_or(Msg::SelfregEvidenceDuration),
                     &[Arg::Duration.with(
-                        &shell
-                            .formatter
-                            .whole_minutes(s.evidence.duration_ms.div_ceil(60_000)),
+                        &shell_formatter.whole_minutes(s.evidence.duration_ms.div_ceil(60_000)),
                     )],
                 )
             };
@@ -332,7 +325,7 @@ impl PolicyTreeView<'_> {
             && policy.strength > 0
             && !policy.thaw_on(&date)
         {
-            row = row.child(shell.formatter.text(Msg::PolicyStrengthenReset));
+            row = row.child(shell_formatter.text(Msg::PolicyStrengthenReset));
         }
         let control = ui.segmented_in_state(
             "policy-results",
@@ -348,7 +341,7 @@ impl PolicyTreeView<'_> {
                     wire::selfreg::PolicyCheckResult::Unknown => "policy-result-unknown",
                 },
                 value: Some(result),
-                label: shell.formatter.text(result_msg(result)),
+                label: shell_formatter.text(result_msg(result)),
             }),
             selected,
             SegmentOptions {
@@ -390,7 +383,7 @@ impl PolicyTreeView<'_> {
                 ui.button(
                     "policy-settle-preview-extinguish",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::PolicyExtinguish)),
+                    ButtonContent::Label(shell_formatter.text(Msg::PolicyExtinguish)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.preview_extinguish(id.clone(), cx);
@@ -407,13 +400,13 @@ impl PolicyTreeView<'_> {
         ui: &Widgets<'_>,
         cx: &Context<SelfRegScreen>,
     ) -> crate::app::widgets::Button {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         ui.icon_button(
             "close-policy-panel",
             Density::Standard,
             IconName::Close,
-            shell.formatter.text(Msg::SelfregClose),
+            shell_formatter.text(Msg::SelfregClose),
             ControlState::Rest,
         )
         .on_click(cx.listener(|this, _, _, cx| {
@@ -434,9 +427,10 @@ impl PolicyTreeView<'_> {
         ui: &Widgets<'_>,
         cx: &Context<SelfRegScreen>,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_page = self.context.nav.read(cx).page;
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        if !(shell.page == crate::app::shell::Page::SelfReg) {
+        if !(shell_page == crate::app::shell::Page::SelfReg) {
             return None;
         }
         if matches!(
@@ -461,7 +455,7 @@ impl PolicyTreeView<'_> {
         let mut body = div().flex().flex_col().gap(ui.metrics.space.m).child(
             div()
                 .text_color(ui.palette.text_secondary)
-                .child(shell.formatter.text(Msg::PolicyExtinguishBody)),
+                .child(shell_formatter.text(Msg::PolicyExtinguishBody)),
         );
         let mut affected = div()
             .flex()
@@ -505,7 +499,7 @@ impl PolicyTreeView<'_> {
                                 .child(format!(
                                     "{} {}",
                                     policy.internalized_days,
-                                    shell.formatter.text(Msg::PolicyDays)
+                                    shell_formatter.text(Msg::PolicyDays)
                                 )),
                         ),
                 );
@@ -529,8 +523,7 @@ impl PolicyTreeView<'_> {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_tertiary)
                     .child(
-                        shell
-                            .formatter
+                        shell_formatter
                             .text_with(Msg::PolicyPreviewTime, &[Arg::Value.with(&time)]),
                     ),
             );
@@ -539,7 +532,7 @@ impl PolicyTreeView<'_> {
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
                     title: None,
-                    body: &shell.formatter.text(Msg::PolicyExpired),
+                    body: &shell_formatter.text(Msg::PolicyExpired),
                     code: None,
                     page: false,
                 },
@@ -549,12 +542,12 @@ impl PolicyTreeView<'_> {
         }
         let object = object.clone();
         let label = if valid {
-            shell.formatter.text_with(
+            shell_formatter.text_with(
                 Msg::PolicyExtinguishCount,
                 &[Arg::Count.with(&ids.len().to_string())],
             )
         } else {
-            shell.formatter.text(Msg::AdjudicatePreviewAgain)
+            shell_formatter.text(Msg::AdjudicatePreviewAgain)
         };
         let primary = ui
             .accent_button(
@@ -583,7 +576,7 @@ impl PolicyTreeView<'_> {
             ui.button(
                 "policy-cancel-extinguish",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
+                ButtonContent::Label(shell_formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.policy_model().busy() {
@@ -595,7 +588,7 @@ impl PolicyTreeView<'_> {
         ];
         Some(
             ui.dialog_smoke(ui.dialog(
-                &shell.formatter.text(Msg::PolicyExtinguishTitle),
+                &shell_formatter.text(Msg::PolicyExtinguishTitle),
                 body,
                 actions,
             ))

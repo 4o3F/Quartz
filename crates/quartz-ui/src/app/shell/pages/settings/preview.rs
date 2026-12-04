@@ -8,12 +8,12 @@ impl crate::app::shell::pages::settings::SettingsScreen {
         autostart: wire::settings::AutostartEnabled,
         cx: &gpui_kit::App,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let crate::model::SettingsEffect::LoadSettings { generation } = self.settings.open() else {
             unreachable!("opening SettingsPage emits LoadSettings");
         };
-        let ui_language = if shell.formatter.language() == quartz_i18n::Language::SimplifiedChinese
+        let ui_language = if shell_formatter.language() == quartz_i18n::Language::SimplifiedChinese
         {
             wire::state::UiLanguage::SimplifiedChinese
         } else {

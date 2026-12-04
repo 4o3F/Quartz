@@ -13,8 +13,7 @@ use crate::app::{
 
 #[derive(Debug)]
 pub(crate) struct RulesScreen {
-    pub(in crate::app::shell) context:
-        gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+    pub(in crate::app::shell) context: crate::app::shell::shell_context::PageContext,
     pub(super) state: RulesState,
     pub(super) categories: gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
     pub(super) app_icons: gpui_kit::Entity<crate::app::shell::app_icons::AppIcons>,
@@ -26,20 +25,12 @@ pub(crate) struct RulesScreen {
 
 impl RulesScreen {
     pub(in crate::app::shell) fn new(
-        context: gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         app_icons: gpui_kit::Entity<crate::app::shell::app_icons::AppIcons>,
         categories: gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&context, |_, context, cx| {
-            if crate::app::shell::shell_context::should_refresh_page(
-                context.read(cx).page,
-                crate::app::shell::Page::Rules,
-            ) {
-                cx.notify();
-            }
-        })
-        .detach();
+        context.observe(crate::app::shell::Page::Rules, cx);
 
         cx.observe(&categories, |_, _, cx| cx.notify()).detach();
         cx.observe(&app_icons, |_, _, cx| cx.notify()).detach();
@@ -62,6 +53,7 @@ impl RulesScreen {
     pub(in crate::app::shell) fn can_leave(
         &self,
         target: Page,
+        _: crate::app::shell::page_lifecycle::LeaveDecision,
         cx: &mut Context<Self>,
     ) -> crate::app::shell::page_lifecycle::LeaveOutcome {
         let outcome = self.state.leave_outcome(target);
@@ -98,13 +90,15 @@ impl RulesScreen {
 
 impl Render for RulesScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_tokens = self.context.env.read(cx).tokens.clone();
+        let shell_mode = self.context.env.read(cx).mode;
+        let shell_text_scale = self.context.env.read(cx).text_scale;
 
         self.sync_rule_editor_inputs_if_needed(window, cx);
         self.sync_rule_import_input_if_needed(window, cx);
         self.sync_unclassified_search_input_if_needed(window, cx);
-        let tokens = shell.tokens.clone();
-        let ui = Widgets::new(&tokens, shell.mode, shell.text_scale);
+        let tokens = shell_tokens;
+        let ui = Widgets::new(&tokens, shell_mode, shell_text_scale);
         div()
             .flex()
             .flex_col()
@@ -125,5 +119,21 @@ impl RulesScreen {
         self.state.rule_editor_validate_task = None;
         self.state.rule_import_validate_task = None;
         self.state.unclassified_query_task = None;
+    }
+}
+
+impl RulesScreen {
+    pub(in crate::app::shell) fn panel_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
+        self.categories.read(cx).focus().clone()
+    }
+    pub(in crate::app::shell) fn dismiss_panel_transient(
+        &mut self,
+        _: crate::app::shell::side_panel::SidePanel,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.categories
+            .update(cx, |store, cx| store.cancel_editor(cx));
+        cx.notify();
+        true
     }
 }

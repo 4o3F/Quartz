@@ -107,7 +107,7 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let state = self.state.delete_related.as_ref()?;
         let subject = match &state.request.subject {
@@ -119,12 +119,10 @@ impl TodayScreen {
             .day_snapshot()
             .and_then(|snapshot| snapshot.locale)
             .map(|locale| locale.hour_cycle);
-        let start = shell
-            .formatter
+        let start = shell_formatter
             .backup_timestamp(state.request.start_utc_ms, &zone, hour_cycle)
             .unwrap_or_default();
-        let end = shell
-            .formatter
+        let end = shell_formatter
             .backup_timestamp(state.request.end_utc_ms, &zone, hour_cycle)
             .unwrap_or_default();
         let range = format!("{start} – {end}");
@@ -132,14 +130,14 @@ impl TodayScreen {
             .flex()
             .flex_col()
             .gap(ui.metrics.space.m)
-            .child(shell.formatter.text_with(
+            .child(shell_formatter.text_with(
                 Msg::TodayDetailsDeletePrompt,
                 &[Arg::Name.with(subject), Arg::Range.with(&range)],
             ))
             .children(state.error.as_ref().map(|_| {
                 div()
                     .text_color(ui.palette.text_primary)
-                    .child(shell.formatter.text(Msg::TodayDetailsDeleteFailed))
+                    .child(shell_formatter.text(Msg::TodayDetailsDeleteFailed))
             }));
         let control = if state.busy {
             ControlState::Disabled
@@ -150,7 +148,7 @@ impl TodayScreen {
             .button_in_state(
                 "details-delete-cancel",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(Msg::SettingsCancel)),
+                ButtonContent::Label(shell_formatter.text(Msg::SettingsCancel)),
                 ButtonStyle::Standard,
                 control,
             )
@@ -169,14 +167,14 @@ impl TodayScreen {
             .button_in_state(
                 "details-delete-confirm",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(Msg::TodayDetailsDeleteConfirm)),
+                ButtonContent::Label(shell_formatter.text(Msg::TodayDetailsDeleteConfirm)),
                 ButtonStyle::Danger,
                 control,
             )
             .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_related(cx)));
         Some(
             ui.dialog_smoke(ui.dialog(
-                &shell.formatter.text(Msg::TodayDetailsDeleteTitle),
+                &shell_formatter.text(Msg::TodayDetailsDeleteTitle),
                 content,
                 [cancel, confirm],
             ))

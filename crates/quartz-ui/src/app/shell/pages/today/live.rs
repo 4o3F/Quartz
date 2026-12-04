@@ -36,7 +36,7 @@ impl TodayScreen {
         self.format_local_clock(local, cx)
     }
     pub(super) fn clock_utc(&self, utc: i64, cx: &gpui_kit::App) -> String {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let local = self
             .state
@@ -59,14 +59,14 @@ impl TodayScreen {
         {
             Some(quartz_schema::state::HourCycle::H12) => {
                 let hour = local.hour();
-                shell.formatter.text_with(
+                shell_formatter.text_with(
                     Msg::DetailsClockTwelve,
                     &[
                         crate::format::Arg::Hours
                             .with(&if hour % 12 == 0 { 12 } else { hour % 12 }.to_string()),
                         crate::format::Arg::Minutes.with(&format!("{:02}", local.minute())),
                         crate::format::Arg::Value.with(&seconds),
-                        crate::format::Arg::Name.with(&shell.formatter.text(if hour < 12 {
+                        crate::format::Arg::Name.with(&shell_formatter.text(if hour < 12 {
                             Msg::ClockMorning
                         } else {
                             Msg::ClockAfternoon
@@ -80,7 +80,7 @@ impl TodayScreen {
         }
     }
     fn format_local_clock(&self, local: jiff::civil::Time, cx: &gpui_kit::App) -> String {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         match self
             .live
@@ -90,13 +90,13 @@ impl TodayScreen {
         {
             Some(quartz_schema::state::HourCycle::H12) => {
                 let hour = local.hour();
-                shell.formatter.text_with(
+                shell_formatter.text_with(
                     Msg::ClockTwelve,
                     &[
                         crate::format::Arg::Hours
                             .with(&if hour % 12 == 0 { 12 } else { hour % 12 }.to_string()),
                         crate::format::Arg::Minutes.with(&format!("{:02}", local.minute())),
-                        crate::format::Arg::Name.with(&shell.formatter.text(if hour < 12 {
+                        crate::format::Arg::Name.with(&shell_formatter.text(if hour < 12 {
                             Msg::ClockMorning
                         } else {
                             Msg::ClockAfternoon
@@ -189,10 +189,10 @@ impl TodayScreen {
     }
     /// Reloads the active page after a hidden resident window becomes visible again.
     pub(crate) fn on_shown(&mut self, cx: &mut Context<Self>) {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
         if matches!(self.state.day.source(), DaySource::Live(_))
-            && shell.panel == Some(crate::app::shell::side_panel::SidePanel::Annotation)
+            && shell_panel == Some(crate::app::shell::side_panel::SidePanel::Annotation)
         {
             self.on_annotations_day_changed(self.state.day.date(), cx);
         }
@@ -394,7 +394,7 @@ impl TodayScreen {
         cx.notify();
     }
     pub(super) fn stop_bar(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let snapshot = self.day_snapshot()?;
         if snapshot.recording {
@@ -402,14 +402,14 @@ impl TodayScreen {
         }
         let reason = snapshot.stop_reason?;
         let critical = reason == StopReason::PersistenceFailed;
-        let title = shell.formatter.text(if critical {
+        let title = shell_formatter.text(if critical {
             Msg::TodayWriteFailedTitle
         } else if reason == StopReason::Paused {
             Msg::StopPaused
         } else {
             Msg::StopTitle
         });
-        let message = shell.formatter.text(if critical {
+        let message = shell_formatter.text(if critical {
             Msg::TodayWriteFailedBody
         } else if reason == StopReason::Paused {
             Msg::TodayPausedBody
@@ -417,7 +417,7 @@ impl TodayScreen {
             stop_reason_msg(reason)
         });
         let message = if reason == StopReason::Paused && self.live.is_none() {
-            shell.formatter.text_with(
+            shell_formatter.text_with(
                 Msg::TodayPausedScheduled,
                 &[crate::format::Arg::Value.with("15:30")],
             )
@@ -430,7 +430,7 @@ impl TodayScreen {
                 Density::Compact,
                 ButtonContent::DesignIconLabel(
                     crate::app::icons::DesignIcon::Play,
-                    shell.formatter.text(Msg::Resume),
+                    shell_formatter.text(Msg::Resume),
                 ),
             )
             .on_click(cx.listener(|this, _, _, cx| this.resume(cx)))
@@ -485,7 +485,7 @@ impl TodayScreen {
         }
     }
     pub(super) fn action_notice(&self, ui: &Widgets<'_>, cx: &gpui_kit::App) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let failure = self.live.as_ref()?.actions.failure.as_ref()?;
         Some(
@@ -495,7 +495,7 @@ impl TodayScreen {
                 .flex_col()
                 .gap(ui.metrics.space.xs)
                 .ramp(ui, Ramp::Body)
-                .child(failure.action.message(shell.formatter))
+                .child(failure.action.message(shell_formatter))
                 .child(
                     div()
                         .ramp(ui, Ramp::Caption)
@@ -512,11 +512,11 @@ impl TodayScreen {
         frame: &Frame<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         if let Some(error) = self.day_failure() {
-            let title = shell.formatter.text(Msg::DayFailedTitle);
-            let message = shell.formatter.text(if error.is_busy() {
+            let title = shell_formatter.text(Msg::DayFailedTitle);
+            let message = shell_formatter.text(if error.is_busy() {
                 Msg::DayBusy
             } else {
                 Msg::DayFailedMessage
@@ -535,7 +535,7 @@ impl TodayScreen {
                         ui.button(
                             "retry-day",
                             Density::Compact,
-                            ButtonContent::Label(shell.formatter.text(Msg::RetryDay)),
+                            ButtonContent::Label(shell_formatter.text(Msg::RetryDay)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.retry_day(cx)))
                         .into_any_element(),
@@ -551,12 +551,12 @@ impl TodayScreen {
         let snapshot = self.day_snapshot()?;
         if self.state.day.summary().active.is_zero() && self.state.day.pending_ranges().is_empty() {
             let today = self.state.day.date() == snapshot.logical_date;
-            let title = shell.formatter.text(if today {
+            let title = shell_formatter.text(if today {
                 Msg::EmptyTodayTitle
             } else {
                 Msg::EmptyPastTitle
             });
-            let description = shell.formatter.text(if today {
+            let description = shell_formatter.text(if today {
                 Msg::EmptyTodayMessage
             } else {
                 Msg::EmptyPastMessage
@@ -569,13 +569,13 @@ impl TodayScreen {
                             .rounded_full()
                             .bg(ui.palette.status_success),
                     )
-                    .child(shell.formatter.text(Msg::LinkRecording))
+                    .child(shell_formatter.text(Msg::LinkRecording))
                     .into_any_element()
             } else {
                 ui.accent_button(
                     "empty-go-today",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::GoToday)),
+                    ButtonContent::Label(shell_formatter.text(Msg::GoToday)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(snapshot) = this.day_snapshot() {
@@ -698,7 +698,7 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &gpui_kit::App,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let visible = self
             .live
@@ -712,7 +712,7 @@ impl TodayScreen {
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_secondary)
                 .child(ui.ring(RingSize::Small, RingTone::Muted))
-                .child(shell.formatter.text(Msg::DayUpdating))
+                .child(shell_formatter.text(Msg::DayUpdating))
                 .into_any_element()
         })
     }

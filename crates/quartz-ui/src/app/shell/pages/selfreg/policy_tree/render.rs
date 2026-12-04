@@ -20,13 +20,13 @@ impl PolicyTreeView<'_> {
         head: AnyElement,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
         let mut has_banners = false;
         if self.selfreg.page_error().is_some() || self.selfreg.conflicted() {
             has_banners = true;
-            let title = shell.formatter.text(if self.selfreg.conflicted() {
+            let title = shell_formatter.text(if self.selfreg.conflicted() {
                 Msg::FocusStateChanged
             } else {
                 Msg::FocusLoadFailure
@@ -40,7 +40,7 @@ impl PolicyTreeView<'_> {
                             InfoBarStyle::Critical
                         },
                         title: Some(&title),
-                        body: &shell.formatter.text(Msg::SettingsLoadFailedMessage),
+                        body: &shell_formatter.text(Msg::SettingsLoadFailedMessage),
                         code: None,
                         page: true,
                     },
@@ -59,7 +59,7 @@ impl PolicyTreeView<'_> {
         }
         let mut page = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
         if !self.selfreg_visible(cx) {
-            page = page.child(shell.formatter.text(Msg::SelfregPageDisabled));
+            page = page.child(shell_formatter.text(Msg::SelfregPageDisabled));
         } else if self.selfreg.page_loading() && self.selfreg.loaded_version().is_none() {
             page = page.child(
                 ui.card()
@@ -85,13 +85,13 @@ impl PolicyTreeView<'_> {
         ui: &Widgets<'_>,
         cx: &Context<SelfRegScreen>,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         div().child(
             ui.accent_button(
                 "policy-open-settle",
                 Density::Standard,
-                ButtonContent::Label(shell.formatter.text(if self.selfreg.policy_early() {
+                ButtonContent::Label(shell_formatter.text(if self.selfreg.policy_early() {
                     Msg::PolicyEarlySettle
                 } else {
                     Msg::SelfregSettle
@@ -101,7 +101,7 @@ impl PolicyTreeView<'_> {
         )
     }
     pub(super) fn render_policy_banner(&self, ui: &Widgets<'_>, cx: &gpui_kit::App) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let lit = self.selfreg.policies().lit_today();
         let live_lit = self.selfreg.snapshot().as_ref().and_then(|snapshot| {
@@ -139,17 +139,17 @@ impl PolicyTreeView<'_> {
                 } else {
                     InfoBarStyle::Info
                 },
-                title: Some(&shell.formatter.text(if lit {
+                title: Some(&shell_formatter.text(if lit {
                     Msg::PolicyLitTitle
                 } else {
                     Msg::PolicyNotLitTitle
                 })),
                 body: &if lit && name.is_empty() {
-                    shell.formatter.text(Msg::PolicyLitBodyUnknown)
+                    shell_formatter.text(Msg::PolicyLitBodyUnknown)
                 } else if !lit && self.selfreg.policy_parent().is_none() {
-                    shell.formatter.text(Msg::PolicyNotLitRootBody)
+                    shell_formatter.text(Msg::PolicyNotLitRootBody)
                 } else {
-                    shell.formatter.text_with(
+                    shell_formatter.text_with(
                         if lit {
                             Msg::PolicyLitBody
                         } else {
@@ -167,14 +167,15 @@ impl PolicyTreeView<'_> {
     }
 
     pub(super) fn render_policy_tree(&self, ui: &Widgets<'_>, cx: &Context<SelfRegScreen>) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_arrangement = self.context.nav.read(cx).arrangement;
 
         let library = self.render_policy_library(ui, cx);
         if self.selfreg.policies().rows().is_empty() {
             let empty = ui.card().p(ui.metrics.rhythm.card_padding).child(ui.empty(
                 EmptyOptions {
-                    title: &shell.formatter.text(Msg::PolicyEmptyTitle),
-                    description: Some(&shell.formatter.text(Msg::PolicyEmptyBody)),
+                    title: &shell_formatter.text(Msg::PolicyEmptyTitle),
+                    description: Some(&shell_formatter.text(Msg::PolicyEmptyBody)),
                     compact: true,
                 },
                 ui.design_icon(
@@ -193,7 +194,7 @@ impl PolicyTreeView<'_> {
         }
         ui.master_detail_region_with_width(
             380.,
-            shell.arrangement,
+            shell_arrangement,
             CompactPane::Master,
             div()
                 .flex()
@@ -205,10 +206,10 @@ impl PolicyTreeView<'_> {
         )
     }
     fn policy_metadata(&self, policy: &wire::selfreg::PolicyState, cx: &gpui_kit::App) -> String {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         if let Some(group) = &policy.group {
-            return shell.formatter.text_with(
+            return shell_formatter.text_with(
                 Msg::PolicyGroupMeta,
                 &[
                     Arg::Count.with(&group.members.len().to_string()),
@@ -216,13 +217,13 @@ impl PolicyTreeView<'_> {
                 ],
             );
         }
-        shell.formatter.text_with(
+        shell_formatter.text_with(
             Msg::PolicyMeta,
             &[
                 Arg::Value.with(&format!(
                     "{} · {}",
-                    shell.formatter.text(kind_msg(policy.definition.kind)),
-                    shell.formatter.text(match policy.definition.evaluation {
+                    shell_formatter.text(kind_msg(policy.definition.kind)),
+                    shell_formatter.text(match policy.definition.evaluation {
                         wire::selfreg::PolicyEvaluationModeView::Manual => Msg::SelfregManual,
                         _ => Msg::SelfregAutomatic,
                     })
@@ -232,11 +233,11 @@ impl PolicyTreeView<'_> {
         )
     }
     fn render_lit_policies(&self, ui: &Widgets<'_>, cx: &Context<SelfRegScreen>) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let count = self.selfreg.policies().rows().len().to_string();
         let description = if let Some(parent) = self.selfreg.policy_parent() {
-            shell.formatter.text_with(
+            shell_formatter.text_with(
                 Msg::PolicyTreeSummary,
                 &[
                     Arg::Count.with(&count),
@@ -244,9 +245,7 @@ impl PolicyTreeView<'_> {
                 ],
             )
         } else {
-            shell
-                .formatter
-                .text_with(Msg::PolicyTreeRootSummary, &[Arg::Count.with(&count)])
+            shell_formatter.text_with(Msg::PolicyTreeRootSummary, &[Arg::Count.with(&count)])
         };
         let mut list = div()
             .flex()
@@ -262,7 +261,7 @@ impl PolicyTreeView<'_> {
         ui.card_with(
             "policy-lit-card",
             CardOptions {
-                title: Some(&shell.formatter.text(Msg::PolicyLit)),
+                title: Some(&shell_formatter.text(Msg::PolicyLit)),
                 description: Some(&description),
                 list: true,
                 ..Default::default()
@@ -279,7 +278,7 @@ impl PolicyTreeView<'_> {
         row: &wire::selfreg::PolicyTreeRow,
         cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let policy = &row.policy;
         let selected = self.selfreg.policies().tree_selected().as_ref().or(self
@@ -306,7 +305,7 @@ impl PolicyTreeView<'_> {
             title = title.child(self.policy_chip(
                 ui,
                 ChipTone::Neutral,
-                shell.formatter.text(Msg::PolicyParent),
+                shell_formatter.text(Msg::PolicyParent),
                 Some(DesignIcon::Branch),
             ));
         }
@@ -318,7 +317,7 @@ impl PolicyTreeView<'_> {
             .is_some_and(|(event, snapshot)| event.logical_day.date == snapshot.logical_day.date);
         if self.selfreg.policies().lit_today() && (lit_today || self.policy_lit_today(policy)) {
             title =
-                title.child(ui.chip(ChipTone::Accent, shell.formatter.text(Msg::PolicyTodayLit)));
+                title.child(ui.chip(ChipTone::Accent, shell_formatter.text(Msg::PolicyTodayLit)));
         }
         title = title.child(self.policy_protection_chips(ui, policy, cx));
         let today = self.policy_today_chip(ui, policy, cx);
@@ -446,14 +445,14 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &gpui_kit::App,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         if let Some(day) = &self.selfreg.policies().review_day() {
             if policy.frozen_on(&day.date.to_string()) {
                 return ui
                     .chip(
                         ChipTone::Muted,
-                        shell.formatter.text(Msg::PolicyFreezeFrozen),
+                        shell_formatter.text(Msg::PolicyFreezeFrozen),
                     )
                     .into_any_element();
             }
@@ -471,7 +470,7 @@ impl PolicyTreeView<'_> {
                 return ui
                     .chip(
                         ChipTone::Neutral,
-                        shell.formatter.text(Msg::PolicyStrengthenReset),
+                        shell_formatter.text(Msg::PolicyStrengthenReset),
                     )
                     .into_any_element();
             }
@@ -546,15 +545,15 @@ impl PolicyTreeView<'_> {
                     )
                     .size(px(12.)),
                 )
-                .child(shell.formatter.text(label))
+                .child(shell_formatter.text(label))
                 .into_any_element()
         } else {
-            self.policy_chip(ui, tone, shell.formatter.text(label), Some(icon))
+            self.policy_chip(ui, tone, shell_formatter.text(label), Some(icon))
                 .into_any_element()
         }
     }
     fn render_policy_library(&self, ui: &Widgets<'_>, cx: &Context<SelfRegScreen>) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let new = ui
             .button(
@@ -562,7 +561,7 @@ impl PolicyTreeView<'_> {
                 Density::Compact,
                 ButtonContent::IconLabel(
                     IconName::Plus,
-                    shell.formatter.text(Msg::SelfregNewPolicy),
+                    shell_formatter.text(Msg::SelfregNewPolicy),
                 ),
             )
             .on_click(cx.listener(|this, _, window, cx| this.edit_policy(None, window, cx)));
@@ -590,7 +589,7 @@ impl PolicyTreeView<'_> {
                         ui.palette.text_disabled
                     },
                 ))
-                .child(shell.formatter.text(Msg::SelfregJoinTree))
+                .child(shell_formatter.text(Msg::SelfregJoinTree))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(write) = crate::app::shell::pages::selfreg::view::request_uuid()
                         .and_then(|uuid| this.light_write(id.clone(), uuid, cx))
@@ -634,13 +633,13 @@ impl PolicyTreeView<'_> {
                     .text_color(ui.palette.text_secondary)
                     .px(ui.metrics.space.xs)
                     .pb(ui.metrics.space.s)
-                    .child(shell.formatter.text(Msg::PolicyJoinReason)),
+                    .child(shell_formatter.text(Msg::PolicyJoinReason)),
             );
         }
         ui.card_with(
             "policy-library",
             CardOptions {
-                title: Some(&shell.formatter.text(Msg::SelfregLibrary)),
+                title: Some(&shell_formatter.text(Msg::SelfregLibrary)),
                 description: None,
                 list: true,
                 ..Default::default()
@@ -654,7 +653,7 @@ impl PolicyTreeView<'_> {
                 .text_color(ui.palette.text_secondary)
                 .px(ui.metrics.rhythm.card_padding)
                 .pb(ui.metrics.space.s)
-                .child(shell.formatter.text(Msg::PolicyLibraryHelp)),
+                .child(shell_formatter.text(Msg::PolicyLibraryHelp)),
         )
         .child(list)
         .child(
@@ -662,7 +661,7 @@ impl PolicyTreeView<'_> {
                 ui.button_in_state(
                     "new-policy-group",
                     Density::Compact,
-                    ButtonContent::Label(shell.formatter.text(Msg::PolicyGroupNew)),
+                    ButtonContent::Label(shell_formatter.text(Msg::PolicyGroupNew)),
                     crate::app::widgets::ButtonStyle::Subtle,
                     ControlState::Rest,
                 )
@@ -672,7 +671,7 @@ impl PolicyTreeView<'_> {
         .into_any_element()
     }
     fn render_policy_detail(&self, ui: &Widgets<'_>, cx: &Context<SelfRegScreen>) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let Some(policy) = self
             .selfreg
@@ -697,11 +696,11 @@ impl PolicyTreeView<'_> {
             .gap(ui.metrics.space.s)
             .child(ui.chip(
                 ChipTone::Neutral,
-                shell.formatter.text(kind_msg(policy.definition.kind)),
+                shell_formatter.text(kind_msg(policy.definition.kind)),
             ))
             .child(ui.chip(
                 ChipTone::Neutral,
-                shell.formatter.text(match policy.definition.evaluation {
+                shell_formatter.text(match policy.definition.evaluation {
                     wire::selfreg::PolicyEvaluationModeView::Manual => Msg::PolicyManualCheck,
                     _ => evaluation_msg(&policy.definition.evaluation),
                 }),
@@ -710,7 +709,7 @@ impl PolicyTreeView<'_> {
             chips = chips.child(self.policy_chip(
                 ui,
                 ChipTone::Neutral,
-                shell.formatter.text(Msg::PolicyParent),
+                shell_formatter.text(Msg::PolicyParent),
                 Some(DesignIcon::Branch),
             ));
         }
@@ -737,7 +736,7 @@ impl PolicyTreeView<'_> {
                     ui.palette.text_primary
                 },
             ))
-            .child(shell.formatter.text(if parent {
+            .child(shell_formatter.text(if parent {
                 Msg::PolicyParentSet
             } else {
                 Msg::SelfregParent
@@ -762,7 +761,7 @@ impl PolicyTreeView<'_> {
                 ui.button(
                     "policy-extinguish",
                     Density::Standard,
-                    ButtonContent::Label(shell.formatter.text(Msg::PolicyExtinguish)),
+                    ButtonContent::Label(shell_formatter.text(Msg::PolicyExtinguish)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.preview_extinguish(extinguish_id.clone(), cx)
@@ -784,7 +783,7 @@ impl PolicyTreeView<'_> {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
                     .text_right()
-                    .child(shell.formatter.text(reason)),
+                    .child(shell_formatter.text(reason)),
             );
         }
         let edit_id = policy.definition.id.clone();
@@ -819,7 +818,7 @@ impl PolicyTreeView<'_> {
                                     .text_color(ui.palette.text_secondary)
                                     .child(format!(
                                         "{} · {description}",
-                                        shell.formatter.text_with(
+                                        shell_formatter.text_with(
                                             Msg::PolicyStrengthenLevel,
                                             &[Arg::Count.with(&policy.strength.to_string())]
                                         )
@@ -856,7 +855,7 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &gpui_kit::App,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let rows = &self.selfreg.policies().rows();
         let children = rows
@@ -877,7 +876,7 @@ impl PolicyTreeView<'_> {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::PolicyAccumulated)),
+                    .child(shell_formatter.text(Msg::PolicyAccumulated)),
             )
             .child(
                 div()
@@ -893,7 +892,7 @@ impl PolicyTreeView<'_> {
                         div()
                             .ramp(ui, Ramp::BodyLarge)
                             .text_color(ui.palette.text_secondary)
-                            .child(shell.formatter.text(Msg::PolicyDays)),
+                            .child(shell_formatter.text(Msg::PolicyDays)),
                     ),
             );
         let mut stats = div()
@@ -924,7 +923,7 @@ impl PolicyTreeView<'_> {
                         .find(|row| row.policy.definition.id == *id)
                 })
                 .map(|row| row.policy.definition.name.clone())
-                .unwrap_or_else(|| shell.formatter.text(Msg::PolicyRoot));
+                .unwrap_or_else(|| shell_formatter.text(Msg::PolicyRoot));
             stats = stats.child(
                 div()
                     .flex()
@@ -933,7 +932,7 @@ impl PolicyTreeView<'_> {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(shell.formatter.text(Msg::PolicyLitOn)),
+                            .child(shell_formatter.text(Msg::PolicyLitOn)),
                     )
                     .child(format!("{date} · {parent}")),
             );
@@ -946,9 +945,9 @@ impl PolicyTreeView<'_> {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(shell.formatter.text(Msg::PolicyChildren)),
+                        .child(shell_formatter.text(Msg::PolicyChildren)),
                 )
-                .child(shell.formatter.text_with(
+                .child(shell_formatter.text_with(
                     Msg::PolicyChildCount,
                     &[Arg::Count.with(&children.to_string())],
                 )),
@@ -962,9 +961,9 @@ impl PolicyTreeView<'_> {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(shell.formatter.text(Msg::PolicyGroupMemberTitle)),
+                            .child(shell_formatter.text(Msg::PolicyGroupMemberTitle)),
                     )
-                    .child(shell.formatter.text_with(
+                    .child(shell_formatter.text_with(
                         Msg::PolicyChildCount,
                         &[Arg::Count.with(&group.members.len().to_string())],
                     )),
@@ -978,7 +977,7 @@ impl PolicyTreeView<'_> {
         policy: &wire::selfreg::PolicyState,
         cx: &gpui_kit::App,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut strip = div().flex().gap(px(2.));
         let states = self
@@ -1017,7 +1016,7 @@ impl PolicyTreeView<'_> {
                     .items_center()
                     .gap(ui.metrics.space.xs)
                     .child(self.policy_history_cell(ui, state))
-                    .child(shell.formatter.text(label)),
+                    .child(shell_formatter.text(label)),
             );
         }
         div()
@@ -1028,7 +1027,7 @@ impl PolicyTreeView<'_> {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(shell.formatter.text(Msg::PolicyRecent)),
+                    .child(shell_formatter.text(Msg::PolicyRecent)),
             )
             .child(strip)
             .child(legend.into_any_element())

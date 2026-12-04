@@ -50,10 +50,12 @@ impl SelfRegLayer {
 impl Render for SelfRegLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.page.update(cx, |page, cx| {
-            let shared = page.context.read(cx).clone();
+            let shared_tokens = page.context.env.read(cx).tokens.clone();
+            let shared_mode = page.context.env.read(cx).mode;
+            let shared_text_scale = page.context.env.read(cx).text_scale;
             page.sync_adjudication(window, cx);
-            let tokens = shared.tokens.clone();
-            let ui = Widgets::new(&tokens, shared.mode, shared.text_scale);
+            let tokens = shared_tokens;
+            let ui = Widgets::new(&tokens, shared_mode, shared_text_scale);
             if self.panel {
                 div()
                     .flex()
@@ -73,7 +75,7 @@ impl Render for SelfRegLayer {
 
 impl AppShell {
     pub(in crate::app::shell) fn new_selfreg(
-        context: Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
         cx: &mut Context<Self>,
     ) -> SelfRegLayers {
@@ -99,12 +101,11 @@ impl AppShell {
                 SelfRegEvent::Navigate(page) => this.set_page(*page, cx),
                 SelfRegEvent::Review(target) => this.open_adjudication(target.clone(), cx),
                 SelfRegEvent::CreateRule => {
-                    let dirty = this.selfreg_page().update(cx, |page, _| {
-                        std::mem::replace(&mut page.selfreg_view.dirty, false)
-                    });
-                    this.set_page(Page::Rules, cx);
-                    this.selfreg_page()
-                        .update(cx, |page, _| page.selfreg_view.dirty = dirty);
+                    this.set_page_with(
+                        Page::Rules,
+                        crate::app::shell::page_lifecycle::LeaveDecision::RetainDraft,
+                        cx,
+                    );
                     if this.page == Page::Rules {
                         this.rules_page().update(cx, |page, cx| {
                             page.open_new_rule_set(cx);

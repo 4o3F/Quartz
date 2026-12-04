@@ -89,11 +89,11 @@ impl SettingsScreen {
         layout: RowLayout,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let RowLayout { indent, divider } = layout;
 
-        let label = shell.formatter.text(message);
+        let label = shell_formatter.text(message);
         let icon = match message {
             Msg::SettingsAutostartLabel => Some(IconName::Power),
             Msg::SettingsResidentLabel => Some(IconName::AppWindow),
@@ -116,11 +116,11 @@ impl SettingsScreen {
         let error = if message == Msg::SettingsTitleRetentionLabel {
             self.settings
                 .recording_error()
-                .map(|_| shell.formatter.text(Msg::SettingsSaveFailed))
+                .map(|_| shell_formatter.text(Msg::SettingsSaveFailed))
         } else if active == Some(message) {
             self.settings
                 .general_error()
-                .map(|_| shell.formatter.text(self.settings.general_error_message()))
+                .map(|_| shell_formatter.text(self.settings.general_error_message()))
         } else {
             None
         };
@@ -167,7 +167,7 @@ impl SettingsScreen {
         error: &LoadDataError,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let colors = ui.info_bar_colors(InfoBarStyle::Critical);
@@ -190,7 +190,7 @@ impl SettingsScreen {
                     .min_w(px(0.))
                     .ramp(ui, Ramp::Body)
                     .text_color(colors.foreground)
-                    .child(shell.formatter.text(message)),
+                    .child(shell_formatter.text(message)),
             )
             .child(
                 div()
@@ -262,13 +262,13 @@ impl SettingsScreen {
         _error: &LoadDataError,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         ui.info_bar(
             InfoBarOptions {
                 style: InfoBarStyle::Critical,
-                title: Some(&shell.formatter.text(Msg::SettingsLoadFailedTitle)),
-                body: &shell.formatter.text(Msg::SettingsLoadFailedMessage),
+                title: Some(&shell_formatter.text(Msg::SettingsLoadFailedTitle)),
+                body: &shell_formatter.text(Msg::SettingsLoadFailedMessage),
                 code: None,
                 page: true,
             },
@@ -276,7 +276,7 @@ impl SettingsScreen {
                 ui.button(
                     "retry-settings",
                     Density::Compact,
-                    ButtonContent::Label(shell.formatter.text(Msg::SettingsRetry)),
+                    ButtonContent::Label(shell_formatter.text(Msg::SettingsRetry)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.retry_settings(cx)))
                 .into_any_element(),

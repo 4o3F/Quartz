@@ -190,7 +190,7 @@ impl OpenDetails {
 pub(crate) struct AppShell {
     #[cfg(feature = "preview")]
     preview: preview::ShellPreview,
-    context: Entity<shell_context::ShellContext>,
+    context: shell_context::PageContext,
     today_layers: crate::app::shell::pages::today::host::TodayLayers,
     formatter: Formatter,
     tokens: Rc<Tokens>,
@@ -226,7 +226,7 @@ impl AppShell {
         let side_panel = today_state
             .has_details()
             .then_some(side_panel::SidePanel::Details);
-        let context = cx.new(|cx| shell_context::ShellContext {
+        let env = cx.new(|cx| shell_context::AppEnv {
             formatter: init.formatter,
             tokens: init.tokens.clone(),
             text_scale: init.text_scale.current(),
@@ -234,19 +234,20 @@ impl AppShell {
             today: today_state.date(),
             first_weekday: None,
             hour_cycle: None,
+            enabled: None,
+            link: None,
+        });
+        let nav = cx.new(|_| shell_context::ShellNav {
             page: init.page,
             panel: side_panel,
             placement: PanelPlacement::Closed,
             arrangement: crate::layout::ChartArrangement::Stacked,
             focus_two_columns: false,
-            enabled: None,
-            link: None,
         });
+        let context = shell_context::PageContext { env, nav };
         let app_icons = cx.new(app_icons::AppIcons::new);
-        let initial_context = context.read(cx).clone();
-        let categories = cx.new(|cx| {
-            crate::app::shell::pages::categories::CategoryStore::new(&initial_context, cx)
-        });
+        let categories =
+            cx.new(|cx| crate::app::shell::pages::categories::CategoryStore::new(&context, cx));
         let (settings_screen, settings_layers) = Self::new_settings(context.clone(), cx);
         let week_screen = Self::new_week(context.clone(), categories.clone(), cx);
         let rules_layers =
@@ -320,10 +321,19 @@ impl AppShell {
     }
 
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.set_page_with(page, page_lifecycle::LeaveDecision::Check, cx);
+    }
+
+    fn set_page_with(
+        &mut self,
+        page: Page,
+        decision: page_lifecycle::LeaveDecision,
+        cx: &mut Context<Self>,
+    ) {
         if page == Page::SelfReg && !self.selfreg_visible() {
             return;
         }
-        if self.can_leave_page(page, cx) == page_lifecycle::LeaveOutcome::BlockAndPrompt {
+        if self.can_leave_page(page, decision, cx) == page_lifecycle::LeaveOutcome::BlockAndPrompt {
             return;
         }
         if self.page != page {

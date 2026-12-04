@@ -44,7 +44,7 @@ impl AppShell {
             let focus = if self.side_panel == Some(SidePanel::SignalSourceCreate) {
                 self.settings_screen.read(cx).panel_focus().clone()
             } else if self.side_panel == Some(SidePanel::CategoryEditor) {
-                self.categories.read(cx).focus().clone()
+                self.rules_page().read(cx).panel_focus(cx)
             } else if matches!(
                 self.side_panel,
                 Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
@@ -103,25 +103,17 @@ impl AppShell {
     }
 
     pub(super) fn handle_side_panel_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.side_panel {
-            Some(SidePanel::CategoryEditor) => {
-                self.categories
-                    .update(cx, |store, cx| store.cancel_editor(cx));
-                cx.notify();
-                return;
-            }
-            Some(SidePanel::Annotation) => {
-                if self.dismiss_timeline_transient(cx) {
-                    return;
-                }
-                if self
-                    .today_page()
-                    .update(cx, |page, cx| page.dismiss_annotation_draft(cx))
-                {
-                    return;
-                }
-            }
-            Some(_) | None => {}
+        let handled = match self.side_panel {
+            Some(panel @ SidePanel::CategoryEditor) => self
+                .rules_page()
+                .update(cx, |page, cx| page.dismiss_panel_transient(panel, cx)),
+            Some(panel @ SidePanel::Annotation) => self
+                .today_page()
+                .update(cx, |page, cx| page.dismiss_panel_transient(Some(panel), cx)),
+            _ => false,
+        };
+        if handled {
+            return;
         }
         self.close_side_panel(window, cx);
     }
@@ -136,22 +128,17 @@ impl AppShell {
         if event.keystroke.key != "escape" {
             return false;
         }
-        if self.side_panel == Some(SidePanel::PolicySettle) {
-            self.handle_side_panel_escape(window, cx);
-            return true;
-        }
-        if self
+        let panel = self.side_panel;
+        match self
             .selfreg_page()
-            .update(cx, |page, cx| page.dismiss_global_transient(cx))
+            .update(cx, |page, cx| page.global_escape(panel, cx))
         {
-            return true;
-        }
-        if matches!(
-            self.side_panel,
-            Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
-        ) {
-            self.handle_side_panel_escape(window, cx);
-            return true;
+            super::page_lifecycle::EscapeOutcome::Handled => return true,
+            super::page_lifecycle::EscapeOutcome::ClosePanel => {
+                self.handle_side_panel_escape(window, cx);
+                return true;
+            }
+            super::page_lifecycle::EscapeOutcome::Continue => {}
         }
         false
     }

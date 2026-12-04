@@ -235,7 +235,7 @@ impl TodayScreen {
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let arrangement = frame.arrangement;
@@ -263,11 +263,11 @@ impl TodayScreen {
                 .children(banners)
                 .into_any_element()
         });
-        let date = shell.formatter.text_with(
+        let date = shell_formatter.text_with(
             Msg::TodayFullDate,
             &[
                 crate::format::Arg::Value.with(&self.state.day.date().year().to_string()),
-                crate::format::Arg::Name.with(&shell.formatter.date(self.state.day.date())),
+                crate::format::Arg::Name.with(&shell_formatter.date(self.state.day.date())),
             ],
         );
         let head = div()
@@ -286,7 +286,7 @@ impl TodayScreen {
                     .child(
                         div()
                             .ramp(ui, Ramp::Title)
-                            .child(shell.formatter.text(Msg::NavToday)),
+                            .child(shell_formatter.text(Msg::NavToday)),
                     )
                     .child(
                         div()
@@ -338,7 +338,7 @@ impl TodayScreen {
     }
 
     pub(super) fn render_date_bar(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let density = Density::Standard;
         let on_today = self
@@ -373,7 +373,7 @@ impl TodayScreen {
                         density,
                         ButtonContent::IconLabel(
                             IconName::Calendar,
-                            shell.formatter.date(self.state.day.date()),
+                            shell_formatter.date(self.state.day.date()),
                         ),
                     )
                 } else {
@@ -382,7 +382,7 @@ impl TodayScreen {
                         density,
                         ButtonContent::IconLabel(
                             IconName::Calendar,
-                            shell.formatter.date(self.state.day.date()),
+                            shell_formatter.date(self.state.day.date()),
                         ),
                     )
                 })
@@ -423,13 +423,13 @@ impl TodayScreen {
                     ui.disabled_button(
                         "date-today",
                         density,
-                        ButtonContent::Label(shell.formatter.text(Msg::TodayButton)),
+                        ButtonContent::Label(shell_formatter.text(Msg::TodayButton)),
                     )
                 } else {
                     ui.button(
                         "date-today",
                         density,
-                        ButtonContent::Label(shell.formatter.text(Msg::TodayButton)),
+                        ButtonContent::Label(shell_formatter.text(Msg::TodayButton)),
                     )
                 })
                 .text_color(if on_today {
@@ -448,7 +448,7 @@ impl TodayScreen {
                     crate::app::icons::DesignIcon::NoteEdit,
                     format!(
                         "{} {}",
-                        shell.formatter.text(Msg::TodayAnnotationsButton),
+                        shell_formatter.text(Msg::TodayAnnotationsButton),
                         self.state.today_annotation_count()
                     ),
                 );
@@ -465,7 +465,7 @@ impl TodayScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_tertiary)
-                            .child(shell.formatter.text(Msg::LocaleUnavailable))
+                            .child(shell_formatter.text(Msg::LocaleUnavailable))
                     }),
             )
             .children(self.render_calendar(ui, cx))
@@ -516,10 +516,10 @@ impl TodayScreen {
         cell: StatCell,
         cx: &Context<Self>,
     ) -> StatCellView {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let palette = ui.palette;
-        let segments = cell.value.segments(shell.formatter);
+        let segments = cell.value.segments(shell_formatter);
         let gap = f32::from(ui.metrics.space.xxs);
         let value_width: f32 = segments
             .iter()
@@ -528,7 +528,7 @@ impl TodayScreen {
         let trailing_width = cell.trailing.map_or(0., |_| {
             f32::from(ui.metrics.density(Density::Compact).icon_size)
         });
-        let label = shell.formatter.text(cell.label);
+        let label = shell_formatter.text(cell.label);
         let width = (value_width + trailing_width)
             .max(measure.width(&label, Ramp::Body))
             .max(126. * ui.text_scale.for_gpui());

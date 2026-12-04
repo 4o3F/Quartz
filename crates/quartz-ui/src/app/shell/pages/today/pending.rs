@@ -23,7 +23,7 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let mut pending = self.state.day.pending_ranges().to_vec();
         #[cfg(any(test, feature = "preview"))]
@@ -62,13 +62,13 @@ impl TodayScreen {
                 .child(
                     div()
                         .ramp(ui, Ramp::BodyStrong)
-                        .child(shell.formatter.text(Msg::PendingTitle)),
+                        .child(shell_formatter.text(Msg::PendingTitle)),
                 )
                 .child(
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(shell.formatter.text(Msg::PendingDescription)),
+                        .child(shell_formatter.text(Msg::PendingDescription)),
                 )
                 .children(pending.into_iter().enumerate().map(|(index, range)| {
                     let busy = self.state.day.utc_range(range.span).is_some_and(|range| {
@@ -88,8 +88,8 @@ impl TodayScreen {
                         .unwrap_or(StateKind::Locked);
                     let caption = format!(
                         "{} · {}",
-                        shell.formatter.duration(range.duration),
-                        shell.formatter.state_name(kind)
+                        shell_formatter.duration(range.duration),
+                        shell_formatter.state_name(kind)
                     );
                     div()
                         .id(("pending-away", index))
@@ -133,7 +133,7 @@ impl TodayScreen {
                                     .map(
                                         |(action_index, (message, action))| {
                                             let label =
-                                                ButtonContent::Label(shell.formatter.text(message));
+                                                ButtonContent::Label(shell_formatter.text(message));
                                             let button = if busy {
                                                 ui.disabled_button(
                                                     format!("pending-{index}-{action_index}"),

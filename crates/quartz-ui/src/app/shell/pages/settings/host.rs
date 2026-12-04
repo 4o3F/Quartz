@@ -40,24 +40,27 @@ impl SettingsLayer {
 impl Render for SettingsLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.page.update(cx, |page, cx| {
-            let shared = page.context.read(cx).clone();
-            let ui = Widgets::new(&shared.tokens, shared.mode, shared.text_scale);
+            let shared_tokens = page.context.env.read(cx).tokens.clone();
+            let shared_mode = page.context.env.read(cx).mode;
+            let shared_text_scale = page.context.env.read(cx).text_scale;
+            let shared_placement = page.context.nav.read(cx).placement;
+            let ui = Widgets::new(&shared_tokens, shared_mode, shared_text_scale);
             if self.panel {
                 div()
                     .flex()
                     .h_full()
                     .flex_shrink_0()
                     .track_focus(&page.panel_focus)
-                    .children(page.render_source_dialog(&ui, shared.placement, window, cx))
+                    .children(page.render_source_dialog(&ui, shared_placement, window, cx))
             } else {
                 let source = (!page.source_panel_open())
-                    .then(|| page.render_source_dialog(&ui, shared.placement, window, cx))
+                    .then(|| page.render_source_dialog(&ui, shared_placement, window, cx))
                     .flatten();
                 div()
                     .absolute()
                     .inset_0()
                     .children(
-                        (page.context.read(cx).page == crate::app::shell::Page::Settings)
+                        (page.context.nav.read(cx).page == crate::app::shell::Page::Settings)
                             .then(|| page.render_settings_dialog(&ui, cx))
                             .flatten(),
                     )
@@ -69,7 +72,7 @@ impl Render for SettingsLayer {
 
 impl AppShell {
     pub(in crate::app::shell) fn new_settings(
-        context: Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         cx: &mut Context<Self>,
     ) -> (Entity<SettingsScreen>, SettingsLayers) {
         let page = cx.new(|cx| SettingsScreen::new(context, cx));

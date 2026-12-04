@@ -94,22 +94,24 @@ impl CategoryStore {
     }
 
     pub(in crate::app::shell) fn new(
-        context: &crate::app::shell::shell_context::ShellContext,
+        context: &crate::app::shell::shell_context::PageContext,
         cx: &mut Context<Self>,
     ) -> Self {
+        let env = context.env.read(cx);
+        let active = context.nav.read(cx).page == crate::app::shell::Page::Rules;
         Self {
             model: Categories::new(),
             category_name_focused: false,
             category_name_input: None,
             category_drag_gap: None,
             menu: None,
-            formatter: context.formatter,
-            tokens: context.tokens.clone(),
-            mode: context.mode,
+            formatter: env.formatter,
+            tokens: env.tokens.clone(),
+            mode: env.mode,
             text_scale: crate::text_scale::TextScale::UNSCALED,
             arrangement: ChartArrangement::Stacked,
-            link: context.link.clone(),
-            active: context.page == crate::app::shell::Page::Rules,
+            link: env.link.clone(),
+            active,
             panel_focus: cx.focus_handle(),
             hovered_category: None,
         }

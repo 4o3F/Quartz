@@ -7,3 +7,5 @@ mod view;
 pub(in crate::app::shell) use screen::SelfRegScreen;
 #[cfg(feature = "preview")]
 mod preview;
+
+mod lifecycle;

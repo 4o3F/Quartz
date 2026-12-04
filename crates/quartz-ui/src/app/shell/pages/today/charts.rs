@@ -24,7 +24,7 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &gpui_kit::App,
     ) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let categories = self.state.day.category_totals();
@@ -67,13 +67,13 @@ impl TodayScreen {
                     .child(
                         div()
                             .text_color(ui.palette.text_primary)
-                            .child(shell.formatter.category_name(&category.name)),
+                            .child(shell_formatter.category_name(&category.name)),
                     )
                     .child(
                         div()
                             .text_color(ui.palette.text_secondary)
                             .tabular_figures()
-                            .child(shell.formatter.duration(entry.total)),
+                            .child(shell_formatter.duration(entry.total)),
                     ),
             );
         }
@@ -91,7 +91,7 @@ impl TodayScreen {
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let bars = self.state.day.hourly();
         let lines = gridlines();
@@ -100,7 +100,7 @@ impl TodayScreen {
             .map(|line| ChartGridline {
                 from_top: line.from_top,
                 label: if line.value == CHART_SCALE {
-                    shell.formatter.whole_minutes(minutes_of(line.value))
+                    shell_formatter.whole_minutes(minutes_of(line.value))
                 } else {
                     minutes_of(line.value).to_string()
                 },
@@ -155,7 +155,7 @@ impl TodayScreen {
             .child(
                 div()
                     .ramp(ui, Ramp::Subtitle)
-                    .child(shell.formatter.text(Msg::HourlyTitle)),
+                    .child(shell_formatter.text(Msg::HourlyTitle)),
             )
             .child(plot)
     }
@@ -216,9 +216,9 @@ impl TodayScreen {
         bar: &HourlyBar,
         cx: &gpui_kit::App,
     ) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
-        let label = shell.formatter.hourly_bar(bar, &self.state.day);
+        let label = shell_formatter.hourly_bar(bar, &self.state.day);
         let scale = bar.chart_scale(CHART_SCALE);
         let segments = bar.visible_parts().map(|part| StackedSegment {
             color: self.state.day.category(part.category).color,

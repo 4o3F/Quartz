@@ -9,7 +9,7 @@ use crate::{
             pages::{
                 categories::CategoryStore,
                 today::{
-                    host::{TodayEvent, TodayHost},
+                    host::{TodayEvent, TodayPanelAction},
                     state::TodayState,
                 },
             },
@@ -29,8 +29,7 @@ use gpui_kit::{
 
 #[derive(Debug)]
 pub(crate) struct TodayScreen {
-    pub(in crate::app::shell) context:
-        gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+    pub(in crate::app::shell) context: crate::app::shell::shell_context::PageContext,
     pub(super) state: TodayState,
     pub(super) live: Option<LivePage>,
     #[cfg(feature = "preview")]
@@ -41,28 +40,18 @@ pub(crate) struct TodayScreen {
     pub(super) root_focus: FocusHandle,
     pub(super) panel_focus: FocusHandle,
     categories: Entity<CategoryStore>,
-    host: TodayHost,
     pub(super) app_icons: Entity<crate::app::shell::app_icons::AppIcons>,
 }
 
 impl TodayScreen {
     pub(in crate::app::shell) fn new(
         state: TodayState,
-        context: gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+        context: crate::app::shell::shell_context::PageContext,
         categories: Entity<CategoryStore>,
         app_icons: Entity<crate::app::shell::app_icons::AppIcons>,
-        host: TodayHost,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&context, |_, context, cx| {
-            if crate::app::shell::shell_context::should_refresh_page(
-                context.read(cx).page,
-                crate::app::shell::Page::Today,
-            ) {
-                cx.notify();
-            }
-        })
-        .detach();
+        context.observe(crate::app::shell::Page::Today, cx);
 
         cx.observe(&categories, |_, _, cx| cx.notify()).detach();
         cx.observe(&app_icons, |_, _, cx| cx.notify()).detach();
@@ -78,7 +67,6 @@ impl TodayScreen {
             root_focus: cx.focus_handle(),
             panel_focus: cx.focus_handle(),
             categories,
-            host,
             app_icons,
         }
     }
@@ -136,6 +124,7 @@ impl TodayScreen {
     pub(in crate::app::shell) fn can_leave(
         &self,
         _: Page,
+        _: crate::app::shell::page_lifecycle::LeaveDecision,
         _: &mut Context<Self>,
     ) -> crate::app::shell::page_lifecycle::LeaveOutcome {
         crate::app::shell::page_lifecycle::LeaveOutcome::Allow
@@ -178,9 +167,13 @@ impl TodayScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.open_side_panel(SidePanel::Details, cx) {
-            return;
-        }
+        cx.emit(TodayEvent::OpenPanel(TodayPanelAction::Select {
+            subject,
+            window: window.window_handle(),
+        }));
+    }
+
+    fn select_after_panel_accepted(&mut self, subject: DetailsSubject, cx: &mut Context<Self>) {
         if matches!(self.state.day.source(), DaySource::Live(_)) {
             self.select_live_details(subject, cx);
         } else {
@@ -193,8 +186,55 @@ impl TodayScreen {
         self.show_details_tab(cx);
         self.state.hover = None;
         self.state.segment_menu = None;
-        if self.state.details.is_some() {
-            window.focus(&self.panel_focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn apply_panel_action(&mut self, action: TodayPanelAction, cx: &mut Context<Self>) {
+        let mut focus_window = None;
+        match action {
+            TodayPanelAction::Select { subject, window } => {
+                self.select_after_panel_accepted(subject, cx);
+                if self.state.details.is_some() {
+                    focus_window = Some(window);
+                }
+            }
+            TodayPanelAction::Annotations { window } => {
+                self.state.ensure_annotation_day_context();
+                let effect = self.state.annotation_editor.load_if_needed();
+                self.run_annotation_editor_effect(effect, cx);
+                self.ensure_categories_loaded_for_annotations(cx);
+                if window.is_some() {
+                    self.state.hover = None;
+                }
+                focus_window = window;
+            }
+            TodayPanelAction::CreateRange {
+                range,
+                category,
+                window,
+            } => {
+                self.state.open_create_annotation_range(range, category);
+                self.ensure_categories_loaded_for_annotations(cx);
+                self.state.hover = None;
+                self.state.segment_menu = None;
+                focus_window = Some(window);
+            }
+            TodayPanelAction::CreateDefault => {
+                self.state.open_create_annotation_default();
+                self.ensure_categories_loaded_for_annotations(cx);
+            }
+            TodayPanelAction::Edit(uuid) => {
+                let categories = self.category_store().clone();
+                self.state
+                    .annotation_editor
+                    .open_edit(&uuid, categories.read(cx).model().categories());
+                self.state.annotation_inputs.mark_dirty();
+                self.ensure_categories_loaded_for_annotations(cx);
+            }
+        }
+        if let Some(window) = focus_window {
+            let focus = self.panel_focus.clone();
+            let _ = window.update(cx, |_, window, cx| window.focus(&focus, cx));
         }
         cx.notify();
     }
@@ -220,21 +260,14 @@ impl TodayScreen {
     pub(in crate::app::shell) fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
         cx.emit(TodayEvent::Navigate(page));
     }
-    pub(in crate::app::shell) fn open_side_panel(
-        &mut self,
-        panel: SidePanel,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        self.host.open_panel(panel, cx)
-    }
     pub(in crate::app::shell) fn close_side_panel(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
-        if shell.panel == Some(SidePanel::Annotation)
+        if shell_panel == Some(SidePanel::Annotation)
             && self.state.annotation_editor.mutating() == crate::model::MutationActivity::Busy
         {
             return;
@@ -251,9 +284,9 @@ impl TodayScreen {
         &self,
         cx: &gpui_kit::App,
     ) -> crate::model::PageVisibility {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
-        if shell.panel == Some(SidePanel::Annotation) {
+        if shell_panel == Some(SidePanel::Annotation) {
             crate::model::PageVisibility::Visible
         } else {
             crate::model::PageVisibility::Hidden
@@ -264,13 +297,9 @@ impl TodayScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.context.read(cx).clone();
+        let shell_panel = self.context.nav.read(cx).panel;
 
-        if self.dismiss_timeline_transient(cx) {
-            return;
-        }
-        if shell.panel == Some(SidePanel::Annotation) && self.state.dismiss_annotation_draft() {
-            cx.notify();
+        if self.dismiss_panel_transient(shell_panel, cx) {
             return;
         }
         self.close_side_panel(window, cx);
@@ -338,13 +367,17 @@ impl TodayScreen {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_tokens = self.context.env.read(cx).tokens.clone();
+        let shell_mode = self.context.env.read(cx).mode;
+        let shell_text_scale = self.context.env.read(cx).text_scale;
+        let shell_panel = self.context.nav.read(cx).panel;
+        let shell_placement = self.context.nav.read(cx).placement;
 
-        let ui = Widgets::new(&shell.tokens, shell.mode, shell.text_scale);
+        let ui = Widgets::new(&shell_tokens, shell_mode, shell_text_scale);
         let measure = TextMeasure::new(window, ui, cx.theme().font_family.clone());
-        match shell.panel {
+        match shell_panel {
             Some(SidePanel::Annotation) => Some(
-                self.render_annotations_panel(&ui, shell.placement, cx)
+                self.render_annotations_panel(&ui, shell_placement, cx)
                     .into_any_element(),
             ),
             Some(SidePanel::Details) => {
@@ -354,10 +387,10 @@ impl TodayScreen {
                     .map(|details| match &details.content {
                         #[cfg(any(test, feature = "preview"))]
                         PanelContent::Fixture(content) => self
-                            .render_details(&ui, &measure, content, shell.placement, cx)
+                            .render_details(&ui, &measure, content, shell_placement, cx)
                             .into_any_element(),
                         PanelContent::Live(panel) => self
-                            .render_live_details(&ui, &measure, panel, shell.placement, cx)
+                            .render_live_details(&ui, &measure, panel, shell_placement, cx)
                             .into_any_element(),
                     })
             }
@@ -390,7 +423,7 @@ impl TodayLayerCx<'_> {
         let ui = Widgets::new(
             &tokens,
             theme.mode,
-            self.page.context.read(self.app).text_scale,
+            self.page.context.env.read(self.app).text_scale,
         );
         let measure = TextMeasure::new(self.window, ui, theme.font_family.clone());
         let scale = ScaleFactor::try_new(self.window.scale_factor())
@@ -406,17 +439,20 @@ impl TodayLayerCx<'_> {
 }
 impl Render for TodayScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shell = self.context.read(cx).clone();
+        let shell_tokens = self.context.env.read(cx).tokens.clone();
+        let shell_mode = self.context.env.read(cx).mode;
+        let shell_text_scale = self.context.env.read(cx).text_scale;
+        let shell_arrangement = self.context.nav.read(cx).arrangement;
 
         self.sync_selection_summary();
         self.sync_annotation_inputs_if_needed(window, cx);
         self.sync_selection_inputs(window, cx);
-        let tokens = shell.tokens.clone();
-        let ui = Widgets::new(&tokens, shell.mode, shell.text_scale);
+        let tokens = shell_tokens;
+        let ui = Widgets::new(&tokens, shell_mode, shell_text_scale);
         let measure = TextMeasure::new(window, ui, cx.theme().font_family.clone());
         let frame = Frame {
             measure: &measure,
-            arrangement: shell.arrangement,
+            arrangement: shell_arrangement,
         };
         div()
             .flex()
@@ -424,5 +460,16 @@ impl Render for TodayScreen {
             .size_full()
             .track_focus(&self.root_focus)
             .child(self.render_today(&ui, &frame, cx))
+    }
+}
+
+impl TodayScreen {
+    pub(in crate::app::shell) fn dismiss_panel_transient(
+        &mut self,
+        panel: Option<SidePanel>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.dismiss_timeline_transient(cx)
+            || (panel == Some(SidePanel::Annotation) && self.dismiss_annotation_draft(cx))
     }
 }

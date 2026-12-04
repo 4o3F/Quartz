@@ -68,7 +68,7 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let shell = self.context.read(cx).clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
 
         let month = self.state.calendar?;
         let snapshot = self.day_snapshot()?;
@@ -76,7 +76,7 @@ impl TodayScreen {
         let first_weekday = crate::model::weekday_from_protocol(locale.first_day_of_week);
         let today = snapshot.logical_date;
         Some(render_calendar_popover(
-            shell.formatter,
+            shell_formatter,
             ui,
             CalendarPopover {
                 month,
