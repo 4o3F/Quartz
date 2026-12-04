@@ -210,6 +210,7 @@ enum Command {
     },
     Request {
         op: Op,
+        invalidates_day: bool,
         body: JsonValue,
         reply: Reply,
         progress: Option<ProgressObserver>,
@@ -423,6 +424,7 @@ impl Link {
         self.commands
             .send(Command::Request {
                 op: R::OP,
+                invalidates_day: R::INVALIDATES_DAY,
                 body,
                 reply,
                 progress,

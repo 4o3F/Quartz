@@ -33,6 +33,7 @@ pub trait CoreRequest: Serialize {
     type Response: Serialize + DeserializeOwned;
     /// Wire operation for this body.
     const OP: Op;
+    const INVALIDATES_DAY: bool = false;
 
     /// Encodes a request body without exposing serialization to the transport.
     ///
@@ -52,10 +53,11 @@ pub trait CoreRequest: Serialize {
 }
 
 macro_rules! requests {
-    ($($request:ty => $op:ident => $response:ty),* $(,)?) => {$ (
+    ($($request:ty => $op:ident => $response:ty $(; invalidates_day = $invalidates_day:expr)?),* $(,)?) => {$ (
         impl CoreRequest for $request {
             type Response = $response;
             const OP: Op = Op::$op;
+            $(const INVALIDATES_DAY: bool = $invalidates_day;)?
         }
     )*};
 }
@@ -64,17 +66,17 @@ requests! {
     quartz_schema::rules::RulesPreviewRequest => RulesPreview => quartz_schema::rules::RulesPreviewResponse,
     quartz_schema::rules::RulesTextValidateRequest => RulesTextValidate => quartz_schema::rules::RulesTextValidateResponse,
     quartz_schema::rules::RulesTextExportRequest => RulesTextExport => quartz_schema::rules::RulesTextExportResponse,
-    quartz_schema::rules::RulesTextImportRequest => RulesTextImport => quartz_schema::rules::RuleSetsWriteResponse,
+    quartz_schema::rules::RulesTextImportRequest => RulesTextImport => quartz_schema::rules::RuleSetsWriteResponse; invalidates_day = true,
     quartz_schema::rules::RuleSetsTreeRequest => RuleSetsTree => quartz_schema::rules::RuleSetsTreeResponse,
     quartz_schema::rules::RuleSetsGetRequest => RuleSetsGet => quartz_schema::rules::RuleSetsGetResponse,
-    quartz_schema::rules::RuleSetsEditRequest => RuleSetsEdit => quartz_schema::rules::RuleSetsWriteResponse,
-    quartz_schema::rules::RuleSetsSetEnabledRequest => RuleSetsSetEnabled => quartz_schema::rules::RuleSetsWriteResponse,
-    quartz_schema::rules::RuleSetsDeleteRequest => RuleSetsDelete => quartz_schema::rules::RuleSetsWriteResponse,
+    quartz_schema::rules::RuleSetsEditRequest => RuleSetsEdit => quartz_schema::rules::RuleSetsWriteResponse; invalidates_day = true,
+    quartz_schema::rules::RuleSetsSetEnabledRequest => RuleSetsSetEnabled => quartz_schema::rules::RuleSetsWriteResponse; invalidates_day = true,
+    quartz_schema::rules::RuleSetsDeleteRequest => RuleSetsDelete => quartz_schema::rules::RuleSetsWriteResponse; invalidates_day = true,
     quartz_schema::categories::CategoriesListRequest => CategoriesList => quartz_schema::categories::CategoriesListResponse,
-    quartz_schema::categories::CategoriesCreateRequest => CategoriesCreate => quartz_schema::categories::CategoryResponse,
-    quartz_schema::categories::CategoriesUpdateRequest => CategoriesUpdate => quartz_schema::categories::CategoryResponse,
-    quartz_schema::categories::CategoriesReorderRequest => CategoriesReorder => AcceptedBody,
-    quartz_schema::categories::CategoriesArchiveRequest => CategoriesArchive => quartz_schema::categories::CategoryResponse,
+    quartz_schema::categories::CategoriesCreateRequest => CategoriesCreate => quartz_schema::categories::CategoryResponse; invalidates_day = true,
+    quartz_schema::categories::CategoriesUpdateRequest => CategoriesUpdate => quartz_schema::categories::CategoryResponse; invalidates_day = true,
+    quartz_schema::categories::CategoriesReorderRequest => CategoriesReorder => AcceptedBody; invalidates_day = true,
+    quartz_schema::categories::CategoriesArchiveRequest => CategoriesArchive => quartz_schema::categories::CategoryResponse; invalidates_day = true,
     Hello => Hello => HelloResponse,
     CoreStatusRequest => CoreStatus => CoreStatusResponse,
     UiOpenRequest => UiOpen => AcceptedBody,
@@ -92,19 +94,19 @@ requests! {
     QueryTimelineRequest => QueryTimeline => QueryTimelineResponse,
     QueryPendingAwayRequest => QueryPendingAway => QueryPendingAwayResponse,
     SettingsGetRequest => SettingsGet => SettingsResponse,
-    SettingsSetRequest => SettingsSet => SettingsResponse,
-    TrackingPauseRequest => TrackingPause => TimedPolicyResponse,
-    TrackingResumeRequest => TrackingResume => TimedPolicyResponse,
-    TrackingKeepAliveRequest => TrackingKeepAlive => TimedPolicyResponse,
-    PrivacyModeSetRequest => PrivacyModeSet => TimedPolicyResponse,
-    AnnotationsCreateRequest => AnnotationsCreate => AnnotationsResponse,
-    AnnotationsUpdateRequest => AnnotationsUpdate => AnnotationsResponse,
-    AnnotationsDeleteRequest => AnnotationsDelete => AcceptedBody,
+    SettingsSetRequest => SettingsSet => SettingsResponse; invalidates_day = true,
+    TrackingPauseRequest => TrackingPause => TimedPolicyResponse; invalidates_day = true,
+    TrackingResumeRequest => TrackingResume => TimedPolicyResponse; invalidates_day = true,
+    TrackingKeepAliveRequest => TrackingKeepAlive => TimedPolicyResponse; invalidates_day = true,
+    PrivacyModeSetRequest => PrivacyModeSet => TimedPolicyResponse; invalidates_day = true,
+    AnnotationsCreateRequest => AnnotationsCreate => AnnotationsResponse; invalidates_day = true,
+    AnnotationsUpdateRequest => AnnotationsUpdate => AnnotationsResponse; invalidates_day = true,
+    AnnotationsDeleteRequest => AnnotationsDelete => AcceptedBody; invalidates_day = true,
     quartz_schema::data::DataInfoRequest => DataInfo => quartz_schema::data::DataInfoResponse,
     quartz_schema::data::DataBackupRequest => DataBackup => quartz_schema::data::BackupEntry,
     quartz_schema::data::DataCompactRequest => DataCompact => quartz_schema::data::DataCompactResponse,
-    quartz_schema::data::DataDeleteSubjectRequest => DataDeleteSubject => quartz_schema::data::DataDeleteRangeResponse,
-    quartz_schema::data::DataDeleteRangeRequest => DataDeleteRange => quartz_schema::data::DataDeleteRangeResponse,
+    quartz_schema::data::DataDeleteSubjectRequest => DataDeleteSubject => quartz_schema::data::DataDeleteRangeResponse; invalidates_day = true,
+    quartz_schema::data::DataDeleteRangeRequest => DataDeleteRange => quartz_schema::data::DataDeleteRangeResponse; invalidates_day = true,
     quartz_schema::browser::BrowserStateRequest => BrowserState => AcceptedBody,
     quartz_schema::browser_hosts::BrowserHostsStatusRequest => BrowserHostsStatus => quartz_schema::browser_hosts::BrowserHostsStatusResponse,
 }

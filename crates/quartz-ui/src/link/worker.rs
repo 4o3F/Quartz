@@ -29,8 +29,8 @@ struct Pending {
 }
 enum Completion {
     Request {
-        op: Op,
-        reply: Reply,
+        invalidates_day: bool,
+        reply: Option<Reply>,
         progress: Option<ProgressObserver>,
     },
     Topics {
@@ -42,18 +42,25 @@ enum Completion {
         generation: super::DayGeneration,
     },
     ReconcileDays,
+    SelfregRefresh {
+        change: TopicChange,
+    },
     FirstFrame,
     Hidden,
 }
 impl Completion {
     fn fail(self, error: RequestCoreError) {
         match self {
-            Self::Request { reply, .. } | Self::Topics { reply, .. } => {
+            Self::Request {
+                reply: Some(reply), ..
+            }
+            | Self::Topics { reply, .. } => {
                 if reply.send(Err(error)).is_err() {
                     tracing::debug!("UI request cancelled before failure delivery");
                 }
             }
-            Self::DaySubscribed { .. } | Self::ReconcileDays => {
+            Self::Request { reply: None, .. } => {}
+            Self::DaySubscribed { .. } | Self::ReconcileDays | Self::SelfregRefresh { .. } => {
                 tracing::warn!(%error, "could not reconcile day subscriptions")
             }
             Self::Hidden => tracing::warn!(%error, "could not notify core that UI is hidden"),
@@ -96,6 +103,7 @@ pub(super) struct Worker {
     hidden_notice: HiddenNotice,
     query_visibility: QueryVisibility,
     pending: BTreeMap<RequestId, Pending>,
+    selfreg_refresh: Option<TopicChange>,
     day: Option<super::day::DayLoader>,
     day_intent: Option<DayIntent>,
     day_subscription: Option<super::DayGeneration>,
@@ -126,6 +134,7 @@ impl Worker {
             hidden_notice: HiddenNotice::Idle,
             query_visibility: QueryVisibility::Visible,
             pending: BTreeMap::new(),
+            selfreg_refresh: None,
             day: None,
             day_intent: None,
             day_subscription: None,
@@ -369,7 +378,21 @@ impl Worker {
     }
     async fn connected(&mut self, client: &mut Client) -> Result<(), CallCoreError> {
         loop {
-            if self.hidden_notice == HiddenNotice::Pending && self.pending.len() < BRIDGE_CAPACITY {
+            if self.occupied_slots() < BRIDGE_CAPACITY
+                && let Some(change) = self.selfreg_refresh.take()
+            {
+                let topics = vec![Topic::Selfreg];
+                let (op, body) = match change {
+                    TopicChange::Unsubscribe => (Op::Unsubscribe, Unsubscribe { topics }.body()),
+                    TopicChange::Subscribe => (Op::Subscribe, Subscribe { topics }.body()),
+                };
+                let body = body.map_err(|source| CallCoreError::EncodeBody { source })?;
+                self.submit(client, op, body, Completion::SelfregRefresh { change })
+                    .await?;
+            }
+            if self.hidden_notice == HiddenNotice::Pending
+                && self.occupied_slots() < BRIDGE_CAPACITY
+            {
                 let body = (UiHiddenRequest {})
                     .body()
                     .map_err(|source| CallCoreError::EncodeBody { source })?;
@@ -379,17 +402,62 @@ impl Worker {
             }
             let deadline = self.pending.values().map(|pending| pending.deadline).min();
             tokio::select! {
-                command = self.commands.recv(), if self.pending.len() < BRIDGE_CAPACITY => {
+                command = self.commands.recv(), if self.occupied_slots() < BRIDGE_CAPACITY => {
                     let Some(command) = command else { return Ok(()); };
                     self.handle_command(client, command).await?;
                 }
-                request = self.loader_requests.recv(), if self.pending.len() < BRIDGE_CAPACITY => {
+                request = self.loader_requests.recv(), if self.occupied_slots() < BRIDGE_CAPACITY => {
                     if let Some(request) = request { self.handle_command(client, request).await?; }
                 }
+                () = Self::wait_cancellation(&mut self.pending) => self.release_cancelled(client),
                 incoming = client.receive() => self.handle_frame(incoming).await?,
                 () = Self::wait_deadline(deadline) => self.expire_requests(client).await?,
             }
         }
+    }
+    fn occupied_slots(&self) -> usize {
+        self.pending
+            .values()
+            .filter(|pending| {
+                !matches!(pending.completion, Completion::Request { reply: None, .. })
+            })
+            .count()
+    }
+    async fn wait_cancellation(pending: &mut BTreeMap<RequestId, Pending>) {
+        std::future::poll_fn(|cx| {
+            for pending in pending.values_mut() {
+                if let Completion::Request {
+                    reply: Some(reply), ..
+                } = &mut pending.completion
+                    && reply.poll_closed(cx).is_ready()
+                {
+                    return std::task::Poll::Ready(());
+                }
+            }
+            std::task::Poll::Pending
+        })
+        .await
+    }
+    fn release_cancelled(&mut self, client: &mut Client) {
+        self.pending.retain(|id, pending| {
+            let Completion::Request {
+                reply,
+                progress,
+                invalidates_day,
+            } = &mut pending.completion
+            else {
+                return true;
+            };
+            if reply.as_ref().is_some_and(oneshot::Sender::is_closed) {
+                *reply = None;
+                *progress = None;
+                if !*invalidates_day {
+                    client.retire_request(*id);
+                    return false;
+                }
+            }
+            true
+        });
     }
     async fn handle_command(
         &mut self,
@@ -477,6 +545,7 @@ impl Worker {
             Command::StartCore { reply } => Self::reply_start(reply, Ok(())),
             Command::Request {
                 op,
+                invalidates_day,
                 body,
                 reply,
                 progress,
@@ -486,8 +555,8 @@ impl Worker {
                     op,
                     body,
                     Completion::Request {
-                        op,
-                        reply,
+                        invalidates_day,
+                        reply: Some(reply),
                         progress,
                     },
                 )
@@ -716,32 +785,24 @@ impl Worker {
         result: Result<JsonValue, RequestCoreError>,
     ) -> Result<(), CallCoreError> {
         match completion {
-            Completion::Request { op, reply, .. } => {
-                if result
-                    .as_ref()
-                    .is_err_and(super::selfreg::is_version_conflict)
-                {
+            Completion::Request {
+                invalidates_day,
+                reply,
+                ..
+            } => {
+                if result.as_ref().is_err_and(Self::is_version_conflict) {
+                    self.selfreg_refresh = Some(TopicChange::Unsubscribe);
                     let _ = self.emit(LinkEvent::SelfregConflict).await;
                 }
                 if result.is_ok()
-                    && matches!(
-                        op,
-                        Op::AnnotationsCreate
-                            | Op::AnnotationsUpdate
-                            | Op::AnnotationsDelete
-                            | Op::TrackingResume
-                            | Op::RuleSetsSetEnabled
-                            | Op::RuleSetsDelete
-                            | Op::CategoriesCreate
-                            | Op::CategoriesUpdate
-                            | Op::CategoriesArchive
-                            | Op::CategoriesReorder
-                    )
+                    && invalidates_day
                     && let Some(loader) = &self.day
                 {
                     loader.invalidate();
                 }
-                Self::reply_request(reply, result);
+                if let Some(reply) = reply {
+                    Self::reply_request(reply, result);
+                }
             }
             Completion::Topics {
                 change,
@@ -771,6 +832,14 @@ impl Worker {
                             }
                         }
                     }
+                }
+            }
+            Completion::SelfregRefresh { change } => {
+                if result.is_ok() {
+                    self.update_topics(change, vec![Topic::Selfreg]);
+                }
+                if matches!(change, TopicChange::Unsubscribe) {
+                    self.selfreg_refresh = Some(TopicChange::Subscribe);
                 }
             }
             Completion::ReconcileDays => {
@@ -824,7 +893,7 @@ impl Worker {
         body: JsonValue,
         completion: Completion,
     ) -> Result<(), CallCoreError> {
-        if self.pending.len() == BRIDGE_CAPACITY {
+        if self.occupied_slots() == BRIDGE_CAPACITY {
             self.complete(completion, Err(RequestCoreError::Busy))
                 .await?;
             return Ok(());
@@ -851,6 +920,17 @@ impl Worker {
             }
         }
     }
+    fn is_version_conflict(error: &RequestCoreError) -> bool {
+        matches!(
+            error,
+            RequestCoreError::Call {
+                source: CallCoreError::Protocol {
+                    kind: quartz_protocol::ErrorKind::VersionConflict { .. }
+                        | quartz_protocol::ErrorKind::SelfregStale { .. }
+                }
+            }
+        )
+    }
     fn reply_request(reply: Reply, result: Result<JsonValue, RequestCoreError>) {
         if reply.send(result).is_err() {
             tracing::debug!("UI request cancelled");
@@ -873,6 +953,7 @@ impl Worker {
         }
     }
     fn fail_pending(&mut self) {
+        self.selfreg_refresh = None;
         for pending in std::mem::take(&mut self.pending).into_values() {
             pending.completion.fail(RequestCoreError::Disconnected);
         }

@@ -623,15 +623,16 @@ async fn failed_hidden_subscription_cleanup_closes_the_connection_to_release_top
 #[tokio::test]
 async fn hidden_cleanup_waits_for_capacity_without_losing_the_hidden_notice() {
     let mut harness = DayHarness::start().await;
-    let delayed = harness.start_load(DayGeneration::default().next()).await;
+    let first = harness.start_load(DayGeneration::default().next()).await;
+    harness.finish(first).await;
+    harness.loaded().await.expect("initial day");
     let mut calls = Vec::new();
-    // Keep one slot for the hide command's unsubscribe, with a day query already outstanding.
-    for _ in 0..BRIDGE_CAPACITY - 2 {
+    for _ in 0..BRIDGE_CAPACITY - 1 {
         let link = harness.ui.link.clone();
         calls.push(tokio::spawn(async move { link.request(quartz_schema::status::UiOpenRequest {}).await }));
     }
     let mut held = Vec::new();
-    for _ in 0..BRIDGE_CAPACITY - 2 { held.push(harness.core.request(Op::UiOpen).await); }
+    for _ in 0..BRIDGE_CAPACITY - 1 { held.push(harness.core.request(Op::UiOpen).await); }
     harness.ui.link.hidden().expect("hide");
     let remove = harness.core.request(Op::Unsubscribe).await;
     assert!(tokio::time::timeout(Duration::from_millis(25), harness.core.peer.receive()).await.is_err(), "the hidden notice waits until there is capacity");
@@ -642,7 +643,6 @@ async fn hidden_cleanup_waits_for_capacity_without_losing_the_hidden_notice() {
         .await.expect("the hidden notice is sent as soon as capacity is available");
     harness.core.ok(hidden, serde_json::json!({"accepted":true})).await;
     for request in held { harness.core.ok(request, serde_json::json!({"accepted":true})).await; }
-    harness.core.ok(delayed, serde_json::json!({})).await;
     for call in calls { call.await.expect("request task").expect("request response"); }
     harness.ui.stop().await;
 }

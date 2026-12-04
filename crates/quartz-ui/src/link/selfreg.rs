@@ -1,5 +1,4 @@
-use super::{Link, LoadDataError, RequestCoreError};
-use quartz_pipe::CallCoreError;
+use super::{Link, LoadDataError};
 use quartz_schema as wire;
 
 pub(super) fn decode_snapshot(
@@ -8,17 +7,6 @@ pub(super) fn decode_snapshot(
     serde_json::from_value(body).map(super::LinkEvent::Selfreg)
 }
 
-pub(super) fn is_version_conflict(error: &RequestCoreError) -> bool {
-    matches!(
-        error,
-        RequestCoreError::Call {
-            source: CallCoreError::Protocol {
-                kind: quartz_protocol::ErrorKind::VersionConflict { .. }
-                    | quartz_protocol::ErrorKind::SelfregStale { .. }
-            }
-        }
-    )
-}
 macro_rules! requests {
     ($($method:ident: $request:ident),+ $(,)?) => {impl Link {$ (
         pub(crate) async fn $method(&self, request:wire::selfreg::$request) -> Result<<wire::selfreg::$request as quartz_protocol::client_request::CoreRequest>::Response, LoadDataError> {
@@ -31,12 +19,7 @@ impl Link {
         &self,
         request: R,
     ) -> Result<R::Response, LoadDataError> {
-        let result = self.request(request).await;
-        if result.as_ref().is_err_and(is_version_conflict) {
-            let _ = self.unsubscribe(vec![wire::topic::Topic::Selfreg]).await;
-            let _ = self.subscribe(vec![wire::topic::Topic::Selfreg]).await;
-        }
-        result.map_err(LoadDataError::from)
+        self.request(request).await.map_err(LoadDataError::from)
     }
     #[cfg(test)]
     pub(crate) fn scripted_selfreg_for_test(
@@ -127,7 +110,7 @@ requests! { focus_archive:FocusArchiveRequest }
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Command, TopicChange};
+    use super::super::Command;
     use super::*;
     use tokio::sync::mpsc;
     #[tokio::test]
@@ -229,60 +212,6 @@ mod tests {
             wire::selfreg::SelfregVersion(8)
         );
     }
-    #[tokio::test]
-    async fn conflict_refreshes_subscription_and_returns_original_error() {
-        for kind in [
-            quartz_protocol::ErrorKind::VersionConflict {
-                expected_version: wire::selfreg::SelfregVersion(1),
-                current_version: wire::selfreg::SelfregVersion(2),
-            },
-            quartz_protocol::ErrorKind::SelfregStale {
-                current_version: wire::selfreg::SelfregVersion(2),
-            },
-        ] {
-            let (commands, mut receiver) = mpsc::channel(4);
-            let link = Link { commands };
-            let send = tokio::spawn(async move {
-                link.focus_chains(wire::selfreg::FocusChainsRequest {
-                    archived: None,
-                    after: None,
-                    limit: None,
-                })
-                .await
-            });
-            let Some(Command::Request { reply, .. }) = receiver.recv().await else {
-                panic!("request")
-            };
-            reply
-                .send(Err(RequestCoreError::Call {
-                    source: CallCoreError::Protocol { kind: kind.clone() },
-                }))
-                .expect("reply");
-            for expected in [TopicChange::Unsubscribe, TopicChange::Subscribe] {
-                let Some(Command::Topics {
-                    change,
-                    topics,
-                    reply,
-                }) = receiver.recv().await
-                else {
-                    panic!("topics")
-                };
-                assert_eq!(
-                    std::mem::discriminant(&change),
-                    std::mem::discriminant(&expected)
-                );
-                assert_eq!(topics, vec![wire::topic::Topic::Selfreg]);
-                reply
-                    .send(Ok(quartz_protocol::JsonValue::Null))
-                    .expect("reply");
-            }
-            assert_eq!(
-                send.await.expect("task").expect_err("conflict").code(),
-                super::super::LoadDataErrorCode::Protocol(kind)
-            );
-        }
-    }
-
     #[test]
     fn open_review_control_retains_targets_and_wakes_a_hidden_ui() {
         let review = wire::selfreg::SelfregOpenReview::Pending {

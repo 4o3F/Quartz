@@ -811,10 +811,176 @@ mod pipe {
             ui.stop().await;
         }
     }
+    #[tokio::test]
+    async fn worker_owns_selfreg_conflict_event_and_subscription_recovery() {
+        for kind in [
+            quartz_protocol::ErrorKind::VersionConflict {
+                expected_version: quartz_schema::selfreg::SelfregVersion(1),
+                current_version: quartz_schema::selfreg::SelfregVersion(2),
+            },
+            quartz_protocol::ErrorKind::SelfregStale {
+                current_version: quartz_schema::selfreg::SelfregVersion(2),
+            },
+        ] {
+            let listener = TestPipeServer::bind().expect("isolated pipe");
+            let mut ui = Harness::start(listener.name().clone());
+            ui.connecting().await;
+            let mut core = Core::accept(listener).await;
+            core.handshake().await;
+            ui.connected().await;
+            let link = ui.link.clone();
+            let call = tokio::spawn(async move {
+                link.focus_chains(quartz_schema::selfreg::FocusChainsRequest {
+                    archived: None,
+                    after: None,
+                    limit: None,
+                })
+                .await
+            });
+            let request = core.request(Op::FocusChains).await;
+            core.reject(request, kind.clone()).await;
+            assert!(matches!(
+                ui.events.recv().await,
+                Some(LinkEvent::SelfregConflict)
+            ));
+            let unsubscribe = core.request(Op::Unsubscribe).await;
+            assert_eq!(unsubscribe.body, serde_json::json!({"topics":["selfreg"]}));
+            core.ok(unsubscribe, serde_json::json!({})).await;
+            core.subscribe(vec![Topic::Selfreg]).await;
+            assert_eq!(
+                call.await
+                    .expect("request task")
+                    .expect_err("conflict")
+                    .code(),
+                LoadDataErrorCode::Protocol(kind)
+            );
+            ui.stop().await;
+        }
+    }
+    #[tokio::test]
+    async fn cancelled_requests_release_full_bridge_capacity_before_reply() {
+        for mutation in [false, true] {
+            let listener = TestPipeServer::bind().expect("isolated pipe");
+            let mut ui = Harness::start(listener.name().clone());
+            ui.connecting().await;
+            let mut core = Core::accept(listener).await;
+            core.handshake().await;
+            ui.connected().await;
+            let mut calls = Vec::new();
+            let mut requests = Vec::new();
+            for _ in 0..BRIDGE_CAPACITY {
+                let link = ui.link.clone();
+                calls.push(tokio::spawn(async move {
+                    if mutation {
+                        link.request(quartz_schema::rules::RuleSetsEditRequest {
+                            key: "test".into(),
+                            base_version: 1,
+                            text: "rules".into(),
+                        })
+                        .await
+                        .map(|_| ())
+                    } else {
+                        link.request(quartz_schema::status::CoreStatusRequest {})
+                            .await
+                            .map(|_| ())
+                    }
+                }));
+                requests.push(
+                    core.request(if mutation {
+                        Op::RuleSetsEdit
+                    } else {
+                        Op::CoreStatus
+                    })
+                    .await,
+                );
+            }
+            let cancelled = calls.remove(0);
+            cancelled.abort();
+            assert!(cancelled.await.expect_err("cancelled task").is_cancelled());
+            let link = ui.link.clone();
+            let replacement =
+                tokio::spawn(
+                    async move { link.request(quartz_schema::status::UiOpenRequest {}).await },
+                );
+            let request = tokio::time::timeout(Duration::from_secs(2), core.request(Op::UiOpen))
+                .await
+                .expect("cancellation releases a slot without a reply or timeout");
+            core.ok(requests.remove(0), serde_json::json!({})).await;
+            core.ok(request, serde_json::json!({"accepted":true})).await;
+            replacement
+                .await
+                .expect("replacement task")
+                .expect("replacement reply survives retired response");
+            for call in calls {
+                call.abort();
+                let _ = call.await;
+            }
+            ui.stop().await;
+        }
+    }
     mod detail_queries {
         include!("detail_tests.rs");
     }
     mod day_queries {
         include!("day_tests.rs");
+        #[tokio::test]
+        async fn rule_edit_and_import_invalidate_day_even_after_cancellation() {
+            for op in [Op::RuleSetsEdit, Op::RulesTextImport] {
+                for cancel in [false, true] {
+                    let mut harness = DayHarness::start().await;
+                    let first = harness.start_load(DayGeneration::default().next()).await;
+                    harness.finish(first).await;
+                    harness.loaded().await.expect("initial day");
+                    let link = harness.ui.link.clone();
+                    let call = tokio::spawn(async move {
+                        let request = quartz_schema::rules::RuleSetsEditRequest {
+                            key: "test".into(),
+                            base_version: 1,
+                            text: "rules".into(),
+                        };
+                        match op {
+                            Op::RuleSetsEdit => link.request(request).await,
+                            _ => {
+                                link.request(quartz_schema::rules::RulesTextImportRequest(request))
+                                    .await
+                            }
+                        }
+                    });
+                    let write = harness.core.request(op).await;
+                    assert_eq!(
+                        write.body,
+                        serde_json::json!({"key":"test","base_version":1,"text":"rules"})
+                    );
+                    if cancel {
+                        call.abort();
+                        assert!(call.await.expect_err("cancelled task").is_cancelled());
+                    } else {
+                        harness
+                            .core
+                            .ok(
+                                write.clone(),
+                                serde_json::json!({"sets":[],"versions":"v2"}),
+                            )
+                            .await;
+                        call.await.expect("write task").expect("write reply");
+                    }
+                    if cancel {
+                        harness
+                            .core
+                            .ok(write, serde_json::json!({"sets":[],"versions":"v2"}))
+                            .await;
+                    }
+                    let first = tokio::time::timeout(
+                        Duration::from_secs(2),
+                        harness.core.request(Op::QueryDay),
+                    )
+                    .await
+                    .expect("successful rule change invalidates day without a day event");
+                    harness.finish(first).await;
+                    harness.loaded().await.expect("refreshed day");
+                    harness.ui.stop().await;
+                }
+            }
+        }
     }
 }
