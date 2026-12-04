@@ -18,6 +18,7 @@ pub(crate) const TIMELINE_MIN_PLOT_WIDTH: f32 = 480.;
 /// The widest the timeline label column grows; longer application names are ellipsized
 /// (11 section 5.6).
 pub(crate) const LABEL_COLUMN_MAX_WIDTH: f32 = 160.;
+const SELFREG_TWO_COLUMNS_MIN_WIDTH: f32 = 640.;
 
 /// The window width class (11 section 5.5), derived from the window width on every render.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -195,6 +196,15 @@ impl ShellLayout {
         }
     }
 
+    pub(crate) fn focus_two_columns(
+        self,
+        viewport_width: f32,
+        text_scale: f32,
+        sizes: &ShellSizes,
+    ) -> bool {
+        self.effective_width(viewport_width, text_scale, sizes) >= SELFREG_TWO_COLUMNS_MIN_WIDTH
+    }
+
     /// Resolves the layout of a window `viewport_width` wide when the user chose `nav_choice`.
     ///
     /// Only the Expanded class shows the full sidebar. An open panel sits beside the main area
@@ -357,6 +367,25 @@ mod tests {
             rail.arrangement(815., 1., &sizes()),
             super::ChartArrangement::Stacked
         );
+    }
+
+    #[test]
+    fn focus_columns_follow_the_boundary_text_scale_and_panel_width() {
+        for (width, scale, panel, two_columns) in [
+            (735., 1., PanelState::Closed, false),
+            (736., 1., PanelState::Closed, true),
+            (1280., 1.5, PanelState::Closed, true),
+            (1280., 1.6, PanelState::Closed, false),
+            (1280., 1.3, PanelState::Open, false),
+            (1280., 1.3, PanelState::Closed, true),
+        ] {
+            let layout = resolve(width, NavLayout::Expanded, panel);
+            assert_eq!(
+                layout.focus_two_columns(width, scale, &sizes()),
+                two_columns,
+                "width {width}, scale {scale}, panel {panel:?}"
+            );
+        }
     }
 
     use super::*;

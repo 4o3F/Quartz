@@ -72,9 +72,24 @@ impl TodayScreen {
         context: crate::app::shell::shell_context::PageContext,
         categories: Entity<CategoryStore>,
         app_icons: Entity<crate::app::shell::app_icons::AppIcons>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         context.observe(crate::app::shell::Page::Today, cx);
+        cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
+            this.sync_inputs(window, cx);
+        })
+        .detach();
+        cx.subscribe_in(
+            &context.env,
+            window,
+            |this, _, _: &crate::app::shell::shell_context::FormatterChanged, window, cx| {
+                this.state.annotations.mark_inputs_dirty();
+                this.sync_inputs(window, cx);
+            },
+        )
+        .detach();
+        cx.defer_in(window, |this, window, cx| this.sync_inputs(window, cx));
 
         cx.observe(&categories, |_, _, cx| cx.notify()).detach();
         cx.observe(&app_icons, |_, _, cx| cx.notify()).detach();
@@ -447,13 +462,6 @@ impl Render for TodayScreen {
         let shell_text_scale = self.context.env.read(cx).text_scale;
         let shell_arrangement = self.context.nav.read(cx).arrangement;
 
-        self.sync_selection_summary();
-        self.state.annotations.sync_annotation_inputs_if_needed(
-            self.context.env.read(cx).formatter,
-            window,
-            cx,
-        );
-        self.sync_selection_inputs(window, cx);
         let tokens = shell_tokens;
         let ui = Widgets::new(&tokens, shell_mode, shell_text_scale);
         let measure = TextMeasure::new(window, ui, cx.theme().font_family.clone());
@@ -486,13 +494,6 @@ impl TodayScreen {
         self.day_snapshot()
             .map(|snapshot| snapshot.logical_date)
             .unwrap_or_else(|| self.state.day.date())
-    }
-
-    /// Uses the core locale for both the calendar and the Week page.
-    pub(super) fn effective_first_weekday(&self) -> Option<jiff::civil::Weekday> {
-        self.day_snapshot()
-            .and_then(|snapshot| snapshot.locale)
-            .map(|locale| crate::model::weekday_from_protocol(locale.first_day_of_week))
     }
 }
 
@@ -1108,6 +1109,15 @@ impl TodayScreen {
             categories: self.category_store(),
             app_icons: &self.app_icons,
         }
+    }
+    fn sync_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_selection_summary();
+        self.state.annotations.sync_annotation_inputs_if_needed(
+            self.context.env.read(cx).formatter,
+            window,
+            cx,
+        );
+        self.sync_selection_inputs(window, cx);
     }
     pub(super) fn sync_selection_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.today_clamp_now_utc_ms();

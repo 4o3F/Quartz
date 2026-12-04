@@ -196,11 +196,11 @@ impl OpenDetails {
 }
 
 /// Root view of the main window and host for independently rendered pages.
-#[derive(Debug)]
 pub(crate) struct AppShell {
     #[cfg(feature = "preview")]
     preview: preview::ShellPreview,
     context: shell_context::PageContext,
+    snapshot: Option<quartz_schema::state::StateSnapshot>,
     today_layers: crate::app::shell::pages::today::host::TodayLayers,
     nav: NavLayout,
     text_scale: LiveTextScale,
@@ -211,6 +211,16 @@ pub(crate) struct AppShell {
     categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
     week_screen: Entity<WeekScreen>,
     selfreg_layers: crate::app::shell::pages::selfreg::host::SelfRegLayers,
+}
+
+impl std::fmt::Debug for AppShell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppShell")
+            .field("context", &self.context)
+            .field("nav", &self.nav)
+            .field("text_scale", &self.text_scale)
+            .finish_non_exhaustive()
+    }
 }
 
 impl AppShell {
@@ -246,6 +256,7 @@ impl AppShell {
             panel: side_panel,
             placement: PanelPlacement::Closed,
             arrangement: crate::layout::ChartArrangement::Stacked,
+            focus_two_columns: false,
         });
         let context = shell_context::PageContext { env, nav };
         let app_icons = cx.new(app_icons::AppIcons::new);
@@ -261,12 +272,14 @@ impl AppShell {
             context.clone(),
             categories.clone(),
             app_icons,
+            window,
             cx,
         );
-        Self {
+        let mut shell = Self {
             #[cfg(feature = "preview")]
             preview: Default::default(),
             context,
+            snapshot: None,
             today_layers,
             nav: NavLayout::Expanded,
             text_scale: init.text_scale,
@@ -277,7 +290,32 @@ impl AppShell {
             categories,
             week_screen,
             selfreg_layers,
-        }
+        };
+        cx.observe_window_bounds(window, |this, window, cx| {
+            this.update_window_layout(window, cx);
+            cx.notify();
+        })
+        .detach();
+        cx.observe_in(&shell.context.nav, window, |this, _, window, cx| {
+            this.update_window_layout(window, cx);
+        })
+        .detach();
+        cx.observe_in(&shell.context.env, window, |this, _, window, cx| {
+            this.update_window_layout(window, cx);
+        })
+        .detach();
+        cx.observe_global::<gpui_kit::component::Theme>(|this, cx| {
+            this.refresh_shell_context(cx);
+            cx.notify();
+        })
+        .detach();
+        cx.observe_global::<crate::app::system_theme::SystemTheme>(|this, cx| {
+            this.refresh_shell_context(cx);
+            cx.notify();
+        })
+        .detach();
+        shell.update_window_layout(window, cx);
+        shell
     }
 
     /// The layout of a window `window` wide with the current navigation choice and panel.
@@ -296,15 +334,31 @@ impl AppShell {
         )
     }
 
+    fn update_window_layout(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let layout = self.layout_in(window, cx);
+        self.enter_placement(layout.panel, window, cx);
+        let width = f32::from(window.viewport_size().width);
+        let sizes = self.tokens(cx).metrics().shell_sizes();
+        let text_scale = self.text_scale.current().for_gpui();
+        self.refresh_shell_layout(
+            layout.panel,
+            layout.arrangement(width, text_scale, &sizes),
+            layout.focus_two_columns(width, text_scale, &sizes),
+            cx,
+        );
+    }
+
     /// Re-reads the text size (see [`LiveTextScale::refresh`]).
     fn refresh_text_scale(&mut self, cx: &mut Context<Self>) {
         if self.text_scale.refresh() == TextScaleChange::Changed {
+            self.refresh_shell_context(cx);
             cx.notify();
         }
     }
 
-    fn toggle_nav(&mut self, cx: &mut Context<Self>) {
+    fn toggle_nav(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.nav = self.nav.toggled();
+        self.update_window_layout(window, cx);
         cx.notify();
     }
 
@@ -367,16 +421,6 @@ impl Render for AppShell {
             return gallery;
         }
         let layout = self.layout_in(window, cx);
-        self.enter_placement(layout.panel, window, cx);
-        let width = f32::from(window.viewport_size().width);
-        let arrangement =
-            layout.arrangement(width, ui.text_scale.for_gpui(), &ui.metrics.shell_sizes());
-        let focus_two_columns =
-            layout.effective_width(width, ui.text_scale.for_gpui(), &ui.metrics.shell_sizes())
-                >= 640.;
-        self.refresh_shell_layout(layout.panel, arrangement, cx);
-        self.selfreg_page()
-            .update(cx, |page, cx| page.set_focus_columns(focus_two_columns, cx));
         let page = self.page_element(cx);
         use side_panel::SidePanel;
         let panel = self.side_panel(cx).map(|panel| match panel {

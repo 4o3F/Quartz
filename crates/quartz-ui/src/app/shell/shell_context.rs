@@ -27,6 +27,7 @@ pub(in crate::app::shell) struct ShellNav {
     pub panel: Option<super::side_panel::SidePanel>,
     pub placement: crate::layout::PanelPlacement,
     pub arrangement: crate::layout::ChartArrangement,
+    pub focus_two_columns: bool,
 }
 
 /// Handles to the independently observable inputs used by pages and their surfaces.
@@ -74,6 +75,7 @@ impl ShellNav {
             Page::Settings | Page::Rules => {
                 self.placement != previous.placement || self.arrangement != previous.arrangement
             }
+            Page::SelfReg if self.focus_two_columns != previous.focus_two_columns => true,
             Page::Today | Page::SelfReg => {
                 self.panel != previous.panel
                     || self.placement != previous.placement
@@ -226,18 +228,47 @@ impl AppShell {
         });
     }
 
+    pub(in crate::app::shell) fn live_link(&self, cx: &gpui_kit::App) -> Option<crate::link::Link> {
+        self.context.env.read(cx).link.clone()
+    }
+
+    pub(in crate::app::shell) fn day_snapshot(
+        &self,
+    ) -> Option<&quartz_schema::state::StateSnapshot> {
+        self.snapshot.as_ref()
+    }
+
+    pub(in crate::app::shell) fn current_logical_today(
+        &self,
+        cx: &gpui_kit::App,
+    ) -> jiff::civil::Date {
+        self.context.env.read(cx).today
+    }
+
+    pub(super) fn update_snapshot(
+        &mut self,
+        snapshot: quartz_schema::state::StateSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        self.context.env.update(cx, |env, cx| {
+            let next = AppEnv {
+                today: snapshot.logical_date,
+                first_weekday: snapshot
+                    .locale
+                    .map(|locale| crate::model::weekday_from_protocol(locale.first_day_of_week)),
+                hour_cycle: snapshot.locale.map(|locale| locale.hour_cycle),
+                ..env.clone()
+            };
+            env.replace(next, cx);
+        });
+        self.snapshot = Some(snapshot);
+    }
+
     pub(super) fn refresh_shell_context(&mut self, cx: &mut Context<Self>) {
         let env = AppEnv {
             tokens: crate::app::system_theme::SystemTheme::tokens(cx),
             text_scale: self.text_scale.current(),
             mode: cx.theme().mode,
-            today: self.current_logical_today(cx),
-            first_weekday: self.effective_first_weekday(cx),
-            hour_cycle: self
-                .day_snapshot(cx)
-                .and_then(|snapshot| snapshot.locale.as_ref())
-                .map(|locale| locale.hour_cycle),
-            link: self.live_link(cx),
             ..self.context.env.read(cx).clone()
         };
         self.categories.update(cx, |store, cx| {
@@ -257,12 +288,13 @@ impl AppShell {
         &mut self,
         placement: crate::layout::PanelPlacement,
         arrangement: crate::layout::ChartArrangement,
+        focus_two_columns: bool,
         cx: &mut Context<Self>,
     ) {
-        self.refresh_shell_context(cx);
         let next = ShellNav {
             placement,
             arrangement,
+            focus_two_columns,
             ..*self.context.nav.read(cx)
         };
         if *self.context.nav.read(cx) != next {
@@ -352,6 +384,7 @@ mod tests {
             panel: None,
             placement: crate::layout::PanelPlacement::Closed,
             arrangement: crate::layout::ChartArrangement::Stacked,
+            focus_two_columns: false,
         }
     }
 

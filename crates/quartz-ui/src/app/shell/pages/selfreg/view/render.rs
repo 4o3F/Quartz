@@ -22,7 +22,7 @@ impl SelfRegScreen {
         cx: &Context<Self>,
     ) -> AnyElement {
         let shell_formatter = self.context.env.read(cx).formatter;
-        let shell_focus_two_columns = self.focus_two_columns;
+        let shell_focus_two_columns = self.context.nav.read(cx).focus_two_columns;
 
         let head = self.render_selfreg_head(ui, cx);
         if self.selfreg_view.tab == Tab::Policies {
@@ -257,7 +257,7 @@ impl SelfRegScreen {
     }
     fn render_focus_cards(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
         let shell_formatter = self.context.env.read(cx).formatter;
-        let shell_focus_two_columns = self.focus_two_columns;
+        let shell_focus_two_columns = self.context.nav.read(cx).focus_two_columns;
 
         let mut list = div()
             .flex()

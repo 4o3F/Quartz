@@ -69,6 +69,11 @@ impl AppShell {
         self.on_week_rules_mutated(cx);
     }
     pub(crate) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
+        self.context.env.update(cx, |env, cx| {
+            env.link = Some(link.clone());
+            cx.notify();
+        });
+        self.update_snapshot(snapshot.clone(), cx);
         self.today_page()
             .update(cx, |page, cx| page.connect(link, snapshot, cx));
         self.refresh_shell_context(cx);
@@ -98,6 +103,7 @@ impl AppShell {
         self.settings_screen.update(cx, |page, cx| {
             page.observe_recording_snapshot(&snapshot, previous_today != new_today, cx);
         });
+        self.update_snapshot(snapshot.clone(), cx);
         self.today_page()
             .update(cx, |page, cx| page.state_changed(snapshot, cx));
         self.on_week_snapshot_changed(previous_today, cx);

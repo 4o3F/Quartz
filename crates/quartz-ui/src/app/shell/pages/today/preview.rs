@@ -285,11 +285,9 @@ impl TodayScreen {
 
 #[derive(Debug)]
 pub(in crate::app::shell) struct TodayPreviewData {
-    pub(in crate::app::shell) today: wire::topic::LocalDate,
-    pub(in crate::app::shell) first_day_of_week: wire::state::Weekday,
+    pub(in crate::app::shell) snapshot: StateSnapshot,
     pub(in crate::app::shell) scenario: Option<TodayPreviewState>,
     pub(in crate::app::shell) timeline_overlay: Option<PreviewTimelineOverlay>,
-    pub(in crate::app::shell) stop_reason: Option<StopReason>,
     pub(in crate::app::shell) preview_scroll: Option<gpui_kit::ScrollHandle>,
 }
 
@@ -299,14 +297,10 @@ impl TodayScreen {
         data: TodayPreviewData,
         cx: &mut Context<Self>,
     ) {
-        let shell_formatter = self.context.env.read(cx).formatter;
-
         let TodayPreviewData {
-            today,
-            first_day_of_week,
+            snapshot,
             scenario,
             timeline_overlay,
-            stop_reason,
             preview_scroll,
         } = data;
 
@@ -372,26 +366,7 @@ impl TodayScreen {
             timer: None,
             load_task: None,
             resume_task: None,
-            snapshot: StateSnapshot {
-                ui_resident: wire::settings::ResidentEnabled::Disabled,
-                logical_date: today,
-                timed_policies: Default::default(),
-                foreground: None,
-                recording: stop_reason.is_none(),
-                stop_reason,
-                browser_streams: Vec::new(),
-                ui_language: if shell_formatter.language()
-                    == quartz_i18n::Language::SimplifiedChinese
-                {
-                    wire::state::UiLanguage::SimplifiedChinese
-                } else {
-                    wire::state::UiLanguage::English
-                },
-                locale: Some(LocaleSettings {
-                    hour_cycle: wire::state::HourCycle::H24,
-                    first_day_of_week,
-                }),
-            },
+            snapshot,
             phase: if scenario == Some(TodayPreviewState::Loading) {
                 LoadPhase::Loading
             } else if scenario == Some(TodayPreviewState::Refreshing) {

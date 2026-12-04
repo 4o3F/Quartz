@@ -8,14 +8,13 @@ use crate::{
         },
         widgets::Widgets,
     },
-    link::{DayGeneration, DetailGeneration, DetailRequest, Link},
+    link::{DayGeneration, DetailGeneration, DetailRequest},
     model::QueryProgress,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
     Styled as _, Window, div,
 };
-use quartz_schema::state::StateSnapshot;
 
 /// A Today operation applied only after other pages accept panel replacement.
 #[derive(Clone)]
@@ -111,12 +110,6 @@ impl Render for TodayLayer {
             let shared_mode = page.context.env.read(cx).mode;
             let shared_text_scale = page.context.env.read(cx).text_scale;
             let shared_placement = page.context.nav.read(cx).placement;
-            page.state.annotations.sync_annotation_inputs_if_needed(
-                page.context.env.read(cx).formatter,
-                window,
-                cx,
-            );
-            page.sync_selection_inputs(window, cx);
             let tokens = shared_tokens;
             let ui = Widgets::new(&tokens, shared_mode, shared_text_scale);
             if matches!(self.surface, TodaySurface::Panel) {
@@ -159,9 +152,10 @@ impl AppShell {
         context: crate::app::shell::shell_context::PageContext,
         categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
         app_icons: Entity<crate::app::shell::app_icons::AppIcons>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> TodayLayers {
-        let page = cx.new(|cx| TodayScreen::new(state, context, categories, app_icons, cx));
+        let page = cx.new(|cx| TodayScreen::new(state, context, categories, app_icons, window, cx));
         cx.subscribe(&page, |this, _, event: &TodayEvent, cx| {
             this.handle_today_event(event, cx)
         })
@@ -196,26 +190,6 @@ impl AppShell {
             page.state.detail_generation = next.details;
         });
     }
-    pub(in crate::app::shell) fn live_link(&self, cx: &App) -> Option<Link> {
-        self.today_page()
-            .read(cx)
-            .live
-            .as_ref()
-            .and_then(|live| live.link.clone())
-    }
-    pub(in crate::app::shell) fn day_snapshot<'a>(&self, cx: &'a App) -> Option<&'a StateSnapshot> {
-        self.today_page().read(cx).day_snapshot()
-    }
-    pub(in crate::app::shell) fn current_logical_today(&self, cx: &App) -> jiff::civil::Date {
-        self.today_page().read(cx).current_logical_today()
-    }
-    pub(in crate::app::shell) fn effective_first_weekday(
-        &self,
-        cx: &App,
-    ) -> Option<jiff::civil::Weekday> {
-        self.today_page().read(cx).effective_first_weekday()
-    }
-
     pub(crate) fn day_loading(&mut self, generation: DayGeneration, cx: &mut Context<Self>) {
         self.today_page()
             .update(cx, |page, cx| page.day_loading(generation, cx));

@@ -524,14 +524,33 @@ impl AppShell {
         self.week_screen.update(cx, |page, cx| {
             page.prepare_preview(self.preview.scroll.clone(), cx)
         });
+        let snapshot = StateSnapshot {
+            ui_resident: wire::settings::ResidentEnabled::Disabled,
+            logical_date: today,
+            timed_policies: Default::default(),
+            foreground: None,
+            recording: stop_reason.is_none(),
+            stop_reason,
+            browser_streams: Vec::new(),
+            ui_language: if self.formatter(cx).language()
+                == quartz_i18n::Language::SimplifiedChinese
+            {
+                wire::state::UiLanguage::SimplifiedChinese
+            } else {
+                wire::state::UiLanguage::English
+            },
+            locale: Some(LocaleSettings {
+                hour_cycle: wire::state::HourCycle::H24,
+                first_day_of_week,
+            }),
+        };
+        self.update_snapshot(snapshot.clone(), cx);
         self.today_page().update(cx, |page, cx| {
             page.prepare_preview(
                 crate::app::shell::pages::today::preview::TodayPreviewData {
-                    today,
-                    first_day_of_week,
+                    snapshot,
                     scenario,
                     timeline_overlay,
-                    stop_reason,
                     preview_scroll: self.preview.scroll.clone(),
                 },
                 cx,

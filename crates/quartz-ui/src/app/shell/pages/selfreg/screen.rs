@@ -25,7 +25,6 @@ use gpui_kit::{Context, Div, ParentElement as _, Styled as _, Window, div};
 pub(in crate::app::shell) struct SelfRegScreen {
     pub(in crate::app::shell) context: crate::app::shell::shell_context::PageContext,
 
-    pub(super) focus_two_columns: bool,
     focus: gpui_kit::FocusHandle,
     pub(super) panel_focus: gpui_kit::FocusHandle,
 
@@ -65,15 +64,6 @@ impl SelfRegScreen {
         }
         cx.notify();
         changed
-    }
-
-    pub(in crate::app::shell) fn set_focus_columns(&mut self, two: bool, cx: &mut Context<Self>) {
-        if self.focus_two_columns != two {
-            self.focus_two_columns = two;
-            if self.context.nav.read(cx).page == Page::SelfReg {
-                cx.notify();
-            }
-        }
     }
 
     pub(in crate::app::shell) fn sync_selfreg_instance(&mut self) -> bool {
@@ -199,7 +189,6 @@ impl SelfRegScreen {
         Self {
             context,
 
-            focus_two_columns: false,
             focus: cx.focus_handle(),
             panel_focus: cx.focus_handle(),
 
