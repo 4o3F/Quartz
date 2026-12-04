@@ -93,6 +93,16 @@ export function dependencyViolations(metadata: CargoMetadata): string[] {
     }
     for (const dependency of pkg.dependencies) {
       if (
+        pkg.name === "quartz" && dependency.name === "diesel" &&
+        dependency.kind !== "dev"
+      ) {
+        violations.push(
+          `quartz: forbidden ${
+            dependency.kind ?? "normal"
+          } dependency on diesel (only data tests may use diesel)`,
+        );
+      }
+      if (
         storageDependencies.includes(dependency.name) &&
         storageIsolatedCrates.includes(pkg.name)
       ) {

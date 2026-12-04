@@ -586,6 +586,53 @@ impl SlowClientRun {
             crate::core::app::ports::DatabasePlatformPorts::for_test(),
         )
         .expect("real capture and database workers");
+        let observe = |event| {
+            workers
+                .sender
+                .observe(ObservedEvent {
+                    at: clock.read().expect("stress time"),
+                    event,
+                })
+                .expect("capture admission")
+        };
+        let check_workers = || {
+            for command in workers.commands.try_iter() {
+                if let MainCommand::Fatal(worker) = command {
+                    panic!("{worker} worker failed");
+                }
+            }
+        };
+        let mut inspection = Inspection::open(temporary.path());
+        let initializing = std::time::Instant::now();
+        // Workers::start returns before database initialization and the startup batch finish.
+        // Admit checkpointed observations only after SQLite confirms that batch committed.
+        while inspection.open_clock_count() == 0 {
+            check_workers();
+            assert!(
+                initializing.elapsed() < crate::core::app::SHUTDOWN_TIMEOUT,
+                "capture startup did not commit"
+            );
+            std::thread::sleep(STRESS_PUBLISH_INTERVAL);
+        }
+        observe(CaptureEvent::Session(SessionStatus::Ready(
+            Default::default(),
+        )));
+        observe(CaptureEvent::Foreground {
+            source: ObservationSource::Review,
+            foreground: Foreground::None(NoForegroundReason::Empty),
+        });
+        observe(CaptureEvent::Stop(StopChange::Begin(StopReason::Paused)));
+        // A stop flushes the initial foreground immediately. Wait for its exact SQLite row
+        // before setting up the slow reader and measuring subsequent commits.
+        while inspection.pause_count() == 0 {
+            check_workers();
+            assert!(
+                initializing.elapsed() < crate::core::app::SHUTDOWN_TIMEOUT,
+                "initial capture pause did not commit"
+            );
+            std::thread::sleep(STRESS_PUBLISH_INTERVAL);
+        }
+        let initial_pauses = inspection.pause_count();
         let name = PipeName::for_test(windows::core::GUID::new().expect("stress pipe"));
         let status = StatusPublisher::new(quartz_protocol::InstanceId("slow-client-test".into()));
         let server = PipeServer::start(server::PipeServerConfig {
@@ -622,23 +669,6 @@ impl SlowClientRun {
             .expect("subscribe slow reader");
         // Retain the initial snapshot unread for the entire measured duration.
         let mut cli = CoreClient::connect_named(&name, HelloRole::Cli).expect("healthy CLI hello");
-        let observe = |event| {
-            workers
-                .sender
-                .observe(ObservedEvent {
-                    at: clock.read().expect("stress time"),
-                    event,
-                })
-                .expect("capture admission")
-        };
-        observe(CaptureEvent::Session(SessionStatus::Ready(
-            Default::default(),
-        )));
-        observe(CaptureEvent::Foreground {
-            source: ObservationSource::Review,
-            foreground: Foreground::None(NoForegroundReason::Empty),
-        });
-        let mut inspection = Inspection::open(temporary.path());
         let baseline = ProcessPrivateBytes::sample();
         let mut peak = baseline;
         let started = std::time::Instant::now();
@@ -648,14 +678,15 @@ impl SlowClientRun {
         let mut queued_peak = 0;
         while started.elapsed() < duration {
             let submitted = std::time::Instant::now();
+            observe(CaptureEvent::Stop(StopChange::End(StopReason::Paused)));
+            observe(CaptureEvent::Foreground {
+                source: ObservationSource::Review,
+                foreground: Foreground::None(NoForegroundReason::Empty),
+            });
             observe(CaptureEvent::Stop(StopChange::Begin(StopReason::Paused)));
-            // Confirm the exact new capture row in SQLite, rather than consuming an older Ready notice.
-            while inspection.pause_count() <= committed {
-                for command in workers.commands.try_iter() {
-                    if let MainCommand::Fatal(worker) = command {
-                        panic!("{worker} worker failed");
-                    }
-                }
+            loop {
+                check_workers();
+                // Apply pressure even when the capture write commits before the first poll.
                 let publishing = std::time::Instant::now();
                 publish_large_foreground(&status, change);
                 assert!(
@@ -682,20 +713,21 @@ impl SlowClientRun {
                         <= crate::ipc::outbox::SEND_BUFFER_LIMIT + PRIVATE_BYTES_SLACK,
                     "process growth exceeded send budget plus 32 MiB slack"
                 );
+                // Recheck after the probes: the database may have committed while they ran.
+                // A Ready notice can belong to an earlier batch; require the new SQLite row.
+                let pauses = inspection.pause_count();
+                if pauses > initial_pauses + committed {
+                    break;
+                }
                 assert!(
                     submitted.elapsed() < crate::core::app::SHUTDOWN_TIMEOUT,
-                    "capture write stopped committing"
+                    "capture write stopped committing after {committed} measured commits: {pauses} persisted pauses"
                 );
                 std::thread::sleep(STRESS_PUBLISH_INTERVAL);
             }
             let latency = submitted.elapsed();
             committed += 1;
             latencies.push(latency);
-            observe(CaptureEvent::Stop(StopChange::End(StopReason::Paused)));
-            observe(CaptureEvent::Foreground {
-                source: ObservationSource::Review,
-                foreground: Foreground::None(NoForegroundReason::Empty),
-            });
         }
         assert!(committed > 1, "continuous capture commits required");
         assert!(queued_peak > 0, "unread pipe must have pending state bytes");
@@ -703,7 +735,7 @@ impl SlowClientRun {
         const PERCENTILE: usize = 95;
         const PERCENT: usize = 100;
         let rank = (latencies.len() * PERCENTILE).div_ceil(PERCENT);
-        let p95 = latencies[rank - 1];
+        let p95 = *latencies.get(rank - 1).expect("nonempty commit latencies");
         assert!(
             p95 < CAPTURE_COMMIT_LIMIT,
             "capture commit P95 {p95:?} exceeds {CAPTURE_COMMIT_LIMIT:?}"

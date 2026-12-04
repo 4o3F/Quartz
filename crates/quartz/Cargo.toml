@@ -26,7 +26,6 @@ num_enum.workspace = true
 png = "0.18.1"
 tokio.workspace = true
 strum.workspace = true
-diesel.workspace = true
 jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 clap.workspace = true
 quartz-protocol = { workspace = true, features = ["codec"] }
@@ -82,6 +81,7 @@ windows = { workspace = true, features = [
 embed-resource.workspace = true
 
 [dev-dependencies]
+diesel.workspace = true
 quartz-core = { workspace = true, features = ["test-support"] }
 quartz-data = { workspace = true, features = ["test-support"] }
 quartz-pipe = { workspace = true, features = ["test-util"] }

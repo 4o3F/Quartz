@@ -594,9 +594,13 @@ fn tray_confirmation_preserves_existing_abandon_request_bytes() {
     assert!(!request.tray_confirmation);
     assert_eq!(serde_json::to_value(&request).expect("wire"), existing);
     request.tray_confirmation = true;
-    assert_eq!(
-        serde_json::to_value(request).expect("tray confirmation")["tray_confirmation"],
-        true
+    assert!(
+        serde_json::to_value(request)
+            .expect("tray confirmation")
+            .get("tray_confirmation")
+            .expect("tray_confirmation field")
+            .as_bool()
+            .expect("boolean tray_confirmation field")
     );
 }
 
@@ -605,10 +609,20 @@ fn selfreg_evidence_wire_snapshots_and_permissions() {
     use quartz_protocol::{Op, Role, client_request::CoreRequest};
     let fixture: Value =
         serde_json::from_str(include_str!("fixtures/focus-evidence.json")).expect("fixture");
-    for request in fixture["requests"].as_array().expect("requests") {
+    for request in fixture
+        .get("requests")
+        .expect("requests field")
+        .as_array()
+        .expect("requests")
+    {
         snapshot::<selfreg::FocusEvidenceRequest>(request);
     }
-    for response in fixture["responses"].as_array().expect("responses") {
+    for response in fixture
+        .get("responses")
+        .expect("responses field")
+        .as_array()
+        .expect("responses")
+    {
         snapshot::<selfreg::FocusEvidenceResponse>(response);
     }
     assert_eq!(selfreg::FocusEvidenceRequest::OP, Op::FocusEvidence);
