@@ -2,22 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use gpui_kit::{
-    Entity, Hsla, Task,
-    base::input::{GutterDecorationCollection, RangeDecorationCollection},
-    component::input::{EditorState, InputState},
-};
-use quartz_schema::{
-    query::UnclassifiedGroupBy,
-    rules::{RuleDiagnostic, RuleKind},
-    topic::LocalDate,
-};
+use gpui_kit::{Entity, Task, component::input::InputState};
+use quartz_schema::{query::UnclassifiedGroupBy, rules::RuleKind, topic::LocalDate};
 
 use crate::{
     app::shell::{Page, pages::rules::view::RulesMenu, synced_input::SyncedInput},
     model::{
         ClassificationRulePrefill, FlatTreeRow, LeaveDecision, LeaveTarget, MutationActivity,
-        RuleEditor, RuleEditorEffect, RuleTree, RulesEffect, RulesKeyAction, RulesPage, RulesTab,
+        RuleEditorEffect, RuleTree, RulesEffect, RulesKeyAction, RulesPage, RulesTab,
         TreeDirection, UnclassifiedEffect, UnclassifiedQueue,
     },
 };
@@ -29,14 +21,7 @@ pub(in crate::app::shell) struct RulesState {
     pub(super) rules_collapsed: BTreeSet<String>,
     pub(super) rules_menu: Option<RulesMenu>,
     pub(super) rules: RulesPage,
-    pub(super) rule_editor: RuleEditor,
-    pub(super) rule_editor_key_input: SyncedInput<Option<Entity<InputState>>>,
-    pub(super) rule_editor_text_input: SyncedInput<Option<Entity<EditorState>>>,
-    pub(super) rule_editor_diagnostics: Vec<RuleDiagnostic>,
-    pub(super) rule_editor_diagnostic_palette: Option<(Hsla, Hsla)>,
-    pub(super) rule_editor_gutter: Option<GutterDecorationCollection>,
-    pub(super) rule_editor_error_background: Option<RangeDecorationCollection>,
-    pub(super) rule_editor_validate_task: Option<Task<()>>,
+    pub(super) rule_editor: super::rule_editor::RuleEditorPanel,
     pub(super) rule_import: super::rule_import::RuleImportPanel,
     pub(super) unclassified: UnclassifiedQueue,
     pub(super) unclassified_search_input: SyncedInput<Option<Entity<InputState>>>,
@@ -51,14 +36,7 @@ impl RulesState {
             rules_collapsed: Default::default(),
             rules_menu: None,
             rules: RulesPage::new(),
-            rule_editor: RuleEditor::new(),
-            rule_editor_key_input: Default::default(),
-            rule_editor_text_input: Default::default(),
-            rule_editor_diagnostics: Vec::new(),
-            rule_editor_diagnostic_palette: None,
-            rule_editor_gutter: None,
-            rule_editor_error_background: None,
-            rule_editor_validate_task: None,
+            rule_editor: Default::default(),
             rule_import: Default::default(),
             unclassified: UnclassifiedQueue::new(),
             unclassified_search_input: Default::default(),
@@ -74,11 +52,8 @@ impl RulesState {
         base_version: u32,
     ) -> RuleEditorEffect {
         self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
         self.pending_leave_page = None;
-        let effect = self.rule_editor.open_edit(key, kind, base_version);
-        self.rule_editor_text_input.mark_dirty();
-        effect
+        self.rule_editor.open_edit(key, kind, base_version)
     }
 
     pub(in crate::app::shell) fn open_override_child_rule_set(
@@ -89,14 +64,9 @@ impl RulesState {
         target: String,
     ) -> RuleEditorEffect {
         self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
         self.pending_leave_page = None;
-        let effect =
-            self.rule_editor
-                .open_override_child(parent, kind, &rule_id, target, self.rules.tree());
-        self.rule_editor_key_input.mark_dirty();
-        self.rule_editor_text_input.mark_dirty();
-        effect
+        self.rule_editor
+            .open_override_child(parent, kind, &rule_id, target, self.rules.tree())
     }
 
     pub(in crate::app::shell) fn open_prefilled_classification_rule_set(
@@ -104,66 +74,34 @@ impl RulesState {
         prefill: ClassificationRulePrefill,
     ) -> RuleEditorEffect {
         self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
         self.pending_leave_page = None;
         self.rules.set_active_tab(RulesTab::RuleSets);
-        let effect = self
-            .rule_editor
-            .open_prefilled_classification(prefill, self.rules.tree());
-        self.rule_editor_key_input.mark_dirty();
-        self.rule_editor_text_input.mark_dirty();
-        effect
+        self.rule_editor
+            .open_prefilled_classification(prefill, self.rules.tree())
     }
 
     pub(in crate::app::shell) fn set_rule_editor_kind(
         &mut self,
         kind: RuleKind,
     ) -> RuleEditorEffect {
-        let before_text = self
-            .rule_editor
-            .session()
-            .map(|session| session.text().to_owned());
-        let effect = self.rule_editor.set_new_kind(kind, self.rules.tree());
-        let after_text = self
-            .rule_editor
-            .session()
-            .map(|session| session.text().to_owned());
-        if before_text != after_text {
-            self.rule_editor_text_input.mark_dirty();
-        }
-        effect
+        self.rule_editor.set_new_kind(kind, self.rules.tree())
     }
 
     pub(in crate::app::shell) fn set_rule_editor_parent(
         &mut self,
         parent: Option<String>,
     ) -> RuleEditorEffect {
-        let before_text = self
-            .rule_editor
-            .session()
-            .map(|session| session.text().to_owned());
-        let effect = self.rule_editor.set_new_parent(parent, self.rules.tree());
-        let after_text = self
-            .rule_editor
-            .session()
-            .map(|session| session.text().to_owned());
-        if before_text != after_text {
-            self.rule_editor_text_input.mark_dirty();
-        }
-        effect
+        self.rule_editor.set_new_parent(parent, self.rules.tree())
     }
 
     pub(in crate::app::shell) fn open_new_rule_set(&mut self) {
         self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
         self.pending_leave_page = None;
         let default_kind = self
             .rules
             .selected_node()
             .map_or(RuleKind::Classification, |node| node.kind);
         self.rule_editor.open_new(default_kind, self.rules.tree());
-        self.rule_editor_key_input.mark_dirty();
-        self.rule_editor_text_input.mark_dirty();
     }
 
     pub(in crate::app::shell) fn open_privacy_rule(
@@ -172,15 +110,10 @@ impl RulesState {
         comment: &str,
     ) -> RuleEditorEffect {
         self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
         self.pending_leave_page = None;
         self.rules.set_active_tab(RulesTab::RuleSets);
-        let effect = self
-            .rule_editor
-            .open_prefilled_privacy(condition, comment, self.rules.tree());
-        self.rule_editor_key_input.mark_dirty();
-        self.rule_editor_text_input.mark_dirty();
-        effect
+        self.rule_editor
+            .open_prefilled_privacy(condition, comment, self.rules.tree())
     }
 
     pub(in crate::app::shell) fn cancel_leave_rule_editor(&mut self) {
@@ -189,9 +122,7 @@ impl RulesState {
     }
 
     pub(in crate::app::shell) fn confirm_leave_rule_editor(&mut self) -> Option<LeaveTarget> {
-        let target = self.rule_editor.confirm_leave()?;
-        self.rule_editor_validate_task = None;
-        Some(target)
+        self.rule_editor.confirm_leave()
     }
 
     pub(in crate::app::shell) fn request_leave_rule_editor(
@@ -200,7 +131,6 @@ impl RulesState {
     ) -> LeaveDecision {
         let decision = self.rule_editor.request_leave(target);
         if matches!(decision, LeaveDecision::Proceed(_)) {
-            self.rule_editor_validate_task = None;
             self.pending_leave_page = None;
         }
         decision
@@ -316,7 +246,6 @@ impl RulesState {
         if self.rule_editor.is_open() {
             match self.rule_editor.request_leave(LeaveTarget::LeavePage) {
                 LeaveDecision::Proceed(_) => {
-                    self.rule_editor_validate_task = None;
                     self.pending_leave_page = None;
                 }
                 LeaveDecision::NeedsConfirm => {
@@ -409,8 +338,8 @@ mod tests {
     pub(super) fn clean_editor_and_idle_import_close_when_leaving() {
         let mut page = RulesState::new();
         page.open_new_rule_set();
-        assert!(page.rule_editor_key_input.is_dirty());
-        assert!(page.rule_editor_text_input.is_dirty());
+        assert!(page.rule_editor.inputs_dirty().0);
+        assert!(page.rule_editor.inputs_dirty().1);
         assert_eq!(
             page.leave_outcome(Page::Today),
             crate::app::shell::page_lifecycle::LeaveOutcome::Allow
@@ -474,9 +403,7 @@ mod tests {
         page.open_new_rule_set();
         assert!(!page.rule_import.is_open());
         assert_eq!(page.pending_leave_page, None);
-        assert!(page.rule_editor_key_input.take_dirty());
-        assert!(page.rule_editor_text_input.take_dirty());
-        assert!(!page.rule_editor_key_input.take_dirty());
-        assert!(!page.rule_editor_text_input.take_dirty());
+        assert_eq!(page.rule_editor.take_inputs_dirty(), (true, true));
+        assert_eq!(page.rule_editor.take_inputs_dirty(), (false, false));
     }
 }

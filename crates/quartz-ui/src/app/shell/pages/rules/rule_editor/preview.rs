@@ -1,14 +1,15 @@
 use super::*;
 
-impl RulesScreen {
+impl RuleEditorPanel {
     pub(in crate::app::shell) fn render_preview_state(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         preview: &PreviewState,
         preview_range: Option<(LocalDate, LocalDate)>,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Option<Div> {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -65,19 +66,20 @@ impl RulesScreen {
                 )
             }
             PreviewState::Ready(response) => {
-                Some(self.render_preview_results(ui, preview_range, response, cx))
+                Some(self.render_preview_results(view, ui, preview_range, response, cx))
             }
         }
     }
 
     pub(in crate::app::shell::pages::rules) fn render_preview_results(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         preview_range: Option<(LocalDate, LocalDate)>,
         report: &crate::model::rule_editor::RulePreviewReport,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let response = report;
         let space = &ui.metrics.space;
@@ -129,12 +131,11 @@ impl RulesScreen {
                         .child(div().ramp(ui, Ramp::Body).tabular_figures().child(value))
                 }),
             );
-        let category_rows = self.render_preview_category_totals(ui, response, cx);
-        let rules_block = self.render_preview_rules(ui, &response.rules, cx);
-        let samples_block = report
-            .samples
-            .as_ref()
-            .map(|samples| self.render_preview_samples(ui, &samples.rows, samples.truncated, cx));
+        let category_rows = self.render_preview_category_totals(view, ui, response, cx);
+        let rules_block = self.render_preview_rules(view, ui, &response.rules, cx);
+        let samples_block = report.samples.as_ref().map(|samples| {
+            self.render_preview_samples(view, ui, &samples.rows, samples.truncated, cx)
+        });
 
         div()
             .flex()
@@ -168,11 +169,12 @@ impl RulesScreen {
 
     pub(in crate::app::shell::pages::rules) fn render_preview_category_totals(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         response: &crate::model::rule_editor::RulePreviewReport,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Option<Div> {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let mut totals: BTreeMap<String, (i64, i64)> = BTreeMap::new();
         let mut order = Vec::new();
@@ -210,7 +212,7 @@ impl RulesScreen {
                 )
                 .children(order.into_iter().filter_map(|name| {
                     let (before, after) = totals.remove(&name)?;
-                    let color = self
+                    let color = view
                         .categories
                         .read(cx)
                         .model()
@@ -263,11 +265,12 @@ impl RulesScreen {
 
     pub(in crate::app::shell::pages::rules) fn render_preview_rules(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         rules: &[RulePreviewStatistics],
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -290,14 +293,14 @@ impl RulesScreen {
                 Msg::RulesPreviewHitCount,
                 &[Arg::Count.with(&stat.matched_count.to_string())],
             );
-            let rule_name = match self.state.rules.detail_state() {
+            let rule_name = match view.rules.detail_state() {
                 crate::model::LoadState::Ready(detail) => Some(detail),
                 _ => None,
             }
             .and_then(|detail| {
                 detail.entries.iter().find(|entry| {
                     entry
-                        .qualified_target(self.state.rules.selected_key().unwrap_or(""))
+                        .qualified_target(view.rules.selected_key().unwrap_or(""))
                         .as_deref()
                         == Some(stat.rule.as_str())
                 })
@@ -334,12 +337,13 @@ impl RulesScreen {
 
     pub(in crate::app::shell::pages::rules) fn render_preview_samples(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         samples: &[RulePreviewSample],
         truncated: bool,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -393,26 +397,21 @@ impl RulesScreen {
                 .gap(space.xs)
                 .max_h(px(PREVIEW_SAMPLES_MAX_HEIGHT))
                 .overflow_y_scroll()
-                .children(
-                    samples
-                        .iter()
-                        .take(PREVIEW_MAX_SAMPLES)
-                        .enumerate()
-                        .map(|(index, sample)| {
-                            self.render_preview_sample_row(ui, index, sample, cx)
-                        }),
-                ),
+                .children(samples.iter().take(PREVIEW_MAX_SAMPLES).enumerate().map(
+                    |(index, sample)| self.render_preview_sample_row(view, ui, index, sample, cx),
+                )),
         )
     }
 
     pub(in crate::app::shell::pages::rules) fn render_preview_sample_row(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         index: usize,
         sample: &RulePreviewSample,
         cx: &gpui_kit::App,
     ) -> impl IntoElement {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;

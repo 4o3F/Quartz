@@ -63,26 +63,25 @@ pub(in crate::app::shell::pages::today) fn timeline_classify_menu_keeps_only_rea
 
 pub(in crate::app::shell) fn today() -> TodayState {
     use crate::model::fixture;
-    TodayState {
-        plot_origin_x: Some(0.),
-        plot_width: Some(480.),
-        ..TodayState::new(
-            fixture::day(
-                vec![fixture::segment(
-                    1,
-                    fixture::EDITOR,
-                    fixture::WORK,
-                    (8, 0),
-                    (12, 0),
-                )],
-                vec![],
-            ),
-            None,
-            RangeChoice::Zoomed(
-                View::new(TimeSpan::new(TimeOfDay::hm(8, 0), TimeOfDay::hm(12, 0))).expect("view"),
-            ),
-        )
-    }
+    let mut page = TodayState::new(
+        fixture::day(
+            vec![fixture::segment(
+                1,
+                fixture::EDITOR,
+                fixture::WORK,
+                (8, 0),
+                (12, 0),
+            )],
+            vec![],
+        ),
+        None,
+        RangeChoice::Zoomed(
+            View::new(TimeSpan::new(TimeOfDay::hm(8, 0), TimeOfDay::hm(12, 0))).expect("view"),
+        ),
+    );
+    page.timeline.plot_origin_x = Some(0.);
+    page.timeline.plot_width = Some(480.);
+    page
 }
 pub(in crate::app::shell::pages::today) fn down(x: f32) -> gpui_kit::MouseDownEvent {
     gpui_kit::MouseDownEvent {
@@ -183,29 +182,39 @@ pub(in crate::app::shell::pages::today) fn today_release_outside_tile_then_zoom_
  {
     let mut page = today();
     let subject = DetailsSubject::Segment(crate::model::SegmentId::new(1));
-    page.timeline_input(TimelineInput::Down(&down(240.)));
+    page.timeline
+        .timeline_input(&page.day, TimelineInput::Down(&down(240.)));
     assert_eq!(
-        page.timeline_input(TimelineInput::Move(&movement(
-            120.,
-            Some(MouseButton::Left)
-        ))),
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Move(&movement(120., Some(MouseButton::Left)))
+        ),
         TimelineEffect::Redraw
     );
-    assert_eq!(page.view().span().start(), TimeOfDay::hm(9, 0));
-    page.timeline_input(TimelineInput::Up { now_utc_ms: None });
+    assert_eq!(
+        page.timeline.view(&page.day).span().start(),
+        TimeOfDay::hm(9, 0)
+    );
+    page.timeline
+        .timeline_input(&page.day, TimelineInput::Up { now_utc_ms: None });
     assert!(
-        page.pan.is_none(),
+        page.timeline.pan.is_none(),
         "releasing outside the originating tile ends the drag"
     );
-    page.timeline_input(TimelineInput::Zoom(ZoomStep::Out));
-    let zoomed = page.view();
-    page.timeline_input(TimelineInput::Move(&movement(60., Some(MouseButton::Left))));
+    page.timeline
+        .timeline_input(&page.day, TimelineInput::Zoom(ZoomStep::Out));
+    let zoomed = page.timeline.view(&page.day);
+    page.timeline.timeline_input(
+        &page.day,
+        TimelineInput::Move(&movement(60., Some(MouseButton::Left))),
+    );
     assert_eq!(
-        page.view(),
+        page.timeline.view(&page.day),
         zoomed,
         "a press from elsewhere cannot resume the old pan"
     );
-    page.timeline_input(TimelineInput::Down(&down(240.)));
+    page.timeline
+        .timeline_input(&page.day, TimelineInput::Down(&down(240.)));
     let click = ClickEvent::Mouse(gpui_kit::MouseClickEvent {
         down: down(240.),
         up: gpui_kit::MouseUpEvent {
@@ -216,38 +225,49 @@ pub(in crate::app::shell::pages::today) fn today_release_outside_tile_then_zoom_
         },
     });
     assert_eq!(
-        page.timeline_input(TimelineInput::Activate {
-            event: &click,
-            subject,
-            now_utc_ms: None,
-        }),
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Activate {
+                event: &click,
+                subject,
+                now_utc_ms: None,
+            }
+        ),
         TimelineEffect::Select(subject)
     );
-    page.timeline_input(TimelineInput::Down(&down(240.)));
-    page.timeline_input(TimelineInput::Move(&movement(
-        120.,
-        Some(MouseButton::Left),
-    )));
+    page.timeline
+        .timeline_input(&page.day, TimelineInput::Down(&down(240.)));
+    page.timeline.timeline_input(
+        &page.day,
+        TimelineInput::Move(&movement(120., Some(MouseButton::Left))),
+    );
     assert_eq!(
-        page.timeline_input(TimelineInput::Activate {
-            event: &click,
-            subject,
-            now_utc_ms: None,
-        }),
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Activate {
+                event: &click,
+                subject,
+                now_utc_ms: None,
+            }
+        ),
         TimelineEffect::None,
         "mouse release after a drag does not select"
     );
-    page.timeline_input(TimelineInput::Down(&down(240.)));
-    page.timeline_input(TimelineInput::Move(&movement(
-        120.,
-        Some(MouseButton::Left),
-    )));
+    page.timeline
+        .timeline_input(&page.day, TimelineInput::Down(&down(240.)));
+    page.timeline.timeline_input(
+        &page.day,
+        TimelineInput::Move(&movement(120., Some(MouseButton::Left))),
+    );
     assert_eq!(
-        page.timeline_input(TimelineInput::Activate {
-            event: &ClickEvent::default(),
-            subject,
-            now_utc_ms: None,
-        }),
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Activate {
+                event: &ClickEvent::default(),
+                subject,
+                now_utc_ms: None,
+            }
+        ),
         TimelineEffect::Select(subject),
         "keyboard and accessibility activation must bypass mouse suppression"
     );
@@ -262,18 +282,19 @@ pub(in crate::app::shell::pages::today) fn select_mode_below_threshold_clicks_an
 
     let mut page = today();
     page.day = live_day_for_test(DAY_START, DAY_START + 24 * HOUR_MS);
-    page.drag_mode = TimelineDragMode::Select;
-    page.plot_origin_x = Some(100.);
-    page.plot_width = Some(480.);
+    page.timeline.drag_mode = TimelineDragMode::Select;
+    page.timeline.plot_origin_x = Some(100.);
+    page.timeline.plot_width = Some(480.);
     let subject = DetailsSubject::Segment(crate::model::SegmentId::new(1));
 
     // Sub-threshold horizontal jitter keeps existing click selection behavior.
-    page.timeline_input(TimelineInput::Down(&down(220.)));
+    page.timeline
+        .timeline_input(&page.day, TimelineInput::Down(&down(220.)));
     assert_eq!(
-        page.timeline_input(TimelineInput::Move(&movement(
-            222.,
-            Some(MouseButton::Left)
-        ))),
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Move(&movement(222., Some(MouseButton::Left)))
+        ),
         TimelineEffect::None
     );
     let click = ClickEvent::Mouse(gpui_kit::MouseClickEvent {
@@ -286,28 +307,35 @@ pub(in crate::app::shell::pages::today) fn select_mode_below_threshold_clicks_an
         },
     });
     assert_eq!(
-        page.timeline_input(TimelineInput::Activate {
-            event: &click,
-            subject,
-            now_utc_ms: None,
-        }),
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Activate {
+                event: &click,
+                subject,
+                now_utc_ms: None,
+            }
+        ),
         TimelineEffect::Select(subject)
     );
 
     // Dragging past threshold in [08:00, 12:00) (2 px/min) from 09:00 to 11:00 with
     // today clamped to 10:30:40 emits CreateRange([09:00, 10:30)).
-    page.timeline_input(TimelineInput::Down(&down(220.)));
+    page.timeline
+        .timeline_input(&page.day, TimelineInput::Down(&down(220.)));
     assert_eq!(
-        page.timeline_input(TimelineInput::Move(&movement(
-            460.,
-            Some(MouseButton::Left)
-        ))),
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Move(&movement(460., Some(MouseButton::Left)))
+        ),
         TimelineEffect::Redraw
     );
     assert_eq!(
-        page.timeline_input(TimelineInput::Up {
-            now_utc_ms: Some(DAY_START + 10 * HOUR_MS + 30 * MINUTE_MS + 40_000),
-        }),
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Up {
+                now_utc_ms: Some(DAY_START + 10 * HOUR_MS + 30 * MINUTE_MS + 40_000),
+            }
+        ),
         TimelineEffect::CreateRange(UtcRange {
             start: DAY_START + 9 * HOUR_MS,
             end: DAY_START + 10 * HOUR_MS + 30 * MINUTE_MS,
@@ -315,21 +343,26 @@ pub(in crate::app::shell::pages::today) fn select_mode_below_threshold_clicks_an
     );
 
     // Escape cancels an active drag without creating an annotation or selecting the tile.
-    page.timeline_input(TimelineInput::Down(&down(220.)));
-    page.timeline_input(TimelineInput::Move(&movement(
-        340.,
-        Some(MouseButton::Left),
-    )));
+    page.timeline
+        .timeline_input(&page.day, TimelineInput::Down(&down(220.)));
+    page.timeline.timeline_input(
+        &page.day,
+        TimelineInput::Move(&movement(340., Some(MouseButton::Left))),
+    );
     assert_eq!(
-        page.timeline_input(TimelineInput::CancelDrag),
+        page.timeline
+            .timeline_input(&page.day, TimelineInput::CancelDrag),
         TimelineEffect::Redraw
     );
     assert_eq!(
-        page.timeline_input(TimelineInput::Activate {
-            event: &click,
-            subject,
-            now_utc_ms: None,
-        }),
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Activate {
+                event: &click,
+                subject,
+                now_utc_ms: None,
+            }
+        ),
         TimelineEffect::None
     );
 }
@@ -341,13 +374,14 @@ pub(in crate::app::shell::pages::today) fn today_unpressed_move_zoom_and_full_da
         TimelineInput::ToggleFullDay,
     ] {
         let mut page = today();
-        page.timeline_input(TimelineInput::Down(&down(240.)));
-        page.timeline_input(TimelineInput::Move(&movement(
-            120.,
-            Some(MouseButton::Left),
-        )));
-        page.timeline_input(input);
-        assert!(page.pan.is_none());
+        page.timeline
+            .timeline_input(&page.day, TimelineInput::Down(&down(240.)));
+        page.timeline.timeline_input(
+            &page.day,
+            TimelineInput::Move(&movement(120., Some(MouseButton::Left))),
+        );
+        page.timeline.timeline_input(&page.day, input);
+        assert!(page.timeline.pan.is_none());
     }
 }
 
@@ -441,8 +475,8 @@ pub(in crate::app::shell::pages::today) fn high_contrast_labels_use_window_pair_
             text_scale: TextScale::try_new(factor).expect("text scale"),
         };
         for height in [
-            TodayScreen::track_height(&ui),
-            TodayScreen::lane_height(&ui),
+            TimelineView::track_height(&ui),
+            TimelineView::lane_height(&ui),
         ] {
             let mut label =
                 ui.block_label(height, "Title".into(), palette.text_on(palette.accent_fill));
@@ -475,4 +509,29 @@ pub(in crate::app::shell::pages::today) fn simulated_tile_drag_pans_and_suppress
         PanGesture::new(240., view).selects(),
         "the next click may select"
     );
+}
+
+#[test]
+fn classify_menu_cancels_pointer_gestures_and_retains_the_saved_selection() {
+    let mut page = today();
+    let range = UtcRange {
+        start: 0,
+        end: 60_000,
+    };
+    page.timeline.select_range(range);
+    page.timeline.pan = Some(PanGesture::new(20., page.timeline.view(&page.day)));
+    page.timeline.range_select = Some(RangeSelectGesture::new(20., page.timeline.view(&page.day)));
+    page.timeline.hover = Some(crate::app::shell::Hover {
+        target: HoverTarget::MainBlock(TimeOfDay::hm(8, 0)),
+        position: point(px(20.), px(30.)),
+    });
+    page.timeline
+        .open_classify_menu(range, point(px(20.), px(30.)), None);
+    assert!(page.timeline.pan.is_none());
+    assert!(page.timeline.range_select.is_none());
+    assert!(page.timeline.hover.is_none());
+    assert_eq!(page.timeline.selected_range, Some(range));
+    assert!(page.timeline.suppresses_hover());
+    assert!(page.timeline.dismiss_segment_menu());
+    assert!(!page.timeline.dismiss_segment_menu());
 }

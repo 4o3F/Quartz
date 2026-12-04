@@ -472,11 +472,26 @@ impl RulesScreen {
             RulesTab::RuleSets => {
                 let tree_pane = self.render_rules_tree_pane(ui, arrangement, cx);
                 let right_pane = if self.state.rule_editor.is_open() {
-                    self.render_rule_editor_pane(ui, arrangement, cx)
+                    self.state.rule_editor.render_rule_editor_pane(
+                        &self.rule_editor_view(),
+                        ui,
+                        arrangement,
+                        cx,
+                    )
                 } else if let Some(session) = self.state.rule_import.session() {
-                    let validation = self.render_validation_state(ui, &session.validation, cx);
-                    let preview =
-                        self.render_preview_state(ui, &session.preview, session.preview_range, cx);
+                    let validation = self.state.rule_editor.render_validation_state(
+                        &self.rule_editor_view(),
+                        ui,
+                        &session.validation,
+                        cx,
+                    );
+                    let preview = self.state.rule_editor.render_preview_state(
+                        &self.rule_editor_view(),
+                        ui,
+                        &session.preview,
+                        session.preview_range,
+                        cx,
+                    );
                     self.state.rule_import.render_rule_import_pane(
                         self.context.env.read(cx).formatter,
                         ui,
@@ -534,7 +549,7 @@ impl RulesScreen {
                         )
                         .into_any_element(),
                     )
-                } else if let Some(notice) = self.state.rule_editor.stale_notice {
+                } else if let Some(notice) = self.state.rule_editor.stale_notice() {
                     let version = notice.current_version;
                     Some(
                         ui.info_bar(
@@ -571,7 +586,7 @@ impl RulesScreen {
                                                 if this.state.rule_editor.is_open() {
                                                     this.reload_rule_editor_stale(cx);
                                                 } else {
-                                                    this.state.rule_editor.stale_notice = None;
+                                                    this.state.rule_editor.set_stale_notice(None);
                                                     this.reload_rules_tree(cx);
                                                 }
                                             }),

@@ -1,4 +1,15 @@
-use super::*;
+use super::TodayScreen;
+use crate::{
+    app::{
+        shell::{LaneMode, RangeChoice},
+        widgets::{ControlState, MenuItem, Widgets},
+    },
+    format::{Arg, Msg},
+};
+use gpui_kit::{
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _, Window, anchored, prelude::FluentBuilder as _, px,
+};
 
 impl TodayScreen {
     pub(in crate::app::shell) fn classify_details(
@@ -70,9 +81,10 @@ impl TodayScreen {
                                 && (self.state.selected_details_subject().is_none()
                                     || (i == 1 && !self.can_delete_related()));
                             let check = match menu {
-                                TodayMenu::View(_) if i < 2 => {
-                                    Some((i == 0) == (self.state.lanes == LaneMode::Swimlanes))
-                                }
+                                TodayMenu::View(_) if i < 2 => Some(
+                                    (i == 0)
+                                        == (self.state.timeline.lanes() == LaneMode::Swimlanes),
+                                ),
                                 _ => None,
                             };
                             let action_menu = menu.clone();
@@ -97,15 +109,18 @@ impl TodayScreen {
                                             0 => this.set_lanes(LaneMode::Swimlanes, cx),
                                             1 => this.set_lanes(LaneMode::CategoryOnly, cx),
                                             2 => {
-                                                if this.state.range != RangeChoice::FullDay {
+                                                if this.state.timeline.range()
+                                                    != RangeChoice::FullDay
+                                                {
                                                     this.toggle_full_day(cx);
                                                 }
                                             }
                                             _ => {
-                                                this.state.range = RangeChoice::Activity;
-                                                this.state.pan = None;
-                                                this.state.range_select = None;
-                                                this.state.selected_range = None;
+                                                this.state
+                                                    .timeline
+                                                    .set_range(RangeChoice::Activity);
+                                                this.state.timeline.clear_drag();
+                                                this.state.timeline.clear_selected_range();
                                                 cx.notify();
                                             }
                                         },

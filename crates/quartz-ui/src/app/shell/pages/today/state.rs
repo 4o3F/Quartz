@@ -1,30 +1,23 @@
 //! State owned by the Today page, including details, annotations and timeline interactions.
 
-use gpui_kit::{Pixels, Point, ScrollHandle};
+use gpui_kit::ScrollHandle;
 use quartz_schema as wire;
 
 use crate::{
     app::shell::{
-        Hover, HoverTarget, LaneMode, OpenDetails, PanelContent, RangeChoice,
+        OpenDetails, PanelContent, RangeChoice,
         pages::today::{
             details_more::DeleteRelated,
             live_details::{DetailPhase, DetailUpdate, LivePanel, PanelHeading},
-            timeline::{PanGesture, SegmentContextMenu, SelectionInputs, TimelineDragMode},
             view::TodayMenu,
         },
     },
-    link::{DetailData, DetailGeneration, DetailRequest, LoadDataError, UtcRange},
+    link::{DetailData, DetailGeneration, DetailRequest, DetailTarget, LoadDataError, UtcRange},
     model::{
-        Day, DetailsSubject, Lane, LoadProgress, QueryProgress, RankLabel, RankRow, RankingKind,
+        Day, DetailsSubject, LoadProgress, QueryProgress, RankLabel, RankRow, RankingKind,
         unclassified::real_domain,
     },
 };
-
-#[derive(Debug, Clone)]
-pub(super) struct SelectionSummary {
-    pub(super) range: UtcRange,
-    pub(super) parts: Vec<(crate::model::CategoryName, std::time::Duration)>,
-}
 
 /// Today data and interaction state, independent of the page entity.
 #[derive(Debug)]
@@ -36,22 +29,10 @@ pub(in crate::app::shell) struct TodayState {
     /// Scroll position of the details panel, kept across beside and overlay placement.
     pub(super) details_scroll: ScrollHandle,
     pub(super) annotations: super::annotation_editor::AnnotationPanel,
+    pub(super) timeline: super::timeline::TimelineCanvas,
     pub(super) ranking: RankingKind,
-    pub(super) lanes: LaneMode,
-    pub(super) range: RangeChoice,
-    pub(super) hover: Option<Hover>,
-    pub(super) plot_origin_x: Option<f32>,
-    pub(super) plot_origin_y: Option<Pixels>,
-    pub(super) plot_width: Option<f32>,
-    pub(super) drag_mode: TimelineDragMode,
-    pub(super) pan: Option<PanGesture>,
-    pub(super) range_select: Option<crate::timeline_scale::RangeSelectGesture>,
-    pub(super) segment_menu: Option<SegmentContextMenu>,
     pub(super) today_menu: Option<TodayMenu>,
     pub(super) delete_related: Option<DeleteRelated>,
-    pub(super) selected_range: Option<UtcRange>,
-    pub(super) selection_summary: Option<SelectionSummary>,
-    pub(super) selection_inputs: Option<SelectionInputs>,
 }
 
 impl TodayState {
@@ -71,33 +52,17 @@ impl TodayState {
             detail_generation: Default::default(),
             details_scroll: ScrollHandle::new(),
             annotations: Default::default(),
+            timeline: super::timeline::TimelineCanvas::new(range),
             ranking: RankingKind::default(),
-            lanes: LaneMode::Swimlanes,
-            range,
-            hover: None,
-            plot_origin_x: None,
-            plot_origin_y: None,
-            plot_width: None,
-            drag_mode: TimelineDragMode::default(),
-            pan: None,
-            range_select: None,
-            segment_menu: None,
             today_menu: None,
             delete_related: None,
-            selected_range: None,
-            selection_summary: None,
-            selection_inputs: None,
         }
     }
 
     /// Discard overlays and pointer gestures when leaving the current page or day.
     pub(in crate::app::shell) fn reset_navigation(&mut self) {
         self.calendar.dismiss();
-        self.selection_summary = None;
-        self.hover = None;
-        self.pan = None;
-        self.range_select = None;
-        self.segment_menu = None;
+        self.timeline.reset_navigation();
         self.today_menu = None;
     }
 
@@ -281,46 +246,6 @@ impl TodayState {
         self.annotations.open_create_default();
     }
 
-    pub(in crate::app::shell) fn set_hover(
-        &mut self,
-        target: HoverTarget,
-        position: Point<Pixels>,
-    ) -> bool {
-        if self.hover.map(|hover| hover.target) != Some(target) {
-            self.hover = Some(Hover { target, position });
-            return true;
-        }
-        false
-    }
-
-    pub(in crate::app::shell) fn clear_hover(&mut self, target: HoverTarget) -> bool {
-        if self.hover.map(|hover| hover.target) == Some(target) {
-            self.hover = None;
-            return true;
-        }
-        false
-    }
-
-    pub(in crate::app::shell) fn set_drag_mode(&mut self, mode: TimelineDragMode) {
-        self.drag_mode = mode;
-        self.selected_range = None;
-        self.pan = None;
-        self.range_select = None;
-        self.hover = None;
-    }
-
-    pub(in crate::app::shell) fn set_lanes(&mut self, lanes: LaneMode) {
-        self.lanes = lanes;
-        self.hover = None;
-    }
-
-    pub(in crate::app::shell) fn visible_lanes(&self) -> Vec<&Lane> {
-        match self.lanes {
-            LaneMode::Swimlanes => self.day.lanes().iter().collect(),
-            LaneMode::CategoryOnly => Vec::new(),
-        }
-    }
-
     pub(in crate::app::shell) fn ranking_rows(&self) -> &[RankRow] {
         #[cfg(any(test, feature = "preview"))]
         if matches!(self.day.source(), crate::app::shell::DaySource::Fixture) {
@@ -357,7 +282,7 @@ impl TodayState {
             return false;
         }
         if matches!(current, Some(SidePanel::Details | SidePanel::Annotation)) {
-            self.segment_menu = None;
+            self.timeline.dismiss_segment_menu();
             self.details = None;
             self.annotations.close_draft();
         }
@@ -374,9 +299,43 @@ impl TodayState {
     }
 }
 
+impl TodayState {
+    pub(super) fn selected_classification_domain(&self) -> Option<&str> {
+        let DetailsSubject::Segment(id) = self.details.as_ref()?.subject else {
+            return None;
+        };
+        self.day
+            .segment(id)?
+            .domain
+            .as_deref()
+            .and_then(real_domain)
+    }
+}
+
+impl TodayState {
+    pub(in crate::app::shell) fn selected_segment_utc_range(&self) -> Option<UtcRange> {
+        let details = self.details.as_ref()?;
+        match &details.content {
+            PanelContent::Live(panel) => match &panel.request.target {
+                DetailTarget::Segment { range, .. } => Some(*range),
+                DetailTarget::App(_) | DetailTarget::Document { .. } => None,
+            },
+            #[cfg(any(test, feature = "preview"))]
+            PanelContent::Fixture(_) => None,
+        }
+    }
+}
+
+impl TodayState {
+    pub(super) fn dismiss_timeline_transient(&mut self) -> bool {
+        self.today_menu.take().is_some() || self.timeline.dismiss_timeline_transient(&self.day)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::shell::{Hover, HoverTarget, pages::today::timeline::SegmentContextMenu};
     use crate::{
         app::shell::{pages::today::timeline::tests::today, side_panel::SidePanel},
         model::{
@@ -453,15 +412,16 @@ mod tests {
         ] {
             page.today_menu = Some(menu);
             page.calendar.open(page.day.date());
-            page.hover = Some(Hover {
+            page.timeline.preview_hover(Hover {
                 target: HoverTarget::Segment(SegmentId::new(1)),
                 position,
             });
-            page.range_select = Some(crate::timeline_scale::RangeSelectGesture::new(
-                10.,
-                page.view(),
-            ));
-            page.segment_menu = Some(SegmentContextMenu::new(
+            page.timeline
+                .set_range_select(Some(crate::timeline_scale::RangeSelectGesture::new(
+                    10.,
+                    page.timeline.view(&page.day),
+                )));
+            page.timeline.preview_segment_menu(SegmentContextMenu::new(
                 UtcRange { start: 0, end: 100 },
                 position,
                 None,
@@ -471,10 +431,10 @@ mod tests {
 
             assert!(page.today_menu.is_none());
             assert!(!page.calendar.is_open());
-            assert!(page.hover.is_none());
-            assert!(page.pan.is_none());
-            assert!(page.range_select.is_none());
-            assert!(page.segment_menu.is_none());
+            assert!(page.timeline.hover().is_none());
+            assert!(page.timeline.pan().is_none());
+            assert!(page.timeline.range_select().is_none());
+            assert!(page.timeline.segment_menu().is_none());
             page.reset_navigation();
             assert!(page.today_menu.is_none());
         }

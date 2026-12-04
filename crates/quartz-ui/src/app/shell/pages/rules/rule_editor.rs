@@ -19,7 +19,7 @@ use quartz_protocol::ErrorKind;
 use quartz_schema::{
     rules::{
         PREVIEW_MAX_SAMPLES, RuleKind, RulePreviewSample, RulePreviewStatistics,
-        RuleSetIdentityField, RuleSetSource, RuleView,
+        RuleSetIdentityField, RuleSetSource,
     },
     topic::LocalDate,
 };
@@ -27,17 +27,17 @@ use quartz_schema::{
 use crate::{
     app::{
         metrics::{Density, Ramp},
-        shell::pages::rules::{RulesScreen, host::RulesEvent},
+        shell::pages::rules::RulesScreen,
         widgets::{ButtonContent, InfoBarStyle, RampExt as _, Segment, Widgets},
     },
     format::{Arg, Msg},
     layout::ChartArrangement,
-    link::{LoadDataError, LoadDataErrorCode, RequestCoreError},
+    link::{LoadDataError, LoadDataErrorCode},
     model::{
-        ClassificationRulePrefill, EditorLoadState, LeaveConfirmation, LeaveDecision, LeaveTarget,
-        MutationActivity, PreviewState, ProgressUpdate, RuleEditorEffect, RuleEditorMode,
-        RuleEditorSession, RulesTab, SaveOutcome, VALIDATE_DEBOUNCE_DELAY, ValidateRuleSetKeyError,
-        ValidationState, valid_parents_for_kind,
+        EditorLoadState, LeaveConfirmation, LeaveDecision, LeaveTarget, MutationActivity,
+        PreviewState, ProgressUpdate, QueryProgress, RuleEditorEffect, RuleEditorMode,
+        RuleEditorSession, RulesTab, SaveOutcome, ValidateRuleSetKeyError, ValidationState,
+        valid_parents_for_kind,
     },
 };
 
@@ -68,39 +68,375 @@ fn diagnostic_scroll_top(
     }
 }
 
-impl RulesScreen {
-    /// Synchronizes GPUI input entities with pending programmatic model updates (such as async
-    /// export loads, stale reloads, or template switches) during render where `Window` is live.
+use crate::model::{
+    RuleTree,
+    rule_editor::{ClassificationRulePrefill, EditorGeneration, PrefilledCondition},
+};
+use quartz_schema as wire;
+
+/// Rule editor model, synchronized inputs, diagnostics and pending validation.
+pub(super) struct RuleEditorPanel {
+    model: crate::model::RuleEditor,
+    key_input: crate::app::shell::synced_input::SyncedInput<Option<gpui_kit::Entity<InputState>>>,
+    text_input: crate::app::shell::synced_input::SyncedInput<Option<gpui_kit::Entity<EditorState>>>,
+    diagnostics: Vec<quartz_schema::rules::RuleDiagnostic>,
+    diagnostic_palette: Option<(gpui_kit::Hsla, gpui_kit::Hsla)>,
+    gutter: Option<gpui_kit::base::input::GutterDecorationCollection>,
+    error_background: Option<gpui_kit::base::input::RangeDecorationCollection>,
+    validation_task: Option<gpui_kit::Task<()>>,
+}
+
+/// Omits panel contents, which can include user labels, titles or drafts.
+impl std::fmt::Debug for RuleEditorPanel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RuleEditorPanel").finish_non_exhaustive()
+    }
+}
+
+pub(super) struct RuleEditorView<'a> {
+    pub(super) context: &'a crate::app::shell::shell_context::PageContext,
+    pub(super) rules: &'a crate::model::RulesPage,
+    pub(super) categories:
+        &'a gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
+}
+
+impl Default for RuleEditorPanel {
+    fn default() -> Self {
+        Self {
+            model: crate::model::RuleEditor::new(),
+            key_input: Default::default(),
+            text_input: Default::default(),
+            diagnostics: Vec::new(),
+            diagnostic_palette: None,
+            gutter: None,
+            error_background: None,
+            validation_task: None,
+        }
+    }
+}
+
+impl RuleEditorPanel {
+    pub(super) fn stale_notice(&self) -> Option<crate::model::StaleNotice> {
+        self.model.stale_notice
+    }
+    pub(super) fn set_stale_notice(&mut self, notice: Option<crate::model::StaleNotice>) {
+        self.model.stale_notice = notice;
+    }
+    pub(super) fn cancel_validation(&mut self) {
+        self.validation_task = None;
+    }
+    pub(super) fn set_validation_task(&mut self, task: gpui_kit::Task<()>) {
+        self.validation_task = Some(task);
+    }
+    pub(super) fn mark_text_dirty(&mut self) {
+        self.text_input.mark_dirty();
+    }
+    #[cfg(test)]
+    pub(super) fn inputs_dirty(&self) -> (bool, bool) {
+        (self.key_input.is_dirty(), self.text_input.is_dirty())
+    }
+    #[cfg(test)]
+    pub(super) fn take_inputs_dirty(&mut self) -> (bool, bool) {
+        (self.key_input.take_dirty(), self.text_input.take_dirty())
+    }
+
+    pub(super) fn submit(
+        &mut self,
+        tree: Option<&crate::model::RuleTree>,
+        cx: &gpui_kit::App,
+    ) -> RuleEditorEffect {
+        if let Some(input) = &self.key_input.state
+            && matches!(
+                self.model.session().map(|session| &session.mode),
+                Some(RuleEditorMode::CreateNew { .. })
+            )
+        {
+            let _ = self
+                .model
+                .set_new_key(input.read(cx).value().to_string(), tree);
+        }
+        if let Some(input) = &self.text_input.state
+            && matches!(
+                self.model.session().map(|session| &session.load_state),
+                Some(EditorLoadState::Ready)
+            )
+        {
+            let _ = self.model.set_text(input.read(cx).value().to_string());
+        }
+        self.model.submit_save(tree)
+    }
+    pub(super) const fn session(&self) -> Option<&RuleEditorSession> {
+        self.model.session()
+    }
+
+    pub(super) const fn is_open(&self) -> bool {
+        self.model.is_open()
+    }
+
+    pub(super) fn open_edit(
+        &mut self,
+        key: String,
+        kind: wire::rules::RuleKind,
+        base_version: u32,
+    ) -> RuleEditorEffect {
+        self.cancel_validation();
+        let effect = self.model.open_edit(key, kind, base_version);
+        self.mark_text_dirty();
+        effect
+    }
+
+    pub(super) fn open_new(&mut self, kind: wire::rules::RuleKind, tree: Option<&RuleTree>) {
+        self.cancel_validation();
+        self.model.open_new(kind, tree);
+        self.mark_text_dirty();
+        self.key_input.mark_dirty();
+    }
+
+    pub(super) fn open_override_child(
+        &mut self,
+        parent: String,
+        kind: wire::rules::RuleKind,
+        rule_id: &str,
+        target: String,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        self.cancel_validation();
+        let effect = self
+            .model
+            .open_override_child(parent, kind, rule_id, target, tree);
+        self.mark_text_dirty();
+        self.key_input.mark_dirty();
+        effect
+    }
+
+    pub(super) fn open_prefilled_classification(
+        &mut self,
+        prefill: ClassificationRulePrefill,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        self.cancel_validation();
+        let effect = self.model.open_prefilled_classification(prefill, tree);
+        self.mark_text_dirty();
+        self.key_input.mark_dirty();
+        effect
+    }
+
+    pub(super) fn open_prefilled_privacy(
+        &mut self,
+        condition: PrefilledCondition,
+        comment: &str,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        self.cancel_validation();
+        let effect = self.model.open_prefilled_privacy(condition, comment, tree);
+        self.mark_text_dirty();
+        self.key_input.mark_dirty();
+        effect
+    }
+
+    pub(super) fn set_new_key(
+        &mut self,
+        raw_key: String,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        let before = self
+            .model
+            .session()
+            .map(|session| session.text().to_owned());
+        let effect = self.model.set_new_key(raw_key, tree);
+        if before
+            != self
+                .model
+                .session()
+                .map(|session| session.text().to_owned())
+        {
+            self.mark_text_dirty();
+        }
+        effect
+    }
+
+    pub(super) fn set_new_kind(
+        &mut self,
+        new_kind: wire::rules::RuleKind,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        let before = self
+            .model
+            .session()
+            .map(|session| session.text().to_owned());
+        let effect = self.model.set_new_kind(new_kind, tree);
+        if before
+            != self
+                .model
+                .session()
+                .map(|session| session.text().to_owned())
+        {
+            self.mark_text_dirty();
+        }
+        effect
+    }
+
+    pub(super) fn set_new_parent(
+        &mut self,
+        new_parent: Option<String>,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        let before = self
+            .model
+            .session()
+            .map(|session| session.text().to_owned());
+        let effect = self.model.set_new_parent(new_parent, tree);
+        if before
+            != self
+                .model
+                .session()
+                .map(|session| session.text().to_owned())
+        {
+            self.mark_text_dirty();
+        }
+        effect
+    }
+
+    pub(super) fn set_text(&mut self, text: String) -> RuleEditorEffect {
+        self.model.set_text(text)
+    }
+
+    pub(super) fn retry_load(&mut self) -> RuleEditorEffect {
+        self.model.retry_load()
+    }
+
+    pub(super) fn reload_after_stale(&mut self) -> RuleEditorEffect {
+        self.model.reload_after_stale()
+    }
+
+    pub(super) fn trigger_validate(&mut self, generation: EditorGeneration) -> RuleEditorEffect {
+        self.model.trigger_validate(generation)
+    }
+
+    pub(super) fn apply_export_loaded(
+        &mut self,
+        generation: EditorGeneration,
+        result: Result<wire::rules::RulesTextExportResponse, LoadDataError>,
+    ) -> RuleEditorEffect {
+        let loaded_ok = result.is_ok();
+        let next = self.model.apply_export_loaded(generation, result);
+        if loaded_ok {
+            self.mark_text_dirty();
+        }
+        next
+    }
+
+    pub(super) fn apply_stale_reloaded(
+        &mut self,
+        generation: EditorGeneration,
+        result: Result<(u32, wire::rules::RulesTextExportResponse), LoadDataError>,
+    ) -> RuleEditorEffect {
+        let loaded_ok = result.is_ok();
+        let next = self.model.apply_stale_reloaded(generation, result);
+        if loaded_ok {
+            self.mark_text_dirty();
+        }
+        next
+    }
+
+    pub(super) fn apply_validation_finished(
+        &mut self,
+        generation: EditorGeneration,
+        result: Result<wire::rules::RulesTextValidateResponse, LoadDataError>,
+    ) {
+        self.model.apply_validation_finished(generation, result)
+    }
+
+    pub(super) fn request_preview(&mut self, today: LocalDate) -> RuleEditorEffect {
+        self.model.request_preview(today)
+    }
+
+    pub(super) fn apply_preview_progress(
+        &mut self,
+        buffer_generation: EditorGeneration,
+        preview_generation: EditorGeneration,
+        progress: QueryProgress,
+    ) -> ProgressUpdate {
+        self.model
+            .apply_preview_progress(buffer_generation, preview_generation, progress)
+    }
+
+    pub(super) fn apply_preview_finished(
+        &mut self,
+        buffer_generation: EditorGeneration,
+        preview_generation: EditorGeneration,
+        result: Result<wire::rules::RulesPreviewResponse, LoadDataError>,
+    ) {
+        self.model
+            .apply_preview_finished(buffer_generation, preview_generation, result)
+    }
+
+    pub(super) fn apply_save_finished(
+        &mut self,
+        generation: EditorGeneration,
+        result: Result<wire::rules::RuleSetsWriteResponse, LoadDataError>,
+    ) -> SaveOutcome {
+        self.model.apply_save_finished(generation, result)
+    }
+
+    pub(super) fn request_leave(&mut self, target: LeaveTarget) -> LeaveDecision {
+        let decision = self.model.request_leave(target);
+        if matches!(decision, LeaveDecision::Proceed(_)) {
+            self.cancel_validation();
+        }
+        decision
+    }
+
+    pub(super) fn cancel_leave(&mut self) {
+        self.model.cancel_leave()
+    }
+
+    pub(super) fn confirm_leave(&mut self) -> Option<LeaveTarget> {
+        let target = self.model.confirm_leave()?;
+        self.cancel_validation();
+        Some(target)
+    }
+
+    #[cfg(feature = "preview")]
+    pub(super) fn omit_sample_table(&mut self) {
+        self.model.omit_sample_table();
+    }
     pub(in crate::app::shell) fn sync_rule_editor_inputs_if_needed(
         &mut self,
+        view: &RuleEditorView<'_>,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<RulesScreen>,
     ) {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
-        let text_was_synced = self.state.rule_editor_text_input.is_dirty();
-        if self.state.rule_editor_key_input.take_dirty()
-            && let Some(session) = self.state.rule_editor.session()
+        let text_was_synced = self.text_input.is_dirty();
+        if self.key_input.take_dirty()
+            && let Some(session) = self.model.session()
             && let RuleEditorMode::CreateNew { key, .. } = &session.mode
         {
             let initial = key.clone();
             let placeholder = shell_formatter.text(Msg::RulesEditorKeyPlaceholder);
             self.sync_rule_editor_key_input(&initial, placeholder, window, cx);
         }
-        if self.state.rule_editor_text_input.take_dirty()
-            && let Some(session) = self.state.rule_editor.session()
+        if self.text_input.take_dirty()
+            && let Some(session) = self.model.session()
         {
             let initial = session.text().to_owned();
             let placeholder = shell_formatter.text(Msg::RulesEditorTextPlaceholder);
             self.sync_rule_editor_text_input(&initial, placeholder, window, cx);
         }
-        self.sync_rule_editor_diagnostics(text_was_synced, cx);
+        self.sync_rule_editor_diagnostics(view, text_was_synced, cx);
     }
 
-    pub(super) fn sync_rule_editor_diagnostics(&mut self, force: bool, cx: &mut Context<Self>) {
-        let shell_page = self.context.nav.read(cx).page;
-        let shell_formatter = self.context.env.read(cx).formatter;
-        let shell_text_scale = self.context.env.read(cx).text_scale;
+    pub(super) fn sync_rule_editor_diagnostics(
+        &mut self,
+        view: &RuleEditorView<'_>,
+        force: bool,
+        cx: &mut Context<RulesScreen>,
+    ) {
+        let shell_page = view.context.nav.read(cx).page;
+        let shell_formatter = view.context.env.read(cx).formatter;
+        let shell_text_scale = view.context.env.read(cx).text_scale;
 
         use gpui_kit::{
             base::input::{
@@ -109,8 +445,7 @@ impl RulesScreen {
             component::ActiveTheme as _,
         };
         let diagnostics = self
-            .state
-            .rule_editor
+            .model
             .session()
             .and_then(|session| match &session.validation {
                 ValidationState::Invalid { diagnostics, .. } => Some(diagnostics.clone()),
@@ -121,38 +456,32 @@ impl RulesScreen {
         let palette = tokens.palette(cx.theme().mode);
         let critical = palette.status_critical;
         let background = palette.status_critical_bg;
-        let geometry_ready = self
-            .state
-            .rule_editor_text_input
-            .state
-            .as_ref()
-            .is_some_and(|editor| {
-                let state = editor.read(cx);
-                state.line_height().is_some()
-                    && state
-                        .text_bounds()
-                        .is_some_and(|bounds| bounds.size.height > px(0.))
-            });
+        let geometry_ready = self.text_input.state.as_ref().is_some_and(|editor| {
+            let state = editor.read(cx);
+            state.line_height().is_some()
+                && state
+                    .text_bounds()
+                    .is_some_and(|bounds| bounds.size.height > px(0.))
+        });
         if !force
             && geometry_ready
-            && diagnostics == self.state.rule_editor_diagnostics
-            && self.state.rule_editor_diagnostic_palette == Some((critical, background))
+            && diagnostics == self.diagnostics
+            && self.diagnostic_palette == Some((critical, background))
         {
             return;
         }
-        self.state.rule_editor_diagnostics = diagnostics.clone();
-        self.state.rule_editor_diagnostic_palette =
-            geometry_ready.then_some((critical, background));
+        self.diagnostics = diagnostics.clone();
+        self.diagnostic_palette = geometry_ready.then_some((critical, background));
         if !geometry_ready
             && !diagnostics.is_empty()
-            && self.state.rule_editor.is_open()
+            && self.model.is_open()
             && (shell_page == crate::app::shell::Page::Rules)
-            && self.state.rules.active_tab() == RulesTab::RuleSets
+            && view.rules.active_tab() == RulesTab::RuleSets
         {
             // Recompute after the first layout supplies the actual line height and viewport.
             cx.notify();
         }
-        let Some(editor) = self.state.rule_editor_text_input.state.clone() else {
+        let Some(editor) = self.text_input.state.clone() else {
             return;
         };
         let formatter = shell_formatter;
@@ -225,17 +554,17 @@ impl RulesScreen {
             }
             (gutter, ranges)
         });
-        if let Some(marks) = &self.state.rule_editor_gutter {
+        if let Some(marks) = &self.gutter {
             marks.set(gutter, cx);
         } else {
-            self.state.rule_editor_gutter = Some(editor.update(cx, |state, cx| {
+            self.gutter = Some(editor.update(cx, |state, cx| {
                 state.create_gutter_decorations_collection(gutter, cx)
             }));
         }
-        if let Some(marks) = &self.state.rule_editor_error_background {
+        if let Some(marks) = &self.error_background {
             marks.set(ranges, cx);
         } else {
-            self.state.rule_editor_error_background = Some(editor.update(cx, |state, cx| {
+            self.error_background = Some(editor.update(cx, |state, cx| {
                 state.create_range_decorations_collection(ranges, cx)
             }));
         }
@@ -246,9 +575,9 @@ impl RulesScreen {
         initial: &str,
         placeholder: String,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<RulesScreen>,
     ) {
-        if let Some(input) = self.state.rule_editor_key_input.state.clone() {
+        if let Some(input) = self.key_input.state.clone() {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 state.set_value(initial.to_owned(), window, cx);
@@ -262,29 +591,11 @@ impl RulesScreen {
         cx.subscribe(&input, |this, state, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
-                let before_text = this
-                    .state
-                    .rule_editor
-                    .session()
-                    .map(|session| session.text().to_owned());
-                let effect = this
-                    .state
-                    .rule_editor
-                    .set_new_key(value, this.state.rules.tree());
-                let after_text = this
-                    .state
-                    .rule_editor
-                    .session()
-                    .map(|session| session.text().to_owned());
-                if before_text != after_text {
-                    this.state.rule_editor_text_input.mark_dirty();
-                }
-                this.run_rule_editor_effect(effect, cx);
-                cx.notify();
+                this.set_rule_editor_key(value, cx);
             }
         })
         .detach();
-        self.state.rule_editor_key_input.state = Some(input);
+        self.key_input.state = Some(input);
     }
 
     pub(super) fn sync_rule_editor_text_input(
@@ -292,9 +603,9 @@ impl RulesScreen {
         initial: &str,
         placeholder: String,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<RulesScreen>,
     ) {
-        if let Some(editor) = self.state.rule_editor_text_input.state.clone() {
+        if let Some(editor) = self.text_input.state.clone() {
             editor.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 state.set_value(initial.to_owned(), window, cx);
@@ -317,435 +628,21 @@ impl RulesScreen {
         cx.subscribe(&editor, |this, state, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
-                let effect = this.state.rule_editor.set_text(value);
-                this.run_rule_editor_effect(effect, cx);
-                cx.notify();
+                this.set_rule_editor_text(value, cx);
             }
         })
         .detach();
-        self.state.rule_editor_text_input.state = Some(editor);
+        self.text_input.state = Some(editor);
     }
 
-    /// Opens the text editor for an existing user rule set and loads its canonical text.
-    pub(in crate::app::shell) fn open_edit_rule_set(
-        &mut self,
-        key: String,
-        kind: RuleKind,
-        base_version: u32,
-        cx: &mut Context<Self>,
-    ) {
-        let effect = self.state.open_edit_rule_set(key, kind, base_version);
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    /// Opens the text editor in create mode for a brand-new `user.<slug>` rule set.
-    pub(in crate::app::shell) fn open_new_rule_set(&mut self, cx: &mut Context<Self>) {
-        if self.state.rule_editor.is_open() {
-            self.leave_rule_editor_or(LeaveTarget::OpenNewRuleSet, cx);
-            return;
-        }
-        if self.state.rule_import.busy() {
-            return;
-        }
-        self.state.open_new_rule_set();
-        cx.notify();
-    }
-
-    /// Opens the text editor to create a user child set overriding or disabling a built-in rule.
-    pub(in crate::app::shell) fn open_override_child_rule_set(
-        &mut self,
-        parent: String,
-        kind: RuleKind,
-        rule_id: String,
-        target: String,
-        cx: &mut Context<Self>,
-    ) {
-        let effect = self
-            .state
-            .open_override_child_rule_set(parent, kind, rule_id, target);
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    /// Opens the text editor in create mode with a classification template prefilled for an
-    /// unclassified entity and switches to the Rule sets tab so the editor is visible.
-    pub(in crate::app::shell) fn open_prefilled_classification_rule_set(
-        &mut self,
-        prefill: ClassificationRulePrefill,
-        cx: &mut Context<Self>,
-    ) {
-        let effect = self.state.open_prefilled_classification_rule_set(prefill);
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    pub(in crate::app::shell) fn open_privacy_rule(
-        &mut self,
-        condition: crate::model::rule_editor::PrefilledCondition,
-        cx: &mut Context<Self>,
-    ) {
-        let shell_formatter = self.context.env.read(cx).formatter;
-
-        let comment = shell_formatter.text(Msg::TodayDetailsPrivacyComment);
-        let effect = self.state.open_privacy_rule(condition, &comment);
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    /// Guards navigation or closing while the rule editor is open with unsaved edits.
-    pub(in crate::app::shell) fn leave_rule_editor_or(
-        &mut self,
-        target: LeaveTarget,
-        cx: &mut Context<Self>,
-    ) {
-        match self.state.request_leave_rule_editor(target) {
-            LeaveDecision::Proceed(target) => {
-                self.apply_leave_target(target, cx);
-            }
-            LeaveDecision::NeedsConfirm => {
-                cx.notify();
-            }
-            LeaveDecision::Busy => {}
-        }
-    }
-
-    /// Requests closing the rule editor (asks inline confirm if dirty).
-    pub(in crate::app::shell) fn request_close_rule_editor(&mut self, cx: &mut Context<Self>) {
-        self.leave_rule_editor_or(LeaveTarget::CloseEditor, cx);
-    }
-
-    /// Cancels a pending unsaved-change confirmation and stays in the editor.
-    pub(in crate::app::shell) fn cancel_leave_rule_editor(&mut self, cx: &mut Context<Self>) {
-        self.state.cancel_leave_rule_editor();
-        cx.notify();
-    }
-
-    pub(super) fn confirm_leave_rule_editor(&mut self, cx: &mut Context<Self>) {
-        let Some(target) = self.state.confirm_leave_rule_editor() else {
-            return;
-        };
-        self.apply_leave_target(target, cx);
-    }
-
-    pub(super) fn apply_leave_target(&mut self, target: LeaveTarget, cx: &mut Context<Self>) {
-        match target {
-            LeaveTarget::CloseEditor => {
-                self.state.pending_leave_page = None;
-                cx.notify();
-            }
-            LeaveTarget::OpenNewRuleSet => {
-                self.open_new_rule_set(cx);
-            }
-            LeaveTarget::OpenImport => {
-                self.state.pending_leave_page = None;
-                self.open_rule_import_now(cx);
-            }
-            LeaveTarget::SelectRuleSet(key) => {
-                self.state.pending_leave_page = None;
-                let effect = self.state.rules.select(key);
-                self.run_rules_effect(effect, cx);
-                cx.notify();
-            }
-            LeaveTarget::SwitchTab(tab) => {
-                self.state.pending_leave_page = None;
-                self.state.rules.set_active_tab(tab);
-                if tab == RulesTab::Unclassified {
-                    self.open_unclassified_tab(cx);
-                }
-                cx.notify();
-            }
-            LeaveTarget::LeavePage => {
-                if let Some(page) = self.state.pending_leave_page.take() {
-                    cx.emit(RulesEvent::LeavePage(page));
-                }
-                cx.notify();
-            }
-        }
-    }
-
-    pub(in crate::app::shell) fn set_rule_editor_kind(
-        &mut self,
-        kind: RuleKind,
-        cx: &mut Context<Self>,
-    ) {
-        let effect = self.state.set_rule_editor_kind(kind);
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    pub(super) fn set_rule_editor_parent(
-        &mut self,
-        parent: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let effect = self.state.set_rule_editor_parent(parent);
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    pub(super) fn retry_rule_editor_load(&mut self, cx: &mut Context<Self>) {
-        let effect = self.state.rule_editor.retry_load();
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    pub(in crate::app::shell) fn reload_rule_editor_stale(&mut self, cx: &mut Context<Self>) {
-        if let Some(session) = self.state.rule_editor.session() {
-            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                session.text().to_owned(),
-            ));
-        }
-        self.state.rule_editor_validate_task = None;
-        let effect = self.state.rule_editor.reload_after_stale();
-        let tree_effect = self.state.rules.reload_tree();
-        self.run_rules_effect(tree_effect, cx);
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    pub(super) fn preview_rule_editor(&mut self, cx: &mut Context<Self>) {
-        let shell_today = self.context.env.read(cx).today;
-
-        let today = shell_today;
-        let effect = self.state.rule_editor.request_preview(today);
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    pub(super) fn save_rule_editor(&mut self, cx: &mut Context<Self>) {
-        if let Some(key_input) = self.state.rule_editor_key_input.state.as_ref()
-            && matches!(
-                self.state
-                    .rule_editor
-                    .session()
-                    .map(|session| &session.mode),
-                Some(RuleEditorMode::CreateNew { .. })
-            )
-        {
-            let value = key_input.read(cx).value().to_string();
-            let _ = self
-                .state
-                .rule_editor
-                .set_new_key(value, self.state.rules.tree());
-        }
-        if let Some(text_input) = self.state.rule_editor_text_input.state.as_ref()
-            && matches!(
-                self.state
-                    .rule_editor
-                    .session()
-                    .map(|session| &session.load_state),
-                Some(EditorLoadState::Ready)
-            )
-        {
-            let value = text_input.read(cx).value().to_string();
-            let _ = self.state.rule_editor.set_text(value);
-        }
-        let effect = self.state.rule_editor.submit_save(self.state.rules.tree());
-        self.run_rule_editor_effect(effect, cx);
-        cx.notify();
-    }
-
-    pub(super) fn run_rule_editor_effect(
-        &mut self,
-        effect: RuleEditorEffect,
-        cx: &mut Context<Self>,
-    ) {
-        let shell_link = self.context.env.read(cx).link.clone();
-
-        match effect {
-            RuleEditorEffect::None => {}
-            RuleEditorEffect::ExportText { key, generation } => {
-                let Some(link) = shell_link.clone() else {
-                    let next = self.state.rule_editor.apply_export_loaded(
-                        generation,
-                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                    );
-                    self.run_rule_editor_effect(next, cx);
-                    return;
-                };
-                cx.spawn(async move |this, cx| {
-                    let result = link.export_rule_set_text(key).await;
-                    let _ = this.update(cx, |this, cx| {
-                        let loaded_ok = result.is_ok();
-                        let next = this
-                            .state
-                            .rule_editor
-                            .apply_export_loaded(generation, result);
-                        if loaded_ok {
-                            this.state.rule_editor_text_input.mark_dirty();
-                        }
-                        this.run_rule_editor_effect(next, cx);
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-            RuleEditorEffect::ReloadStale { key, generation } => {
-                let Some(link) = shell_link.clone() else {
-                    let next = self.state.rule_editor.apply_stale_reloaded(
-                        generation,
-                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                    );
-                    self.run_rule_editor_effect(next, cx);
-                    return;
-                };
-                cx.spawn(async move |this, cx| {
-                    let result = async {
-                        let detail = link.get_rule_set(key.clone(), RuleView::Own).await?;
-                        let exported = link.export_rule_set_text(key).await?;
-                        if detail.versions != exported.versions {
-                            return Err(LoadDataError::Stale);
-                        }
-                        Ok((detail.version, exported))
-                    }
-                    .await;
-                    let _ = this.update(cx, |this, cx| {
-                        let loaded_ok = result.is_ok();
-                        let next = this
-                            .state
-                            .rule_editor
-                            .apply_stale_reloaded(generation, result);
-                        if loaded_ok {
-                            this.state.rule_editor_text_input.mark_dirty();
-                        }
-                        this.run_rule_editor_effect(next, cx);
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-            RuleEditorEffect::ScheduleValidate { generation } => {
-                let delay = cx.background_executor().timer(VALIDATE_DEBOUNCE_DELAY);
-                self.state.rule_editor_validate_task = Some(cx.spawn(async move |this, cx| {
-                    delay.await;
-                    let _ = this.update(cx, |this, cx| {
-                        let next = this.state.rule_editor.trigger_validate(generation);
-                        this.run_rule_editor_effect(next, cx);
-                        cx.notify();
-                    });
-                }));
-            }
-            RuleEditorEffect::Validate {
-                request,
-                generation,
-            } => {
-                let Some(link) = shell_link.clone() else {
-                    self.state.rule_editor.apply_validation_finished(
-                        generation,
-                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                    );
-                    return;
-                };
-                cx.spawn(async move |this, cx| {
-                    let result = link.validate_rule_set_text(request).await;
-                    let _ = this.update(cx, |this, cx| {
-                        this.state
-                            .rule_editor
-                            .apply_validation_finished(generation, result);
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-            RuleEditorEffect::Preview {
-                request,
-                buffer_generation,
-                preview_generation,
-            } => {
-                let Some(link) = shell_link.clone() else {
-                    self.state.rule_editor.apply_preview_finished(
-                        buffer_generation,
-                        preview_generation,
-                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                    );
-                    return;
-                };
-                let (progress_tx, mut progress_rx) = tokio::sync::watch::channel(None);
-                cx.spawn(async move |this, cx| {
-                    while progress_rx.changed().await.is_ok() {
-                        let Some(progress) = *progress_rx.borrow_and_update() else {
-                            continue;
-                        };
-                        let keep_listening = this
-                            .update(cx, |this, cx| {
-                                if this.state.rule_editor.apply_preview_progress(
-                                    buffer_generation,
-                                    preview_generation,
-                                    progress,
-                                ) == ProgressUpdate::Applied
-                                {
-                                    cx.notify();
-                                    true
-                                } else {
-                                    false
-                                }
-                            })
-                            .unwrap_or(false);
-                        if !keep_listening {
-                            break;
-                        }
-                    }
-                })
-                .detach();
-                cx.spawn(async move |this, cx| {
-                    let result = link.preview_rules(request, progress_tx).await;
-                    let _ = this.update(cx, |this, cx| {
-                        this.state.rule_editor.apply_preview_finished(
-                            buffer_generation,
-                            preview_generation,
-                            result,
-                        );
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-            RuleEditorEffect::Save {
-                request,
-                generation,
-            } => {
-                let Some(link) = shell_link.clone() else {
-                    let _ = self.state.rule_editor.apply_save_finished(
-                        generation,
-                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                    );
-                    return;
-                };
-                cx.spawn(async move |this, cx| {
-                    let result = link.edit_rule_set(request).await;
-                    let _ = this.update(cx, |this, cx| {
-                        match this
-                            .state
-                            .rule_editor
-                            .apply_save_finished(generation, result)
-                        {
-                            SaveOutcome::Saved { key } => {
-                                this.state.rule_editor_validate_task = None;
-                                this.state.pending_leave_page = None;
-                                let next = this.state.rules.reload_tree_selecting(key);
-                                this.run_rules_effect(next, cx);
-                                this.on_rules_mutated(cx);
-                            }
-                            SaveOutcome::Ignored | SaveOutcome::Failed => {}
-                        }
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-        }
-    }
-
-    /// Renders the rule-set text editor pane (header, notices, create metadata, monospace editor,
-    /// diagnostics list, action bar, and 7-day preview).
     pub(in crate::app::shell) fn render_rule_editor_pane(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         arrangement: ChartArrangement,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> AnyElement {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let card = ui
@@ -760,12 +657,12 @@ impl RulesScreen {
                 ChartArrangement::Stacked => card.w_full(),
             });
 
-        let Some(session) = self.state.rule_editor.session() else {
+        let Some(session) = self.model.session() else {
             return card.into_any_element();
         };
 
-        let header = self.render_editor_header(ui, session, cx);
-        let notices = self.render_editor_notices(ui, session, cx);
+        let header = self.render_editor_header(view, ui, session, cx);
+        let notices = self.render_editor_notices(view, ui, session, cx);
 
         let body = match &session.load_state {
             EditorLoadState::Loading => div()
@@ -775,10 +672,10 @@ impl RulesScreen {
                 .child(shell_formatter.text(Msg::RulesEditorLoading))
                 .into_any_element(),
             EditorLoadState::Failed(error) => self
-                .render_editor_load_failed(ui, error, cx)
+                .render_editor_load_failed(view, ui, error, cx)
                 .into_any_element(),
             EditorLoadState::Ready => self
-                .render_editor_ready_body(ui, session, cx)
+                .render_editor_ready_body(view, ui, session, cx)
                 .into_any_element(),
         };
 
@@ -790,11 +687,12 @@ impl RulesScreen {
 
     pub(in crate::app::shell) fn render_validation_state(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         validation: &ValidationState,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -956,16 +854,17 @@ impl RulesScreen {
 
     pub(super) fn render_editor_action_bar(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         session: &RuleEditorSession,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let can_preview = self.state.rule_editor.can_preview();
-        let can_save = self.state.rule_editor.can_save();
+        let can_preview = self.model.can_preview();
+        let can_save = self.model.can_save();
         let saving = session.saving == MutationActivity::Busy;
 
         let preview_content = ButtonContent::IconLabel(
@@ -1079,5 +978,19 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn template_changes_request_text_sync_without_resynchronizing_the_key() {
+        let mut panel = RuleEditorPanel::default();
+        panel.open_new(RuleKind::Classification, None);
+        assert_eq!(panel.take_inputs_dirty(), (true, true));
+        let _ = panel.set_new_key("user.example".into(), None);
+        let _ = panel.take_inputs_dirty();
+        let _ = panel.set_new_kind(RuleKind::Privacy, None);
+        assert_eq!(panel.take_inputs_dirty(), (false, true));
+        let _ = panel.set_text("hand-written rules".into());
+        let _ = panel.take_inputs_dirty();
+        let _ = panel.set_new_kind(RuleKind::Classification, None);
+        assert_eq!(panel.take_inputs_dirty(), (false, false));
     }
 }

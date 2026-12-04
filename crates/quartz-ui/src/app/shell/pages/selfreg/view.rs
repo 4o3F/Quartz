@@ -1,5 +1,4 @@
 mod chain_card;
-mod chain_panel;
 mod forms;
 mod render;
 #[cfg(test)]
@@ -8,21 +7,21 @@ mod tests;
 use crate::format::Arg;
 pub(in crate::app::shell) use crate::model::selfreg::policies::Evaluation;
 pub(in crate::app::shell) use crate::model::selfreg::policies::PolicyPanel;
-use crate::model::selfreg::policies::{PolicyWrite, logical_day};
+use crate::model::selfreg::policies::{self, PolicyWrite, logical_day};
 use crate::{
     app::shell::{Page, pages::selfreg::SelfRegScreen},
     format::Msg,
     link::{Link, LoadDataError},
     model::selfreg::chains::{
-        self, Effect, FocusAction, FocusWrite, PageConnection, ReservationMode, TaskMode,
-        focus_available, object_id, reservation_activity,
+        self, Effect, FocusAction, FocusWrite, PageConnection, focus_available, object_id,
+        reservation_activity,
     },
 };
 pub(in crate::app::shell) use forms::Field;
 pub(in crate::app::shell) use forms::Form;
 use gpui_kit::{
     AppContext as _, Context, Entity, Window,
-    component::input::{InputEvent, InputState, TextareaState},
+    component::input::{InputEvent, InputState},
 };
 use quartz_schema as wire;
 use std::collections::BTreeMap;
@@ -43,14 +42,11 @@ pub(in crate::app::shell) struct View {
     pub review_timeline: Option<ReviewTimeline>,
     pub start_flyout: Option<wire::selfreg::ProtocolObjectId>,
     pub menu: Option<wire::selfreg::ProtocolObjectId>,
-    pub form: Option<Form>,
-    pub inputs: BTreeMap<Field, Entity<InputState>>,
-    pub marker: Option<Entity<TextareaState>>,
+    pub forms: super::form_panel::FormPanel,
     pub goals: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
     pub counts: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
     pub open_review: Option<wire::selfreg::FocusSuspectRef>,
     pub leave: Option<Page>,
-    pub dirty: bool,
 }
 /// Display facts associated with a policy card.
 #[derive(Debug, Clone)]
@@ -226,23 +222,7 @@ impl SelfRegScreen {
                 }
                 let effect = this.selfreg.finish_write(result);
                 if matches!(effect, Effect::ReloadPage) {
-                    if let Some(form) = &mut this.selfreg_view.form {
-                        match form {
-                            Form::Chain(form) => {
-                                if created.as_ref() == Some(&form.id) {
-                                    form.existing = true;
-                                }
-                                if created.as_ref() == Some(&form.reservation_id) {
-                                    form.reservation_existing = true;
-                                }
-                            }
-                            Form::Policy(form) => {
-                                if created.as_ref() == Some(&form.id) {
-                                    form.existing = true;
-                                }
-                            }
-                        }
-                    }
+                    this.selfreg_view.forms.record_created(created.as_ref());
                     if (policy_commit || chain_commit)
                         && this.context.nav.read(cx).panel
                             == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
@@ -250,15 +230,15 @@ impl SelfRegScreen {
                         this.set_panel(None, cx);
                     }
                     if policy_commit {
-                        this.selfreg_view.dirty = false;
-                        this.selfreg_view.form = None;
-                        this.selfreg_view.inputs.clear();
-                        this.selfreg_view.marker = None;
+                        this.selfreg_view.forms.mark_clean();
+                        this.selfreg_view.forms.close_form();
+                        this.selfreg_view.forms.clear_inputs();
+                        this.selfreg_view.forms.clear_marker();
                     }
                     if chain_commit {
-                        this.selfreg_view.form = None;
-                        this.selfreg_view.inputs.clear();
-                        this.selfreg_view.dirty = false;
+                        this.selfreg_view.forms.close_form();
+                        this.selfreg_view.forms.clear_inputs();
+                        this.selfreg_view.forms.mark_clean();
                     }
                     this.close_policy_panel(cx);
                     this.open_selfreg_page(cx);
@@ -317,75 +297,12 @@ impl SelfRegScreen {
         if !self.open_side_panel(crate::app::shell::side_panel::SidePanel::SelfregForm, cx) {
             return;
         }
-        self.selfreg_view.inputs.clear();
-        self.selfreg_view.marker = None;
-        {
-            let textarea_field = if matches!(form, Form::Chain(_)) {
-                Field::Marker
-            } else {
-                Field::Description
-            };
-            let input = cx.new(|cx| TextareaState::new(window, cx));
-            input.update(cx, |input, cx| {
-                input.set_value(form.field(textarea_field).to_owned(), window, cx)
-            });
-            cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change)
-                    && let Some(form) = &mut this.selfreg_view.form
-                {
-                    form.set_field(textarea_field, input.read(cx).value().to_string());
-                    this.selfreg_view.dirty = true;
-                    this.selfreg.set_validation(None);
-                    cx.notify();
-                }
-            })
-            .detach();
-            self.selfreg_view.marker = Some(input);
-        }
+        self.selfreg_view.forms.open(form, window, cx);
         self.selfreg.set_validation(None);
-        self.selfreg_view.dirty = false;
-        let fields = match &form {
-            Form::Chain(_) => vec![
-                Field::Name,
-                Field::Marker,
-                Field::Duration,
-                Field::UnitType,
-                Field::Arities,
-                Field::StageOne,
-                Field::StageTwo,
-                Field::PerCount,
-            ],
-            Form::Policy(_) => vec![
-                Field::Name,
-                Field::Description,
-                Field::RuleName,
-                Field::RuleVersion,
-                Field::StrengthDescription,
-            ],
-        };
-        for field in fields {
-            let input = cx.new(|cx| InputState::new(window, cx));
-            input.update(cx, |input, cx| {
-                input.set_value(form.field(field).to_owned(), window, cx)
-            });
-            cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    if let Some(form) = &mut this.selfreg_view.form {
-                        form.set_field(field, input.read(cx).value().to_string());
-                        this.selfreg_view.dirty = true;
-                        this.selfreg.set_validation(None);
-                    }
-                    cx.notify();
-                }
-            })
-            .detach();
-            self.selfreg_view.inputs.insert(field, input);
-        }
-        self.selfreg_view.form = Some(form);
         cx.notify();
     }
     pub(in crate::app::shell) fn save_chain_form(&mut self, cx: &mut Context<Self>) {
-        let Some(Form::Chain(form)) = &self.selfreg_view.form else {
+        let Some(Form::Chain(form)) = self.selfreg_view.forms.form() else {
             return;
         };
         let Some(uuid) = request_uuid() else {
@@ -547,3 +464,178 @@ pub(super) fn format_deadline_time(
 }
 
 pub(super) use render::page_button;
+
+impl SelfRegScreen {
+    pub(in crate::app::shell) fn run_policy_effect(
+        &mut self,
+        effect: policies::Effect,
+        cx: &mut Context<Self>,
+    ) {
+        let shell_link = self.context.env.read(cx).link.clone();
+
+        match effect {
+            policies::Effect::None => {}
+            policies::Effect::SendWrite(write) => self.run_selfreg_write(Write::Policy(write), cx),
+            policies::Effect::Reload { close_panel, error } => {
+                if close_panel {
+                    self.close_policy_panel(cx);
+                }
+                self.open_selfreg_page(cx);
+                self.selfreg.set_page_error(error);
+            }
+            policies::Effect::PreviewExpiry(expires_at) => {
+                let delay = cx
+                    .background_executor()
+                    .timer(std::time::Duration::from_millis(
+                        u64::try_from(
+                            expires_at
+                                .saturating_sub(crate::app::shell::pages::selfreg::view::now())
+                                .max(0),
+                        )
+                        .unwrap_or(0),
+                    ));
+                self.policy_actions
+                    .set_policy_expiry(Some(cx.spawn(async move |this, cx| {
+                        delay.await;
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    })));
+            }
+            policies::Effect::Preview(load) => {
+                let Some(link) = shell_link.clone() else {
+                    return;
+                };
+                self.policy_actions
+                    .set_policy_preview(Some(cx.spawn(async move |this, cx| {
+                        let result = link.policy_preview_extinguish(load.request.clone()).await;
+                        let _ = this.update(cx, |this, cx| {
+                            if !this.selfreg.accept_policy_preview_completion(&load) {
+                                return;
+                            }
+                            this.policy_actions.set_policy_preview(None);
+                            if !this.selfreg_visible(cx) {
+                                return;
+                            }
+                            let effect = this.selfreg.finish_policy_preview(load, result);
+                            this.run_policy_effect(effect, cx);
+                            cx.notify();
+                        });
+                    })));
+            }
+            policies::Effect::Evaluate(day) => {
+                let Some(link) = shell_link.clone() else {
+                    return;
+                };
+                let instance = self.selfreg.instance().clone();
+                cx.spawn(async move |this, cx| {
+                    let result = async {
+                        let mut response = link
+                            .policy_evaluate(wire::selfreg::PolicyEvaluateRequest {
+                                logical_day: day.clone(),
+                                after: None,
+                                limit: None,
+                            })
+                            .await?;
+                        while let Some(after) = response.next.take() {
+                            let next = link
+                                .policy_evaluate(wire::selfreg::PolicyEvaluateRequest {
+                                    logical_day: day.clone(),
+                                    after: Some(after),
+                                    limit: None,
+                                })
+                                .await?;
+                            if next.version != response.version {
+                                return Err(crate::link::LoadDataError::Stale);
+                            }
+                            response.suggestions.extend(next.suggestions);
+                            response.next = next.next;
+                        }
+                        Ok::<_, crate::link::LoadDataError>(response)
+                    }
+                    .await;
+                    let _ = this.update(cx, |this, cx| {
+                        let visible = this.selfreg_visible(cx);
+                        this.selfreg
+                            .finish_policy_evaluation(&instance, result, visible);
+                        if visible {
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
+            policies::Effect::Settle(batch) => {
+                let Some(link) = shell_link.clone() else {
+                    return;
+                };
+                cx.spawn(async move |this, cx| {
+                    let mut version = batch.version;
+                    let mut failure = None;
+                    let mut completed = Vec::new();
+                    for mut request in batch.requests {
+                        request.expected_version = version;
+                        let object = request.object.clone();
+                        match link.policy_settle(request).await {
+                            Ok(receipt) => {
+                                version = receipt.state_version;
+                                completed.push(object);
+                            }
+                            Err(error) => {
+                                failure = Some(error);
+                                break;
+                            }
+                        }
+                    }
+                    let _ = this.update(cx, |this, cx| {
+                        let effect = this.selfreg.finish_policy_settlement(
+                            &batch.instance,
+                            version,
+                            completed,
+                            batch.proposal,
+                            failure,
+                        );
+                        if matches!(effect, policies::Effect::None) {
+                            return;
+                        }
+                        this.run_policy_effect(effect, cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+    pub(super) fn load_policy_rule_choices(&mut self, cx: &mut Context<Self>) {
+        let shell_link = self.context.env.read(cx).link.clone();
+        let shell_formatter = self.context.env.read(cx).formatter;
+
+        let Some(link) = shell_link.clone() else {
+            return;
+        };
+        let Some(Form::Policy(form)) = self.selfreg_view.forms.form() else {
+            return;
+        };
+        let object = form.id.clone();
+        let instance = self.selfreg.instance().clone();
+        let formatter = shell_formatter;
+        self.selfreg.policies_mut().begin_rule_choices();
+        cx.spawn(async move |this, cx| {
+            let result = async {
+                let tree = link.request(wire::rules::RuleSetsTreeRequest { kind: wire::rules::RuleKind::PolicyCheck }).await?;
+                let mut choices = Vec::new();
+                for node in tree.nodes.into_iter().filter(|node| node.enabled) {
+                    let response = link.get_rule_set(node.key, wire::rules::RuleView::Own).await?;
+                    let detail = crate::model::RuleSetDetail::from_protocol(response);
+                    choices.extend(policies::rule_choices(&detail, formatter));
+                }
+                Ok::<_, crate::link::LoadDataError>(choices)
+            }.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.selfreg.instance() != &instance || !matches!(this.selfreg_view.forms.form(), Some(Form::Policy(form)) if form.id == object) {
+                    return;
+                }
+                this.selfreg.finish_rule_choices(result);
+                cx.notify();
+            });
+        }).detach();
+    }
+}

@@ -27,7 +27,7 @@ use quartz_schema as wire;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Default)]
-pub(super) struct PolicyTree {
+pub(super) struct PolicyActions {
     policy_cards: BTreeMap<wire::selfreg::ProtocolObjectId, super::view::PolicyCard>,
     suggestion_caption: Option<Msg>,
     group_name_input: Option<Entity<InputState>>,
@@ -41,7 +41,7 @@ pub(super) struct PolicyTree {
 pub(super) struct PolicyTreeView<'a> {
     context: &'a PageContext,
     selfreg: &'a SelfRegPage,
-    state: &'a PolicyTree,
+    state: &'a PolicyActions,
     form: &'a Option<Form>,
     inputs: &'a BTreeMap<super::view::Field, Entity<InputState>>,
     marker: &'a Option<Entity<TextareaState>>,
@@ -51,7 +51,7 @@ pub(super) struct PolicyTreeView<'a> {
     time_labels: &'a BTreeMap<i64, String>,
 }
 
-impl PolicyTree {
+impl PolicyActions {
     pub(super) fn view<'a>(
         &'a self,
         model: &'a SelfRegPage,
@@ -63,9 +63,9 @@ impl PolicyTree {
             context,
             selfreg: model,
             state: self,
-            form: &form.form,
-            inputs: &form.inputs,
-            marker: &form.marker,
+            form: form.forms.form(),
+            inputs: form.forms.inputs(),
+            marker: form.forms.marker(),
             menu: &form.menu,
             panel_focus,
             time_pattern: form.time_pattern.as_deref(),

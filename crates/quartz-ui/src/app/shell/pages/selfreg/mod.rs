@@ -9,3 +9,5 @@ pub(in crate::app::shell) use screen::SelfRegScreen;
 mod preview;
 
 mod lifecycle;
+
+mod form_panel;

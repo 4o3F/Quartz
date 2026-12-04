@@ -1,13 +1,14 @@
 use super::*;
 
-impl RulesScreen {
+impl RuleEditorPanel {
     pub(in crate::app::shell::pages::rules) fn render_editor_header(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         session: &RuleEditorSession,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -16,8 +17,7 @@ impl RulesScreen {
             RuleEditorMode::EditExisting { key, .. } => shell_formatter.text_with(
                 Msg::RulesEditorTitleEdit,
                 &[Arg::Name.with(
-                    self.state
-                        .rules
+                    view.rules
                         .tree()
                         .and_then(|tree| tree.find(key))
                         .map_or(key.as_str(), |node| node.name.as_str()),
@@ -70,11 +70,12 @@ impl RulesScreen {
 
     pub(in crate::app::shell::pages::rules) fn render_editor_notices(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         session: &RuleEditorSession,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Vec<AnyElement> {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let mut notices = Vec::new();
@@ -200,11 +201,12 @@ impl RulesScreen {
 
     pub(in crate::app::shell::pages::rules) fn render_editor_load_failed(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         error: &LoadDataError,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         div()
@@ -255,9 +257,10 @@ impl RulesScreen {
 
     pub(in crate::app::shell::pages::rules) fn render_editor_ready_body(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         session: &RuleEditorSession,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Div {
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -271,6 +274,7 @@ impl RulesScreen {
                 key_error,
                 ..
             } => Some(self.render_create_metadata_fields(
+                view,
                 ui,
                 key,
                 *kind,
@@ -282,7 +286,7 @@ impl RulesScreen {
             RuleEditorMode::EditExisting { .. } => None,
         };
 
-        let text_control = match &self.state.rule_editor_text_input.state {
+        let text_control = match &self.text_input.state {
             Some(editor_state) => Editor::new(editor_state)
                 .px(px(0.))
                 .py(space.xs)
@@ -322,10 +326,10 @@ impl RulesScreen {
                     .bg(palette.accent_fill),
             );
 
-        let validation_section = self.render_validation_state(ui, &session.validation, cx);
-        let action_bar = self.render_editor_action_bar(ui, session, cx);
+        let validation_section = self.render_validation_state(view, ui, &session.validation, cx);
+        let action_bar = self.render_editor_action_bar(view, ui, session, cx);
         let preview_section =
-            self.render_preview_state(ui, &session.preview, session.preview_range, cx);
+            self.render_preview_state(view, ui, &session.preview, session.preview_range, cx);
 
         div()
             .flex()
@@ -344,15 +348,16 @@ impl RulesScreen {
     )]
     pub(in crate::app::shell::pages::rules) fn render_create_metadata_fields(
         &self,
+        view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         key: &str,
         kind: RuleKind,
         selected_parent: Option<&str>,
         key_error: Option<ValidateRuleSetKeyError>,
         busy: bool,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -390,7 +395,7 @@ impl RulesScreen {
             },
         );
 
-        let key_control = match (&self.state.rule_editor_key_input.state, busy) {
+        let key_control = match (&self.key_input.state, busy) {
             (Some(input_state), false) => Input::new(input_state)
                 .ramp(ui, Ramp::Body)
                 .into_any_element(),
@@ -424,8 +429,7 @@ impl RulesScreen {
                 .child(shell_formatter.text(msg))
         });
 
-        let parent_options = self
-            .state
+        let parent_options = view
             .rules
             .tree()
             .map_or_else(Vec::new, |tree| valid_parents_for_kind(tree, kind));

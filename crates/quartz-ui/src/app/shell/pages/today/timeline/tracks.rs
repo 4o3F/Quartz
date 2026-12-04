@@ -1,11 +1,15 @@
 use super::*;
 
-impl TodayScreen {
+impl TimelineView<'_> {
     pub(in crate::app::shell::pages::today) fn block_hover(
         &self,
         target: HoverTarget,
     ) -> BlockHover {
-        if self.state.hover.is_some_and(|hover| hover.target == target) {
+        if self
+            .canvas
+            .hover
+            .is_some_and(|hover| hover.target == target)
+        {
             BlockHover::Hovered
         } else {
             BlockHover::Idle
@@ -44,9 +48,9 @@ impl TodayScreen {
         layer: &LayerCx<'_>,
         cx: &gpui_kit::App,
     ) -> Div {
-        let view = self.state.view();
+        let view = self.canvas.view(self.day);
         let mut intervals = Vec::new();
-        for (index, block) in self.state.day.main_track().iter().enumerate() {
+        for (index, block) in self.day.main_track().iter().enumerate() {
             let span = block.span();
             let Some(placement) = view.place(span) else {
                 continue;
@@ -57,7 +61,7 @@ impl TodayScreen {
             let is_active_block = matches!(block, MainBlock::Active { .. });
             let body = match block {
                 MainBlock::Active { category, .. } => {
-                    ui.category_mark(body, self.state.day.category(*category).color)
+                    ui.category_mark(body, self.day.category(*category).color)
                 }
                 MainBlock::State(state) => self.state_block(ui, measure, body, state, pixels, cx),
             };
@@ -71,10 +75,8 @@ impl TodayScreen {
                     }),
                 )
                 .when(
-                    matches!(
-                        self.state.day.source(),
-                        crate::app::shell::DaySource::Live(_)
-                    ) && is_active_block,
+                    matches!(self.day.source(), crate::app::shell::DaySource::Live(_))
+                        && is_active_block,
                     |tile| {
                         tile.on_mouse_down(
                             MouseButton::Right,
@@ -117,7 +119,7 @@ impl TodayScreen {
         let body = match state.kind {
             StateKind::Idle { preceding, .. } => {
                 let color = preceding.map_or(palette.status_neutral, |id| {
-                    palette.category(self.state.day.category(id).color)
+                    palette.category(self.day.category(id).color)
                 });
                 body.bg(ui.state_color(color, metrics.opacity.idle))
                     .child(idle_hatch(ui))
@@ -203,7 +205,7 @@ impl TodayScreen {
     ) -> Div {
         let cx = layer.app;
         let mut intervals = Vec::new();
-        for segment in self.state.day.lane_segments(lane) {
+        for segment in self.day.lane_segments(lane) {
             let Some(placement) = view.place(segment.span) else {
                 continue;
             };
@@ -220,10 +222,7 @@ impl TodayScreen {
                     }),
                 )
                 .when(
-                    matches!(
-                        self.state.day.source(),
-                        crate::app::shell::DaySource::Live(_)
-                    ),
+                    matches!(self.day.source(), crate::app::shell::DaySource::Live(_)),
                     |tile| {
                         tile.on_mouse_down(
                             MouseButton::Right,
@@ -239,7 +238,7 @@ impl TodayScreen {
                 }))
                 .child(ui.category_mark(
                     block_body(ui, self.block_hover(target), pixels),
-                    self.state.day.category(segment.category).color,
+                    self.day.category(segment.category).color,
                 ));
             intervals.push(Interval {
                 placement: pixels,
@@ -247,13 +246,12 @@ impl TodayScreen {
                 item: self.with_hover(tile, target, layer),
             });
         }
-        for (index, block) in self.state.day.main_track().iter().enumerate() {
+        for (index, block) in self.day.main_track().iter().enumerate() {
             let MainBlock::State(state) = block else {
                 continue;
             };
             if !matches!(state.kind, StateKind::Idle { .. })
                 || !self
-                    .state
                     .day
                     .lane_segments(lane)
                     .any(|segment| segment.span.end() == state.span.start())
@@ -293,42 +291,40 @@ impl TodayScreen {
     pub(in crate::app::shell) fn render_tooltip(
         &self,
         ui: &Widgets<'_>,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Option<AnyElement> {
-        let hover = self.state.hover?;
+        let hover = self.canvas.hover?;
         let body = match hover.target {
             HoverTarget::Segment(id) => self.segment_tooltip(
                 ui,
-                self.state
-                    .day
+                self.day
                     .segment(id)
                     .expect("hover targets are segments of the day shown"),
                 cx,
             ),
             HoverTarget::MainBlock(start) => self.block_tooltip(
                 ui,
-                self.state
-                    .day
+                self.day
                     .main_block_at(start)
                     .expect("hover targets are main blocks of the day shown"),
                 cx,
             ),
         };
         let span = match hover.target {
-            HoverTarget::Segment(id) => self.state.day.segment(id).map(|segment| segment.span),
-            HoverTarget::MainBlock(start) => {
-                self.state.day.main_block_at(start).map(MainBlock::span)
-            }
+            HoverTarget::Segment(id) => self.day.segment(id).map(|segment| segment.span),
+            HoverTarget::MainBlock(start) => self.day.main_block_at(start).map(MainBlock::span),
         };
         let anchor = span
             .and_then(|span| {
-                self.state
+                self.canvas
                     .plot_origin_x
-                    .zip(self.state.plot_width)
+                    .zip(self.canvas.plot_width)
                     .map(|(origin, width)| {
                         point(
-                            px(origin + self.state.view().fraction(span.start()).max(0.) * width),
-                            self.state.plot_origin_y.unwrap_or(hover.position.y)
+                            px(origin
+                                + self.canvas.view(self.day).fraction(span.start()).max(0.)
+                                    * width),
+                            self.canvas.plot_origin_y.unwrap_or(hover.position.y)
                                 + Self::axis_height(ui)
                                 + Self::track_height(ui)
                                 + ui.metrics.space.s,
@@ -359,13 +355,13 @@ impl TodayScreen {
         &self,
         ui: &Widgets<'_>,
         segment: &Segment,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Div {
         let shell_formatter = self.context.env.read(cx).formatter;
 
         let p = ui.palette;
-        let app = self.state.day.app(segment.app);
-        let category = self.state.day.category(segment.category);
+        let app = self.day.app(segment.app);
+        let category = self.day.category(segment.category);
         div()
             .flex()
             .flex_col()
@@ -377,7 +373,7 @@ impl TodayScreen {
                     .gap(ui.metrics.space.s)
                     .child(self.application_icon(
                         ui,
-                        self.state.day.protocol_app(app.id),
+                        self.day.protocol_app(app.id),
                         app.glyph.into(),
                         Density::Compact,
                         p.text_primary,
@@ -447,7 +443,7 @@ impl TodayScreen {
                     .child(ui.category_mark(ui.swatch(p.category(category.color)), category.color))
                     .child(shell_formatter.category_name(&category.name))
                     .child(shell_formatter.classification(
-                        &self.state.day,
+                        self.day,
                         &segment.source,
                         SourceText::WithCategory(&category.name),
                     )),
@@ -458,17 +454,16 @@ impl TodayScreen {
         &self,
         ui: &Widgets<'_>,
         block: &MainBlock,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Div {
         let shell_formatter = self.context.env.read(cx).formatter;
 
         if matches!(block, MainBlock::Active { .. })
             && let Some(segment) = self
-                .state
                 .day
                 .lanes()
                 .iter()
-                .flat_map(|lane| self.state.day.lane_segments(lane))
+                .flat_map(|lane| self.day.lane_segments(lane))
                 .find(|segment| segment.span.start() == block.span().start())
         {
             return self.segment_tooltip(ui, segment, cx);

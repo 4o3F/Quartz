@@ -167,10 +167,10 @@ impl SelfRegScreen {
                             .set_validation(Some(Msg::SelfregFormDurationError));
                     }
                     if focus == Focus::Leave {
-                        self.selfreg_view.form = None;
+                        self.selfreg_view.forms.close_form();
                         self.set_panel(None, cx);
                         self.selfreg_view.leave = Some(crate::app::Page::SelfReg);
-                        self.selfreg_view.dirty = true;
+                        self.selfreg_view.forms.mark_dirty();
                     }
                 }
             }
@@ -468,7 +468,7 @@ impl SelfRegScreen {
         };
         self.selfreg_view.tab = Tab::Policies;
         self.selfreg_view.time_pattern = Some("%H:%M".into());
-        self.tree
+        self.policy_actions
             .set_suggestion_caption(Some(crate::format::preview::Msg::PolicyEvidence.into()));
         self.selfreg
             .set_loaded_version(Some(wire::selfreg::SelfregVersion(1)));
@@ -618,7 +618,7 @@ impl SelfRegScreen {
                         .collect(),
                 );
                 self.selfreg.policies_mut().set_group_tolerance(1);
-                if let Some(input) = self.tree.group_name_input().clone() {
+                if let Some(input) = self.policy_actions.group_name_input().clone() {
                     input.update(cx, |input, cx| {
                         input.set_value(self.selfreg.policies().group_name().to_owned(), window, cx)
                     });
@@ -817,8 +817,8 @@ impl SelfRegScreen {
         self.selfreg_view.task_times.clear();
         self.selfreg_view.pending_labels.clear();
         self.selfreg_view.review_timeline = None;
-        self.tree.set_policy_cards(BTreeMap::new());
-        self.tree.set_suggestion_caption(None);
+        self.policy_actions.set_policy_cards(BTreeMap::new());
+        self.policy_actions.set_suggestion_caption(None);
         self.configure_focus_preview(state, window, cx);
         self.configure_policy_preview(state, window, cx);
         if matches!(state, PreviewState::Policy(_)) {
@@ -858,7 +858,7 @@ impl SelfRegScreen {
                     .suggestions()
                     .iter()
                     .any(|suggestion| suggestion.policy == policy.definition.id);
-                self.tree.insert_card(
+                self.policy_actions.insert_card(
                     policy.definition.id.clone(),
                     crate::app::shell::pages::selfreg::view::PolicyCard {
                         activation_date: Some("2026-09-28".into()),

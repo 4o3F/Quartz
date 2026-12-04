@@ -218,7 +218,7 @@ impl RulesScreen {
             );
         }
         self.state.rule_editor.omit_sample_table();
-        self.state.rule_editor_text_input.mark_dirty();
+        self.state.rule_editor.mark_text_dirty();
     }
 
     pub(in crate::app::shell) fn configure_rule_import_preview(&mut self, cx: &mut Context<Self>) {
@@ -303,8 +303,10 @@ impl RulesScreen {
         preview_scroll: Option<gpui_kit::ScrollHandle>,
         cx: &mut Context<Self>,
     ) {
-        self.state.rule_editor.stale_notice = (state == PreviewState::RulesConflict)
-            .then_some(crate::model::StaleNotice { current_version: 4 });
+        self.state.rule_editor.set_stale_notice(
+            (state == PreviewState::RulesConflict)
+                .then_some(crate::model::StaleNotice { current_version: 4 }),
+        );
         self.preview_scroll = preview_scroll;
         cx.notify();
     }

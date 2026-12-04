@@ -80,39 +80,19 @@ impl TodayScreen {
         }
     }
     fn format_local_clock(&self, local: jiff::civil::Time, cx: &gpui_kit::App) -> String {
-        let shell_formatter = self.context.env.read(cx).formatter;
-
-        match self
-            .live
-            .as_ref()
-            .and_then(|live| live.snapshot.locale)
-            .map(|locale| locale.hour_cycle)
-        {
-            Some(quartz_schema::state::HourCycle::H12) => {
-                let hour = local.hour();
-                shell_formatter.text_with(
-                    Msg::ClockTwelve,
-                    &[
-                        crate::format::Arg::Hours
-                            .with(&if hour % 12 == 0 { 12 } else { hour % 12 }.to_string()),
-                        crate::format::Arg::Minutes.with(&format!("{:02}", local.minute())),
-                        crate::format::Arg::Name.with(&shell_formatter.text(if hour < 12 {
-                            Msg::ClockMorning
-                        } else {
-                            Msg::ClockAfternoon
-                        })),
-                    ],
-                )
-            }
-            Some(quartz_schema::state::HourCycle::H24) | None => {
-                local.strftime("%H:%M").to_string()
-            }
-        }
+        format_local_clock(
+            self.context.env.read(cx).formatter,
+            self.live
+                .as_ref()
+                .and_then(|live| live.snapshot.locale)
+                .map(|locale| locale.hour_cycle),
+            local,
+        )
     }
     pub(crate) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
         self.state.reset_navigation();
         self.state.day = Day::empty(snapshot.logical_date);
-        self.state.range = RangeChoice::FullDay;
+        self.state.timeline.set_range(RangeChoice::FullDay);
         self.live = Some(LivePage {
             link: Some(link),
             snapshot,
@@ -147,7 +127,7 @@ impl TodayScreen {
             live.observe_recording();
             if follow {
                 live.change_date();
-                self.state.range = RangeChoice::FullDay;
+                self.state.timeline.set_range(RangeChoice::FullDay);
                 self.state.day = Day::empty(live.snapshot.logical_date);
                 live.request = None;
                 live.generation = live.generation.next();
@@ -171,7 +151,7 @@ impl TodayScreen {
     /// fresh data.
     pub(crate) fn prepare_hide(&mut self) {
         self.state.reset_navigation();
-        self.state.selected_range = None;
+        self.state.timeline.clear_selected_range();
         self.state.details = None;
 
         self.state.detail_generation = self.state.detail_generation.next();
@@ -247,13 +227,12 @@ impl TodayScreen {
         {
             Ok(day) => {
                 if matches!(self.state.day.source(), DaySource::Loading) {
-                    self.state.range = RangeChoice::Activity;
+                    self.state.timeline.set_range(RangeChoice::Activity);
                 }
                 live.actions.reconcile(&day);
                 let context = day.live_time_context();
                 self.state.day = day;
-                self.state.selection_summary = None;
-                self.state.hover = None;
+                self.state.timeline.invalidate_day_derived_state();
                 live.phase = LoadPhase::Ready;
                 live.failure = None;
                 context
@@ -298,8 +277,7 @@ impl TodayScreen {
         scale: f32,
         cx: &mut Context<Self>,
     ) {
-        self.state.plot_origin_x = Some(origin_x);
-        self.state.plot_width = Some(logical);
+        self.state.timeline.observe_plot_bounds(origin_x, logical);
         let Some(live) = &self.live else {
             return;
         };
@@ -307,12 +285,14 @@ impl TodayScreen {
             return;
         };
         let view = match self.state.day.source() {
-            DaySource::Live(_) if self.state.range != RangeChoice::FullDay => DayView::Range(
-                self.state
-                    .day
-                    .utc_range(self.state.view().span())
-                    .expect("live day has UTC bounds"),
-            ),
+            DaySource::Live(_) if self.state.timeline.range() != RangeChoice::FullDay => {
+                DayView::Range(
+                    self.state
+                        .day
+                        .utc_range(self.state.timeline.view(&self.state.day).span())
+                        .expect("live day has UTC bounds"),
+                )
+            }
             #[cfg(any(test, feature = "preview"))]
             DaySource::Fixture => DayView::WholeDay,
             DaySource::Loading | DaySource::Live(_) => DayView::WholeDay,
@@ -332,30 +312,7 @@ impl TodayScreen {
         };
         self.load_request(request, mode, cx);
     }
-    pub(super) fn measure_plot(&self, cx: &Context<Self>) -> Canvas<()> {
-        let entity = cx.entity();
-        canvas(
-            move |bounds, window, app| {
-                let origin_x = f32::from(bounds.origin.x);
-                let plot_y = bounds.origin.y;
-                #[cfg(feature = "preview")]
-                let origin_y = f32::from(plot_y);
-                let width = f32::from(bounds.size.width);
-                let scale = window.scale_factor();
-                window.defer(app, move |_, app| {
-                    entity.update(app, |page, cx| {
-                        page.state.plot_origin_y = Some(plot_y);
-                        page.observe_plot(origin_x, width, scale, cx);
-                        #[cfg(feature = "preview")]
-                        page.sync_preview_plot_overlays(origin_x, origin_y, width, cx);
-                    })
-                });
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_full()
-    }
+
     pub(super) fn retry_day(&mut self, cx: &mut Context<Self>) {
         if let Some(request) = self.live.as_ref().and_then(|live| live.request) {
             self.load_request(request, DayLoad::Immediate, cx);
@@ -373,7 +330,7 @@ impl TodayScreen {
             return;
         }
         self.state.reset_navigation();
-        self.state.selected_range = None;
+        self.state.timeline.clear_selected_range();
         let previous = live.request;
         live.generation = live.generation.next();
         live.change_date();
@@ -385,7 +342,7 @@ impl TodayScreen {
         self.state.day = Day::empty(date);
         self.cancel_details(cx);
         self.on_live_day_context_changed(None, cx);
-        self.state.range = RangeChoice::FullDay;
+        self.state.timeline.set_range(RangeChoice::FullDay);
         if let Some(mut request) = previous {
             request.date = date;
             request.view = DayView::WholeDay;
@@ -666,7 +623,7 @@ impl TodayScreen {
                                     .flex_1(),
                             )
                     }))
-                    .child(self.measure_plot(cx)),
+                    .child(measure_plot(cx)),
             )
             .child(
                 div()
@@ -769,5 +726,55 @@ impl TodayScreen {
             });
         })
         .detach();
+    }
+}
+
+pub(super) fn measure_plot(cx: &Context<TodayScreen>) -> Canvas<()> {
+    let entity = cx.entity();
+    canvas(
+        move |bounds, window, app| {
+            let origin_x = f32::from(bounds.origin.x);
+            let plot_y = bounds.origin.y;
+            #[cfg(feature = "preview")]
+            let origin_y = f32::from(plot_y);
+            let width = f32::from(bounds.size.width);
+            let scale = window.scale_factor();
+            window.defer(app, move |_, app| {
+                entity.update(app, |page, cx| {
+                    page.state.timeline.observe_plot_y(plot_y);
+                    page.observe_plot(origin_x, width, scale, cx);
+                    #[cfg(feature = "preview")]
+                    page.sync_preview_plot_overlays(origin_x, origin_y, width, cx);
+                })
+            });
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+pub(super) fn format_local_clock(
+    shell_formatter: crate::format::Formatter,
+    cycle: Option<quartz_schema::state::HourCycle>,
+    local: jiff::civil::Time,
+) -> String {
+    match cycle {
+        Some(quartz_schema::state::HourCycle::H12) => {
+            let hour = local.hour();
+            shell_formatter.text_with(
+                Msg::ClockTwelve,
+                &[
+                    crate::format::Arg::Hours
+                        .with(&if hour % 12 == 0 { 12 } else { hour % 12 }.to_string()),
+                    crate::format::Arg::Minutes.with(&format!("{:02}", local.minute())),
+                    crate::format::Arg::Name.with(&shell_formatter.text(if hour < 12 {
+                        Msg::ClockMorning
+                    } else {
+                        Msg::ClockAfternoon
+                    })),
+                ],
+            )
+        }
+        Some(quartz_schema::state::HourCycle::H24) | None => local.strftime("%H:%M").to_string(),
     }
 }

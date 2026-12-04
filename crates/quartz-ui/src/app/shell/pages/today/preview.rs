@@ -23,11 +23,12 @@ impl crate::app::shell::pages::today::TodayScreen {
         let preview = self.preview.as_ref().expect("overlay has preview data");
         let changed = match overlay {
             PreviewTimelineOverlay::DragSelect(_) => {
-                self.state.range_select != preview.last_selection
-                    || self.state.selected_range.is_some()
+                self.state.timeline.range_select() != preview.last_selection
+                    || self.state.timeline.selected_range().is_some()
             }
             PreviewTimelineOverlay::ClassifyMenu { .. } => {
-                preview.last_menu.is_some() && self.state.segment_menu != preview.last_menu
+                preview.last_menu.is_some()
+                    && self.state.timeline.segment_menu() != preview.last_menu.as_ref()
             }
         };
         if changed {
@@ -37,7 +38,7 @@ impl crate::app::shell::pages::today::TodayScreen {
                 .timeline_overlay = None;
             return;
         }
-        let view = self.state.view();
+        let view = self.state.timeline.view(&self.state.day);
         match overlay {
             PreviewTimelineOverlay::DragSelect(span) => {
                 let Some(placement) = view.place(span) else {
@@ -47,15 +48,19 @@ impl crate::app::shell::pages::today::TodayScreen {
                 let current_x = origin_x + (placement.left + placement.width) * width;
                 let mut gesture = RangeSelectGesture::new(anchor_x, view);
                 let _ = gesture.move_to(current_x);
-                if self.state.range_select != Some(gesture) {
-                    self.state.range_select = Some(gesture);
-                    let range = self.current_selection();
+                if self.state.timeline.range_select() != Some(gesture) {
+                    self.state.timeline.set_range_select(Some(gesture));
+                    let range = self
+                        .state
+                        .timeline
+                        .current_selection(&self.state.day, self.today_clamp_now_utc_ms());
                     if let (Some(range), Some(parts)) = (range, selection_breakdown(span)) {
-                        self.state.selection_summary =
-                            Some(crate::app::shell::pages::today::state::SelectionSummary {
+                        self.state.timeline.set_selection_summary(Some(
+                            crate::app::shell::pages::today::timeline::SelectionSummary {
                                 range,
                                 parts,
-                            });
+                            },
+                        ));
                     }
                     if let Some(preview) = &mut self.preview {
                         preview.last_selection = Some(gesture);
@@ -81,8 +86,8 @@ impl crate::app::shell::pages::today::TodayScreen {
                         .segment(segment)
                         .and_then(|segment| segment.domain.as_deref()),
                 );
-                if self.state.segment_menu.as_ref() != Some(&menu) {
-                    self.state.segment_menu = Some(menu.clone());
+                if self.state.timeline.segment_menu() != Some(&menu) {
+                    self.state.timeline.preview_segment_menu(menu.clone());
                     if let Some(preview) = &mut self.preview {
                         preview.last_menu = Some(menu);
                     }
@@ -212,11 +217,13 @@ impl crate::app::shell::pages::today::TodayScreen {
             .day
             .utc_range(span)
             .expect("live day converts segment span to UTC range");
-        self.state.segment_menu = Some(SegmentContextMenu::new(
-            range,
-            point(px(CLASSIFY_MENU_FALLBACK_X), px(CLASSIFY_MENU_FALLBACK_Y)),
-            segment.domain.as_deref(),
-        ));
+        self.state
+            .timeline
+            .preview_segment_menu(SegmentContextMenu::new(
+                range,
+                point(px(CLASSIFY_MENU_FALLBACK_X), px(CLASSIFY_MENU_FALLBACK_Y)),
+                segment.domain.as_deref(),
+            ));
         PreviewTimelineOverlay::ClassifyMenu {
             span,
             range,
@@ -269,7 +276,9 @@ impl TodayScreen {
 impl TodayScreen {
     pub(in crate::app::shell) fn preview_timeline_selection(&mut self, cx: &mut Context<Self>) {
         self.state.day = sample_live_day();
-        self.state.drag_mode = TimelineDragMode::Select;
+        self.state
+            .timeline
+            .preview_drag_mode(TimelineDragMode::Select);
         cx.notify();
     }
 }
@@ -415,7 +424,7 @@ impl TodayScreen {
         position: gpui_kit::Point<gpui_kit::Pixels>,
         cx: &mut Context<Self>,
     ) {
-        self.state.hover = Some(crate::app::shell::Hover {
+        self.state.timeline.preview_hover(crate::app::shell::Hover {
             target: crate::app::shell::HoverTarget::Segment(segment),
             position,
         });

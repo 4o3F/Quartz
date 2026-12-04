@@ -127,18 +127,14 @@ impl Render for TodayLayer {
                     .flex_shrink_0()
                     .children(page.render_panel(window, cx))
             } else if matches!(self.surface, TodaySurface::Overlays) {
-                let suppressed = page.state.segment_menu.is_some()
-                    || page
-                        .state
-                        .range_select
-                        .is_some_and(crate::timeline_scale::RangeSelectGesture::is_dragging);
+                let suppressed = page.state.timeline.suppresses_hover();
                 let tooltip = ((page.context.nav.read(cx).page == crate::app::shell::Page::Today)
                     && !suppressed
                     && shared_placement != crate::layout::PanelPlacement::Overlay)
-                    .then(|| page.render_tooltip(&ui, cx))
+                    .then(|| page.timeline_view().render_tooltip(&ui, cx))
                     .flatten();
                 let menu = (page.context.nav.read(cx).page == crate::app::shell::Page::Today)
-                    .then(|| page.render_segment_context_menu(&ui, cx))
+                    .then(|| page.timeline_view().render_segment_context_menu(&ui, cx))
                     .flatten();
                 div()
                     .absolute()

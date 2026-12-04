@@ -145,7 +145,9 @@ impl TodayScreen {
                     .ml(px(axis_width))
                     .mt(ui.metrics.space.xs)
                     .h(ui.line_height(Ramp::Caption))
-                    .child(self.bounds_layer(cx, |layer| layer.page.hour_labels(layer))),
+                    .child(super::screen::page_bounds_layer(cx, |layer| {
+                        layer.page.hour_labels(layer)
+                    })),
             );
         div()
             .flex()

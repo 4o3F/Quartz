@@ -1,12 +1,22 @@
 //! Today page entity, including live queries, inputs, focus and local rendering.
 
-use super::annotation_editor::generate_annotation_id;
+/// Fallback horizontal anchor when opening the classify menu via keyboard before plot layout.
+const KEYBOARD_MENU_FALLBACK_X: f32 = 160.;
+/// Horizontal inset from the plot left edge when opening the classify menu via keyboard `C`.
+const KEYBOARD_MENU_OFFSET_X: f32 = 24.;
+/// Vertical anchor when opening the classify menu via keyboard `C`.
+const KEYBOARD_MENU_OFFSET_Y: f32 = 220.;
+
+use super::{
+    annotation_editor::generate_annotation_id,
+    timeline::{TimelineDragMode, TimelineEffect, TimelineInput},
+};
 
 use crate::{
     app::{
         measure::TextMeasure,
         shell::{
-            DaySource, DetailsSubject, Frame, HoverTarget, Page, PanelContent,
+            DaySource, DetailsSubject, Frame, HoverTarget, LaneMode, Page, PanelContent,
             live::LivePage,
             pages::{
                 categories::CategoryStore,
@@ -21,16 +31,20 @@ use crate::{
     },
     format::Msg,
     layout::PanelPlacement,
-    link::{LoadDataError, RequestCoreError},
-    model::{AnnotationEditorEffect, DayTimeContext, TodayPanelTab},
-    timeline_scale::ScaleFactor,
+    link::{LoadDataError, RequestCoreError, UtcRange},
+    model::{
+        AnnotationEditorEffect, DayTimeContext, SegmentId, TimeSpan, TodayPanelTab,
+        unclassified::prefill_for_domain,
+    },
+    timeline_scale::{ScaleFactor, ZoomStep},
 };
 #[cfg(feature = "preview")]
 use gpui_kit::ScrollHandle;
 use gpui_kit::{
-    AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, component::ActiveTheme as _, div,
+    AnyElement, App, Bounds, Canvas, ClickEvent, Context, Div, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseMoveEvent, ParentElement as _, Pixels,
+    Point, Render, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas,
+    component::ActiveTheme as _, div, point, px,
 };
 
 use quartz_schema as wire;
@@ -86,7 +100,7 @@ impl TodayScreen {
     }
 
     pub(in crate::app::shell) fn clear_pointer_hover(&mut self, cx: &mut Context<Self>) {
-        self.state.hover = None;
+        self.state.timeline.clear_pointer_hover();
         cx.notify();
     }
 
@@ -193,8 +207,8 @@ impl TodayScreen {
             }
         }
         self.show_details_tab(cx);
-        self.state.hover = None;
-        self.state.segment_menu = None;
+        self.state.timeline.clear_pointer_hover();
+        self.state.timeline.dismiss_segment_menu();
         cx.notify();
     }
 
@@ -213,7 +227,7 @@ impl TodayScreen {
                 self.run_annotation_editor_effect(effect, cx);
                 self.ensure_categories_loaded_for_annotations(cx);
                 if window.is_some() {
-                    self.state.hover = None;
+                    self.state.timeline.clear_pointer_hover();
                 }
                 focus_window = window;
             }
@@ -224,8 +238,8 @@ impl TodayScreen {
             } => {
                 self.state.open_create_annotation_range(range, category);
                 self.ensure_categories_loaded_for_annotations(cx);
-                self.state.hover = None;
-                self.state.segment_menu = None;
+                self.state.timeline.clear_pointer_hover();
+                self.state.timeline.dismiss_segment_menu();
                 focus_window = Some(window);
             }
             TodayPanelAction::CreateDefault => {
@@ -252,7 +266,7 @@ impl TodayScreen {
         position: gpui_kit::Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        if self.state.set_hover(target, position) {
+        if self.state.timeline.set_hover(target, position) {
             cx.notify();
         }
     }
@@ -261,7 +275,7 @@ impl TodayScreen {
         target: HoverTarget,
         cx: &mut Context<Self>,
     ) {
-        if self.state.clear_hover(target) {
+        if self.state.timeline.clear_hover(target) {
             cx.notify();
         }
     }
@@ -347,29 +361,6 @@ impl TodayScreen {
         cx.emit(TodayEvent::Privacy(condition));
     }
 
-    pub(in crate::app::shell) fn bounds_layer(
-        &self,
-        cx: &Context<Self>,
-        build: impl FnOnce(&TodayLayerCx<'_>) -> AnyElement + 'static,
-    ) -> Canvas<AnyElement> {
-        let entity = cx.entity();
-        canvas(
-            move |bounds, window, app| {
-                let mut element = build(&TodayLayerCx {
-                    page: entity.read(app),
-                    entity: &entity,
-                    bounds,
-                    window,
-                    app,
-                });
-                element.prepaint_as_root(bounds.origin, bounds.size.into(), window, app);
-                element
-            },
-            |_, mut element, window, app| element.paint(window, app),
-        )
-        .absolute()
-        .size_full()
-    }
     pub(in crate::app::shell) fn render_panel(
         &self,
         window: &Window,
@@ -511,7 +502,7 @@ impl TodayScreen {
             return;
         }
         self.state.calendar.toggle(self.state.day.date());
-        self.state.hover = None;
+        self.state.timeline.clear_pointer_hover();
         cx.notify();
     }
 
@@ -888,5 +879,284 @@ impl TodayScreen {
                 cx.stop_propagation();
             }
         }))
+    }
+}
+
+impl TodayScreen {
+    pub(super) fn today_clamp_now_utc_ms(&self) -> Option<i64> {
+        super::timeline::clamp_now_utc_ms(&self.state.day, self.live.as_ref())
+    }
+
+    pub(super) fn start_pointer_gesture(
+        &mut self,
+        event: &gpui_kit::MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let closed_menu = self.state.timeline.dismiss_segment_menu();
+        self.state
+            .timeline
+            .timeline_input(&self.state.day, TimelineInput::Down(event));
+        if closed_menu {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn finish_timeline_up(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let now_utc_ms = self.today_clamp_now_utc_ms();
+        match self
+            .state
+            .timeline
+            .timeline_input(&self.state.day, TimelineInput::Up { now_utc_ms })
+        {
+            TimelineEffect::CreateRange(range) => {
+                self.state.timeline.select_range(range);
+                cx.notify();
+            }
+            TimelineEffect::Redraw => cx.notify(),
+            TimelineEffect::None | TimelineEffect::Select(_) => {}
+        }
+    }
+
+    pub(super) fn select_tile(
+        &mut self,
+        event: &ClickEvent,
+        subject: DetailsSubject,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let now_utc_ms = self.today_clamp_now_utc_ms();
+        match self.state.timeline.timeline_input(
+            &self.state.day,
+            TimelineInput::Activate {
+                event,
+                subject,
+                now_utc_ms,
+            },
+        ) {
+            TimelineEffect::Select(subject) => self.select(subject, window, cx),
+            TimelineEffect::CreateRange(range) => {
+                self.state.timeline.select_range(range);
+                cx.notify();
+            }
+            TimelineEffect::Redraw => cx.notify(),
+            TimelineEffect::None => {}
+        }
+        cx.stop_propagation();
+    }
+
+    pub(super) fn move_pointer_gesture(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self
+            .state
+            .timeline
+            .timeline_input(&self.state.day, TimelineInput::Move(event))
+            == TimelineEffect::Redraw
+        {
+            cx.notify();
+        }
+    }
+
+    pub(in crate::app::shell) fn handle_page_key(
+        &mut self,
+        event: &KeyDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.state.calendar.is_open()
+            || self.state.annotations.draft().is_some()
+            || !matches!(
+                self.state.day.source(),
+                crate::app::shell::DaySource::Live(_)
+            )
+        {
+            return false;
+        }
+        let mods = &event.keystroke.modifiers;
+        if mods.control || mods.alt || mods.platform || mods.function {
+            return false;
+        }
+        if !event.keystroke.key.eq_ignore_ascii_case("c") {
+            return false;
+        }
+        let Some(range) = self.state.selected_segment_utc_range() else {
+            return false;
+        };
+        let anchor_x = self
+            .state
+            .timeline
+            .plot_origin_x()
+            .unwrap_or(KEYBOARD_MENU_FALLBACK_X)
+            + KEYBOARD_MENU_OFFSET_X;
+        let domain = self
+            .state
+            .selected_classification_domain()
+            .map(str::to_owned);
+        self.open_classify_menu(
+            range,
+            point(px(anchor_x), px(KEYBOARD_MENU_OFFSET_Y)),
+            domain.as_deref(),
+            cx,
+        );
+        true
+    }
+
+    pub(super) fn open_segment_classify_menu(
+        &mut self,
+        id: SegmentId,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(segment) = self.state.day.segment(id) else {
+            return;
+        };
+        let Some(range) = self.state.day.utc_range(segment.span) else {
+            return;
+        };
+        let domain = segment.domain.clone();
+        self.open_classify_menu(range, position, domain.as_deref(), cx);
+    }
+
+    pub(super) fn open_span_classify_menu(
+        &mut self,
+        span: TimeSpan,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(range) = self.state.day.utc_range(span) else {
+            return;
+        };
+        self.open_classify_menu(range, position, None, cx);
+    }
+
+    pub(super) fn open_classify_menu(
+        &mut self,
+        range: UtcRange,
+        position: Point<Pixels>,
+        domain: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(
+            self.state.day.source(),
+            crate::app::shell::DaySource::Live(_)
+        ) {
+            return;
+        }
+        if self.state.annotations.day_context().is_none() {
+            let context = self.state.day.live_time_context();
+            let _ = self
+                .state
+                .annotations
+                .set_day_context(context, crate::model::PageVisibility::Hidden);
+        }
+        self.ensure_categories_loaded_for_annotations(cx);
+        self.state.calendar.dismiss();
+        self.state
+            .timeline
+            .open_classify_menu(range, position, domain);
+        cx.notify();
+    }
+
+    pub(super) fn create_domain_classification_rule(
+        &mut self,
+        domain: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(prefill) = prefill_for_domain(domain) else {
+            return;
+        };
+        self.set_page(crate::app::shell::Page::Rules, cx);
+        self.open_prefilled_classification_rule_set(prefill, cx);
+    }
+
+    pub(super) fn set_drag_mode(&mut self, mode: TimelineDragMode, cx: &mut Context<Self>) {
+        self.state.timeline.set_drag_mode(mode);
+        cx.notify();
+    }
+
+    pub(super) fn zoom(&mut self, step: ZoomStep, cx: &mut Context<Self>) {
+        self.state
+            .timeline
+            .timeline_input(&self.state.day, TimelineInput::Zoom(step));
+        cx.notify();
+    }
+
+    pub(super) fn toggle_full_day(&mut self, cx: &mut Context<Self>) {
+        self.state
+            .timeline
+            .timeline_input(&self.state.day, TimelineInput::ToggleFullDay);
+        cx.notify();
+    }
+
+    pub(super) fn set_lanes(&mut self, lanes: LaneMode, cx: &mut Context<Self>) {
+        self.state.timeline.set_lanes(lanes);
+        cx.notify();
+    }
+}
+
+impl TodayScreen {
+    pub(super) fn timeline_view(&self) -> super::timeline::TimelineView<'_> {
+        super::timeline::TimelineView {
+            canvas: &self.state.timeline,
+            day: &self.state.day,
+            context: &self.context,
+            details: self.state.details.as_ref(),
+            annotations: &self.state.annotations,
+            live: self.live.as_ref(),
+            categories: self.category_store(),
+            app_icons: &self.app_icons,
+        }
+    }
+    pub(super) fn sync_selection_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.today_clamp_now_utc_ms();
+        self.state
+            .timeline
+            .sync_selection_inputs(&self.state.day, now, window, cx);
+    }
+    pub(super) fn update_selection_times(&mut self, cx: &mut Context<Self>) {
+        let now = self.today_clamp_now_utc_ms();
+        self.state
+            .timeline
+            .update_selection_times(&self.state.day, now, cx);
+    }
+    pub(super) fn sync_selection_summary(&mut self) {
+        let now = self.today_clamp_now_utc_ms();
+        self.state
+            .timeline
+            .sync_selection_summary(&self.state.day, now);
+    }
+}
+
+pub(in crate::app::shell) fn page_bounds_layer(
+    cx: &Context<TodayScreen>,
+    build: impl FnOnce(&TodayLayerCx<'_>) -> AnyElement + 'static,
+) -> Canvas<AnyElement> {
+    let entity = cx.entity();
+    canvas(
+        move |bounds, window, app| {
+            let mut element = build(&TodayLayerCx {
+                page: entity.read(app),
+                entity: &entity,
+                bounds,
+                window,
+                app,
+            });
+            element.prepaint_as_root(bounds.origin, bounds.size.into(), window, app);
+            element
+        },
+        |_, mut element, window, app| element.paint(window, app),
+    )
+    .absolute()
+    .size_full()
+}
+
+impl TodayScreen {
+    pub(in crate::app::shell) fn dismiss_timeline_transient(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let dismissed = self.state.dismiss_timeline_transient();
+        if dismissed {
+            cx.notify();
+        }
+        dismissed
     }
 }

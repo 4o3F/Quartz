@@ -1,11 +1,11 @@
 use super::*;
 
-impl TodayScreen {
+impl TimelineView<'_> {
     pub(in crate::app::shell::pages::today) fn label_column(
         &self,
         ui: &Widgets<'_>,
         width: f32,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Div {
         let shell_formatter = self.context.env.read(cx).formatter;
 
@@ -26,8 +26,8 @@ impl TodayScreen {
                     .text_color(palette.text_secondary)
                     .child(shell_formatter.text(Msg::TimelineMainTrack)),
             )
-            .children(self.state.visible_lanes().into_iter().map(|lane| {
-                let app = self.state.day.app(lane.app);
+            .children(self.canvas.visible_lanes(self.day).into_iter().map(|lane| {
+                let app = self.day.app(lane.app);
                 div()
                     .h(Self::lane_height(ui))
                     .mt(sizes.lane_gap)
@@ -39,7 +39,7 @@ impl TodayScreen {
                     .text_color(palette.text_secondary)
                     .child(div().flex_shrink_0().child(self.application_icon(
                         ui,
-                        self.state.day.protocol_app(app.id),
+                        self.day.protocol_app(app.id),
                         app.glyph.into(),
                         Density::Compact,
                         palette.text_secondary,
@@ -61,7 +61,7 @@ impl TodayScreen {
     pub(in crate::app::shell::pages::today) fn plot(
         &self,
         ui: &Widgets<'_>,
-        cx: &mut Context<Self>,
+        cx: &mut Context<TodayScreen>,
     ) -> Div {
         let line_height = ui.line_height(Ramp::Body);
         div()
@@ -113,8 +113,11 @@ impl TodayScreen {
                     }
                 }),
             )
-            .child(self.bounds_layer(cx, |layer| layer.page.plot_content(layer, layer.app)))
-            .child(self.measure_plot(cx))
+            .child(crate::app::shell::pages::today::screen::page_bounds_layer(
+                cx,
+                |layer| layer.page.timeline_view().plot_content(layer, layer.app),
+            ))
+            .child(crate::app::shell::pages::today::live::measure_plot(cx))
     }
 
     pub(in crate::app::shell::pages::today) fn plot_content(
@@ -123,7 +126,7 @@ impl TodayScreen {
         cx: &gpui_kit::App,
     ) -> AnyElement {
         layer.with_ui(|ui, measure, scale| {
-            let view = self.state.view();
+            let view = self.canvas.view(self.day);
             let Ok(geometry) = PlotGeometry::new(
                 f32::from(layer.bounds.size.width),
                 scale,
@@ -141,8 +144,8 @@ impl TodayScreen {
                 .child(self.axis(ui, &geometry))
                 .child(self.main_track(ui, measure, &geometry, layer, cx))
                 .children(
-                    self.state
-                        .visible_lanes()
+                    self.canvas
+                        .visible_lanes(self.day)
                         .into_iter()
                         .map(|lane| self.lane_row(ui, measure, view, &geometry, lane, layer)),
                 );
@@ -208,7 +211,7 @@ impl TodayScreen {
     ) -> Option<Div> {
         let shell_panel = self.context.nav.read(cx).panel;
 
-        let selected = self.state.details.as_ref()?.span(&self.state.day)?;
+        let selected = self.details.as_ref()?.span(self.day)?;
         let span = geometry.grid.span(view.place(selected)?);
         if shell_panel == Some(crate::app::shell::side_panel::SidePanel::Annotation) {
             return None;
@@ -225,16 +228,6 @@ impl TodayScreen {
         )
     }
 
-    pub(in crate::app::shell::pages::today) fn current_selection(&self) -> Option<UtcRange> {
-        self.state
-            .range_select
-            .and_then(|gesture| {
-                self.state
-                    .resolve_drag_selection(gesture, self.today_clamp_now_utc_ms())
-            })
-            .or(self.state.selected_range)
-    }
-
     pub(in crate::app::shell::pages::today) fn drag_selection_overlay(
         &self,
         ui: &Widgets<'_>,
@@ -242,11 +235,13 @@ impl TodayScreen {
         geometry: &PlotGeometry,
         layer: &LayerCx<'_>,
     ) -> Option<Div> {
-        let range = self.current_selection()?;
-        let span = self.state.day.span_for_utc(range)?;
+        let range = self
+            .canvas
+            .current_selection(self.day, self.today_clamp_now_utc_ms())?;
+        let span = self.day.span_for_utc(range)?;
         let pixels = geometry.grid.span(view.place(span)?);
-        let origin = self.state.plot_origin_x?;
-        let width = self.state.plot_width?;
+        let origin = self.canvas.plot_origin_x?;
+        let width = self.canvas.plot_width?;
         let mut band = div()
             .absolute()
             .top(Self::axis_height(ui))
@@ -278,10 +273,13 @@ impl TodayScreen {
                     .on_mouse_down(
                         MouseButton::Left,
                         layer.listen(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
-                            let mut gesture = RangeSelectGesture::new(anchor, this.state.view());
+                            let mut gesture = RangeSelectGesture::new(
+                                anchor,
+                                this.state.timeline.view(&this.state.day),
+                            );
                             gesture.move_to(f32::from(event.position.x));
-                            this.state.range_select = Some(gesture);
-                            this.state.selected_range = None;
+                            this.state.timeline.range_select = Some(gesture);
+                            this.state.timeline.selected_range = None;
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -293,104 +291,24 @@ impl TodayScreen {
         Some(band)
     }
 
-    pub(in crate::app::shell) fn sync_selection_inputs(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(range) = self.current_selection() else {
-            self.state.selection_inputs = None;
-            return;
-        };
-        if self
-            .state
-            .selection_inputs
-            .as_ref()
-            .is_some_and(|inputs| inputs.range == range)
-        {
-            return;
-        }
-        let Some(ctx) = self.state.day.live_time_context() else {
-            return;
-        };
-        let start_text = ctx.format_endpoint_hm(range.start, EndpointRole::Start);
-        let end_text = ctx.format_endpoint_hm(range.end, EndpointRole::End);
-        if let Some(inputs) = &mut self.state.selection_inputs {
-            inputs.range = range;
-            inputs.syncing = true;
-            inputs
-                .start
-                .update(cx, |state, cx| state.set_value(start_text, window, cx));
-            inputs
-                .end
-                .update(cx, |state, cx| state.set_value(end_text, window, cx));
-            inputs.syncing = false;
-            return;
-        }
-        let start = cx.new(|cx| InputState::new(window, cx));
-        let end = cx.new(|cx| InputState::new(window, cx));
-        start.update(cx, |state, cx| state.set_value(start_text, window, cx));
-        end.update(cx, |state, cx| state.set_value(end_text, window, cx));
-        for input in [&start, &end] {
-            cx.subscribe(input, |this, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.update_selection_times(cx);
-                }
-            })
-            .detach();
-        }
-        self.state.selection_inputs = Some(SelectionInputs {
-            start,
-            end,
-            range,
-            syncing: false,
-        });
-    }
-
-    pub(in crate::app::shell::pages::today) fn update_selection_times(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(inputs) = &self.state.selection_inputs else {
-            return;
-        };
-        if inputs.syncing {
-            return;
-        }
-        let Some(ctx) = self.state.day.live_time_context() else {
-            return;
-        };
-        let start_text = inputs.start.read(cx).value().to_string();
-        let end_text = inputs.end.read(cx).value().to_string();
-        if let Some(range) =
-            edited_selection_range(&ctx, &start_text, &end_text, self.today_clamp_now_utc_ms())
-            && range != inputs.range
-        {
-            self.state.selected_range = Some(range);
-            self.state.range_select = None;
-            if let Some(inputs) = &mut self.state.selection_inputs {
-                inputs.range = range;
-            }
-        }
-        cx.notify();
-    }
-
     pub(in crate::app::shell::pages::today) fn selection_actions(
         &self,
         ui: &Widgets<'_>,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Option<Div> {
         let shell_formatter = self.context.env.read(cx).formatter;
 
-        let range = self.current_selection()?;
-        let span = self.state.day.span_for_utc(range)?;
+        let range = self
+            .canvas
+            .current_selection(self.day, self.today_clamp_now_utc_ms())?;
+        let span = self.day.span_for_utc(range)?;
         let label = format!(
             "{} · {}",
             self.format_utc_range_hm(range, cx),
             shell_formatter.duration(span.duration())
         );
         let breakdown = self
-            .state
+            .canvas
             .selection_summary
             .as_ref()
             .filter(|summary| summary.range == range)
@@ -408,8 +326,8 @@ impl TodayScreen {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let input_valid = self.state.selection_inputs.as_ref().is_none_or(|inputs| {
-            self.state.day.live_time_context().is_some_and(|ctx| {
+        let input_valid = self.canvas.selection_inputs.as_ref().is_none_or(|inputs| {
+            self.day.live_time_context().is_some_and(|ctx| {
                 edited_selection_range(
                     &ctx,
                     &inputs.start.read(cx).value(),
@@ -419,7 +337,7 @@ impl TodayScreen {
                 .is_some()
             })
         });
-        let time_inputs = self.state.selection_inputs.as_ref().map(|inputs| {
+        let time_inputs = self.canvas.selection_inputs.as_ref().map(|inputs| {
             div()
                 .flex()
                 .items_center()
@@ -509,8 +427,8 @@ impl TodayScreen {
                         },
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.state.selected_range = None;
-                        this.state.range_select = None;
+                        this.state.timeline.selected_range = None;
+                        this.state.timeline.range_select = None;
                         this.open_create_annotation_range(range, None, window, cx);
                     })),
                 ),
@@ -522,12 +440,12 @@ impl TodayScreen {
         range: UtcRange,
         cx: &gpui_kit::App,
     ) -> String {
-        if let Some(ctx) = self.state.day.live_time_context() {
+        if let Some(ctx) = self.day.live_time_context() {
             let start = ctx.format_endpoint_hm(range.start, EndpointRole::Start);
             let end = ctx.format_endpoint_hm(range.end, EndpointRole::End);
             return format!("{start} – {end}");
         }
-        if let Some(span) = self.state.day.span_for_utc(range) {
+        if let Some(span) = self.day.span_for_utc(range) {
             return format!(
                 "{} – {}",
                 self.clock_label(span.start(), cx),
@@ -542,32 +460,28 @@ impl TodayScreen {
     pub(in crate::app::shell) fn render_segment_context_menu(
         &self,
         ui: &Widgets<'_>,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Option<AnyElement> {
         let shell_formatter = self.context.env.read(cx).formatter;
 
-        let menu = self.state.segment_menu.as_ref()?;
+        let menu = self.canvas.segment_menu.as_ref()?;
         let palette = ui.palette;
         let space = &ui.metrics.space;
-        let busy = self.state.annotations.mutating() == MutationActivity::Busy;
+        let busy = self.annotations.mutating() == MutationActivity::Busy;
         let range = menu.range;
-        let current_category = self.state.day.span_for_utc(range).and_then(|span| {
-            self.state
-                .day
-                .main_track()
-                .iter()
-                .find_map(|block| match block {
-                    MainBlock::Active {
-                        span: block_span,
-                        category,
-                    } if block_span.start() <= span.start() && block_span.end() > span.start() => {
-                        Some(&self.state.day.category(*category).name)
-                    }
-                    _ => None,
-                })
+        let current_category = self.day.span_for_utc(range).and_then(|span| {
+            self.day.main_track().iter().find_map(|block| match block {
+                MainBlock::Active {
+                    span: block_span,
+                    category,
+                } if block_span.start() <= span.start() && block_span.end() > span.start() => {
+                    Some(&self.day.category(*category).name)
+                }
+                _ => None,
+            })
         });
 
-        let category_rows = match self.category_store().read(cx).model().categories_state() {
+        let category_rows = match self.categories.read(cx).model().categories_state() {
             LoadState::Loading => div()
                 .px(space.s)
                 .py(space.xs)
@@ -639,7 +553,7 @@ impl TodayScreen {
                                 .when(!busy, |row| {
                                     row.cursor_pointer().hover(ui.subtle_hover()).on_click(
                                         cx.listener(move |this, _, _, cx| {
-                                            this.state.segment_menu = None;
+                                            this.state.timeline.segment_menu = None;
                                             this.quick_classify_range(
                                                 range,
                                                 target_uuid.clone(),
@@ -695,7 +609,7 @@ impl TodayScreen {
                 row.cursor_pointer()
                     .hover(ui.subtle_hover())
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.state.segment_menu = None;
+                        this.state.timeline.segment_menu = None;
                         this.open_create_annotation_range(range, None, window, cx);
                     }))
             })
@@ -721,7 +635,7 @@ impl TodayScreen {
                         .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                         .on_mouse_down_out(cx.listener(
                             |this, _: &gpui_kit::MouseDownEvent, _, cx| {
-                                this.state.segment_menu = None;
+                                this.state.timeline.segment_menu = None;
                                 cx.notify();
                             },
                         ))
@@ -758,55 +672,5 @@ impl TodayScreen {
                 )
                 .into_any_element(),
         )
-    }
-}
-
-impl TodayScreen {
-    pub(in crate::app::shell::pages::today) fn sync_selection_summary(&mut self) {
-        let range = self.current_selection();
-        if range
-            == self
-                .state
-                .selection_summary
-                .as_ref()
-                .map(|summary| summary.range)
-        {
-            return;
-        }
-        self.state.selection_summary = range.and_then(|range| {
-            let span = self.state.day.span_for_utc(range)?;
-            let parts = self
-                .state
-                .day
-                .category_totals()
-                .iter()
-                .filter_map(|total| {
-                    let duration: std::time::Duration = self
-                        .state
-                        .day
-                        .main_track()
-                        .iter()
-                        .filter_map(|block| {
-                            if let MainBlock::Active {
-                                category,
-                                span: block_span,
-                            } = block
-                            {
-                                (*category == total.category).then(|| block_span.overlap(span))
-                            } else {
-                                None
-                            }
-                        })
-                        .sum();
-                    (!duration.is_zero()).then(|| {
-                        (
-                            self.state.day.category(total.category).name.clone(),
-                            duration,
-                        )
-                    })
-                })
-                .collect();
-            Some(crate::app::shell::pages::today::state::SelectionSummary { range, parts })
-        });
     }
 }

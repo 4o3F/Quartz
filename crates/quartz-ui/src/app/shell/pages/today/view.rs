@@ -317,7 +317,7 @@ impl TodayScreen {
             Some(notice) => content.child(notice),
             None => content
                 .child(self.render_status(ui, frame.measure, cx))
-                .child(self.render_timeline(ui, frame, cx))
+                .child(self.timeline_view().render_timeline(ui, frame, cx))
                 .child(self.render_hourly(ui, frame, cx))
                 .child(
                     lower

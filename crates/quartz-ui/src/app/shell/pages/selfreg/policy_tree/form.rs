@@ -139,11 +139,8 @@ impl PolicyTreeView<'_> {
                 },
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                if !this.policy_model().busy()
-                    && let Some(Form::Policy(form)) = this.policy_form_mut()
-                {
-                    form.strengthenable = !form.strengthenable;
-                    this.mark_policy_form_dirty();
+                if !this.policy_model().busy() {
+                    this.selfreg_view.forms.toggle_policy_strengthenable();
                     cx.notify();
                 }
             }));
@@ -272,10 +269,7 @@ impl PolicyTreeView<'_> {
                     if this.policy_model().busy() {
                         return;
                     }
-                    if let Some(Form::Policy(form)) = this.policy_form_mut() {
-                        form.kind = kind;
-                        this.mark_policy_form_dirty();
-                    }
+                    this.selfreg_view.forms.set_policy_kind(kind);
                     cx.notify();
                 })
             },
@@ -337,10 +331,7 @@ impl PolicyTreeView<'_> {
                     if this.policy_model().busy() {
                         return;
                     }
-                    if let Some(Form::Policy(form)) = this.policy_form_mut() {
-                        form.evaluation = mode;
-                        this.mark_policy_form_dirty();
-                    }
+                    this.selfreg_view.forms.set_policy_evaluation(mode);
                     cx.notify();
                 })),
             );
@@ -430,11 +421,9 @@ impl PolicyTreeView<'_> {
                         if this.policy_model().busy() {
                             return;
                         }
-                        if let Some(Form::Policy(form)) = this.policy_form_mut() {
-                            form.rule_name = name.clone();
-                            form.rule_version = version.to_string();
-                            this.mark_policy_form_dirty();
-                        }
+                        this.selfreg_view
+                            .forms
+                            .select_policy_rule(name.clone(), version);
                         this.policy_model()
                             .policies_mut()
                             .set_rule_choices_open(false);

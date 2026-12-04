@@ -9,16 +9,18 @@ use crate::{
 use gpui_kit::{
     Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Stateful, Styled as _, div,
 };
-impl SelfRegScreen {
+
+impl FormPanel {
     pub(in crate::app::shell) fn render_chain_panel(
         &self,
+        view: &FormPanelView<'_>,
         ui: &Widgets<'_>,
         placement: PanelPlacement,
-        cx: &Context<Self>,
+        cx: &Context<SelfRegScreen>,
     ) -> Stateful<Div> {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
-        let Some(Form::Chain(form)) = &self.selfreg_view.form else {
+        let Some(Form::Chain(form)) = &self.form else {
             return div().id("chain-form-closed");
         };
         let mut content = ui.panel_content("chain-form-scroll");
@@ -32,8 +34,9 @@ impl SelfRegScreen {
                     .text_color(ui.palette.text_secondary)
                     .child(shell_formatter.text(Msg::FocusBasics)),
             )
-            .child(self.chain_field(ui, Field::Name, Msg::SelfregFormName, None, cx))
+            .child(self.chain_field(view, ui, Field::Name, Msg::SelfregFormName, None, cx))
             .child(self.chain_field(
+                view,
                 ui,
                 Field::Marker,
                 Msg::SelfregFormMarker,
@@ -65,9 +68,9 @@ impl SelfRegScreen {
                 form.task,
                 |mode| {
                     cx.listener(move |this, _, _, cx| {
-                        if let Some(Form::Chain(form)) = &mut this.selfreg_view.form {
+                        if let Some(Form::Chain(form)) = &mut this.selfreg_view.forms.form {
                             form.task = mode;
-                            this.selfreg_view.dirty = true;
+                            this.selfreg_view.forms.dirty = true;
                         }
                         cx.notify();
                     })
@@ -75,6 +78,7 @@ impl SelfRegScreen {
             ));
         if form.task == TaskMode::Fixed {
             fields = fields.child(self.chain_field(
+                view,
                 ui,
                 Field::Duration,
                 Msg::SelfregFormDuration,
@@ -101,15 +105,16 @@ impl SelfRegScreen {
                 form.observability,
                 |mode| {
                     cx.listener(move |this, _, _, cx| {
-                        if let Some(Form::Chain(form)) = &mut this.selfreg_view.form {
+                        if let Some(Form::Chain(form)) = &mut this.selfreg_view.forms.form {
                             form.observability = mode;
-                            this.selfreg_view.dirty = true;
+                            this.selfreg_view.forms.dirty = true;
                         }
                         cx.notify();
                     })
                 },
             ))
             .child(self.chain_field(
+                view,
                 ui,
                 Field::UnitType,
                 Msg::SelfregFormUnit,
@@ -117,6 +122,7 @@ impl SelfRegScreen {
                 cx,
             ))
             .child(self.chain_field(
+                view,
                 ui,
                 Field::Arities,
                 Msg::SelfregFormArities,
@@ -152,9 +158,9 @@ impl SelfRegScreen {
                 form.reservation,
                 |mode| {
                     cx.listener(move |this, _, _, cx| {
-                        if let Some(Form::Chain(form)) = &mut this.selfreg_view.form {
+                        if let Some(Form::Chain(form)) = &mut this.selfreg_view.forms.form {
                             form.reservation = mode;
-                            this.selfreg_view.dirty = true;
+                            this.selfreg_view.forms.dirty = true;
                         }
                         cx.notify();
                     })
@@ -162,6 +168,7 @@ impl SelfRegScreen {
             ));
         if form.reservation != ReservationMode::None {
             fields = fields.child(self.chain_field(
+                view,
                 ui,
                 Field::StageOne,
                 Msg::SelfregStageOne,
@@ -170,6 +177,7 @@ impl SelfRegScreen {
             ));
             if form.reservation == ReservationMode::Two {
                 fields = fields.child(self.chain_field(
+                    view,
                     ui,
                     Field::StageTwo,
                     Msg::SelfregStageTwo,
@@ -178,6 +186,7 @@ impl SelfRegScreen {
                 ));
             }
             fields = fields.child(self.chain_field(
+                view,
                 ui,
                 Field::PerCount,
                 Msg::SelfregPerCount,
@@ -238,25 +247,28 @@ impl SelfRegScreen {
             Some(footer.into_any_element()),
         )
     }
+
     fn chain_divider(&self, ui: &Widgets<'_>) -> Div {
         div()
             .w_full()
             .h(ui.metrics.layout.divider)
             .bg(ui.palette.stroke_divider)
     }
+
     fn chain_field(
         &self,
+        view: &FormPanelView<'_>,
         ui: &Widgets<'_>,
         field: Field,
         _label: Msg,
         help: Option<String>,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.context.env.read(cx).formatter;
 
         use crate::app::widgets::{ControlState, FieldOptions, InputOptions};
         use gpui_kit::component::input::{Input, Textarea};
-        let Some(Form::Chain(form)) = &self.selfreg_view.form else {
+        let Some(Form::Chain(form)) = &self.form else {
             return div();
         };
         let label = shell_formatter.text(match field {
@@ -269,7 +281,7 @@ impl SelfRegScreen {
             Field::StageTwo => Msg::FocusStageTwo,
             _ => Msg::FocusPerCount,
         });
-        let error = if self.selfreg.validation().is_some() {
+        let error = if view.model.validation().is_some() {
             match field {
                 Field::Name if form.name.trim().is_empty() => Some(Msg::SelfregFormNameError),
                 Field::Marker if form.marker.trim().is_empty() => Some(Msg::SelfregFormMarkerError),
@@ -301,16 +313,16 @@ impl SelfRegScreen {
                     | Field::StageTwo
                     | Field::PerCount
             ),
-            state: if self.selfreg.busy() {
+            state: if view.model.busy() {
                 ControlState::Disabled
             } else {
                 ControlState::Rest
             },
             ..Default::default()
         };
-        let content = if let Some(input) = self.selfreg_view.inputs.get(&field) {
+        let content = if let Some(input) = self.inputs.get(&field) {
             if field == Field::Marker {
-                let Some(input) = self.selfreg_view.marker.as_ref() else {
+                let Some(input) = self.marker.as_ref() else {
                     return div();
                 };
                 ui.text_area(
@@ -323,7 +335,7 @@ impl SelfRegScreen {
                         .p_0()
                         .h(ui.line_height(Ramp::Body) * 2.)
                         .ramp(ui, Ramp::Body)
-                        .disabled(self.selfreg.busy()),
+                        .disabled(view.model.busy()),
                     Some(&format!("{} / 200", form.marker.chars().count())),
                 )
                 .into_any_element()
@@ -336,7 +348,7 @@ impl SelfRegScreen {
                         .bordered(false)
                         .p_0()
                         .ramp(ui, Ramp::Body)
-                        .disabled(self.selfreg.busy()),
+                        .disabled(view.model.busy()),
                 );
                 let input = if matches!(
                     field,
@@ -376,204 +388,5 @@ impl SelfRegScreen {
             },
             content,
         )
-    }
-    pub(in crate::app::shell) fn cancel_chain_form(&mut self, cx: &mut Context<Self>) {
-        let shell_panel = self.context.nav.read(cx).panel;
-
-        self.cancel_chain_state();
-        if self.selfreg_view.form.is_none()
-            && shell_panel == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
-        {
-            self.set_panel(None, cx);
-        }
-        cx.notify();
-    }
-    fn save_complete_chain(&mut self, cx: &mut Context<Self>) {
-        if let Some(Form::Chain(form)) = &self.selfreg_view.form
-            && let Err(error) = form.validate_complete()
-        {
-            self.selfreg.set_validation(Some(error));
-            cx.notify();
-            return;
-        }
-        self.save_chain_form(cx);
-    }
-}
-impl SelfRegScreen {
-    pub(in crate::app::shell) fn render_focus_dialog(
-        &self,
-        ui: &Widgets<'_>,
-        cx: &Context<Self>,
-    ) -> Option<Div> {
-        let shell_formatter = self.context.env.read(cx).formatter;
-
-        if let Some(confirmation) = &self.selfreg.abandon() {
-            let title = shell_formatter.text(Msg::SelfregAbandon);
-            let name = self
-                .selfreg
-                .chains()
-                .iter()
-                .find(|state| object_id(state) == &confirmation.object)
-                .and_then(|state| {
-                    if let wire::selfreg::FocusDefinitionView::Chain { definition } =
-                        &state.definition
-                    {
-                        Some(definition.name.clone())
-                    } else {
-                        None
-                    }
-                });
-            let body = div()
-                .flex()
-                .flex_col()
-                .gap(ui.metrics.space.s)
-                .text_color(ui.palette.text_secondary)
-                .children(name)
-                .child(
-                    quartz_i18n::MessageKey::new("tray.selfreg.abandon_confirm")
-                        .in_language(shell_formatter.language())
-                        .into_owned(),
-                );
-            let actions = [
-                ui.button(
-                    "cancel-abandon-chain",
-                    Density::Standard,
-                    ButtonContent::Label(shell_formatter.text(Msg::SelfregCancel)),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.selfreg.set_abandon(None);
-                    cx.notify();
-                })),
-                ui.button_in_state(
-                    "confirm-abandon-chain",
-                    Density::Standard,
-                    ButtonContent::Label(shell_formatter.text(Msg::SelfregConfirm)),
-                    crate::app::widgets::ButtonStyle::Accent,
-                    if self.abandon_ready(cx) {
-                        crate::app::widgets::ControlState::Rest
-                    } else {
-                        crate::app::widgets::ControlState::Disabled
-                    },
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.selfreg_visible(cx)
-                        && let Some(uuid) = request_uuid()
-                    {
-                        let effect = this.selfreg.apply_confirm_abandon(uuid);
-                        this.run_focus_effect(effect, cx);
-                    }
-                })),
-            ];
-            return Some(ui.dialog_smoke(ui.dialog(&title, body, actions)));
-        }
-        if self.selfreg_view.leave.is_some() {
-            let title = shell_formatter.text(Msg::FocusDiscardTitle);
-            let name = match self.selfreg_view.form.as_ref() {
-                Some(Form::Chain(form)) => form.name.clone(),
-                Some(Form::Policy(form)) => form.name.clone(),
-                None => shell_formatter.text(Msg::SampleFocusDeepWork),
-            };
-            let body =
-                div()
-                    .text_color(ui.palette.text_secondary)
-                    .child(shell_formatter.text_with(
-                        Msg::FocusDiscardBody,
-                        &[crate::format::Arg::Name.with(&name)],
-                    ));
-            let actions = [
-                ui.button(
-                    "discard-focus-changes",
-                    Density::Standard,
-                    ButtonContent::Label(shell_formatter.text(Msg::SelfregDiscard)),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(page) = this.selfreg_view.leave.take() {
-                        this.selfreg_view.form = None;
-                        if this.context.nav.read(cx).panel
-                            == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
-                        {
-                            this.set_panel(None, cx);
-                        }
-                        this.selfreg_view.inputs.clear();
-                        this.selfreg_view.dirty = false;
-                        cx.emit(
-                            crate::app::shell::pages::selfreg::host::SelfRegEvent::Navigate(page),
-                        );
-                        cx.notify();
-                    }
-                })),
-                ui.accent_button(
-                    "keep-focus-editing",
-                    Density::Standard,
-                    ButtonContent::Label(shell_formatter.text(Msg::SelfregKeepEditing)),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.selfreg_view.leave = None;
-                    cx.notify();
-                })),
-            ];
-            return Some(ui.dialog_smoke(ui.dialog(&title, body, actions)));
-        }
-        if let Some(copy) = &self.adjudication.copy {
-            let body = div()
-                .flex()
-                .flex_col()
-                .gap(ui.metrics.space.m)
-                .child(shell_formatter.text(Msg::FocusCopyHelp))
-                .child(
-                    ui.text_area(
-                        "ruling-copy-text",
-                        crate::app::widgets::InputOptions {
-                            active: true,
-                            mono: true,
-                            ..Default::default()
-                        },
-                        Some(1),
-                        gpui_kit::component::input::Textarea::new(copy)
-                            .appearance(false)
-                            .bordered(false)
-                            .p_0()
-                            .ramp(ui, Ramp::Caption)
-                            .font(ui.mono_font())
-                            .w_full(),
-                        None,
-                    ),
-                );
-            let actions = [
-                ui.button(
-                    "cancel-ruling-copy",
-                    Density::Standard,
-                    ButtonContent::Label(shell_formatter.text(Msg::SelfregCancel)),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.adjudication.copy = None;
-                    this.adjudication.state.copy_text = None;
-                    cx.notify();
-                })),
-                ui.accent_button(
-                    "confirm-ruling-copy",
-                    Density::Standard,
-                    ButtonContent::IconLabel(
-                        gpui_kit::assets::IconName::Copy,
-                        shell_formatter.text(Msg::AdjudicateCopy),
-                    ),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(text) = &this.adjudication.state.copy_text {
-                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
-                    }
-                    this.adjudication.copy = None;
-                    this.adjudication.state.copy_text = None;
-                    cx.notify();
-                })),
-            ];
-            return Some(
-                ui.dialog_smoke(
-                    ui.dialog(&shell_formatter.text(Msg::FocusSummaryTitle), body, actions)
-                        .max_w(gpui_kit::px(560.)),
-                ),
-            );
-        }
-        None
     }
 }

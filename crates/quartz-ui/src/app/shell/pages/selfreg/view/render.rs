@@ -207,7 +207,7 @@ impl SelfRegScreen {
                     shell_formatter.text(Msg::SelfregNewChain),
                 ),
                 ButtonStyle::Standard,
-                if matches!(self.selfreg_view.form, Some(Form::Chain(_))) {
+                if matches!(self.selfreg_view.forms.form(), Some(Form::Chain(_))) {
                     ControlState::Pressed
                 } else {
                     ControlState::Rest

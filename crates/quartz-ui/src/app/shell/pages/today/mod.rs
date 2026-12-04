@@ -3,6 +3,7 @@ mod details;
 mod details_more;
 pub(in crate::app::shell) mod host;
 pub(in crate::app::shell) mod live_details;
+mod menus;
 mod pending;
 mod ranking;
 mod screen;
