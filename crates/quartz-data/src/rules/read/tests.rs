@@ -4,6 +4,7 @@ use domain::{
     Enablement, ParseContext, RuleOrigin, RuleSet,
     registry::{RegistryCommand, RuleRegistry},
 };
+use quartz_domain::rules::registry::RegistryState;
 use quartz_schema::rules::{RuleEntryKind, RuleEntryState, RuleProvenance};
 
 /// Distinct commit time used to check persisted rule metadata.
@@ -48,7 +49,7 @@ impl Fixture {
             &source,
             ParseContext {
                 origin: RuleOrigin::Builtin,
-                references: &self.shell.core().state().references,
+                references: self.shell.core().state().references(),
             },
         )
         .expect("builtin");
@@ -86,7 +87,7 @@ impl Fixture {
             text,
             ParseContext {
                 origin: RuleOrigin::User,
-                references: &core.state().references,
+                references: core.state().references(),
             },
         )
         .expect("precedent set");
@@ -117,7 +118,7 @@ impl Fixture {
             .tree(
                 crate::store::test_support::QUERY_LIMITS.max_response_bytes,
                 RuleSetsTreeRequest {
-                    kind: RuleKind::Classification,
+                    kind: AuthoredRuleKind::Classification,
                 },
                 inputs.versions(),
             )
@@ -313,7 +314,7 @@ fn own_file_order_and_effective_order_preserve_suppressed_entries_and_uuid_categ
             .shell
             .core()
             .state()
-            .references
+            .references()
             .resolve_category("builtin:learning")
             .expect("learning")
     );
@@ -358,13 +359,17 @@ fn startup_conflicts_report_both_authors_and_exclude_their_overlays() {
         &Fixture::replacement("user.root/one"),
         0,
     );
-    let mut state = fixture.shell.core().state().clone();
-    let mut sibling = state.sets[&"user.left".parse().expect("key")].clone();
+    let state = fixture.shell.core().state().clone();
+    let mut sets = state.sets().clone();
+    let mut sibling = state
+        .sets()
+        .get(&"user.left".parse().expect("key"))
+        .expect("retained rule set")
+        .clone();
     sibling.current.set.header.key = "user.right".into();
-    state
-        .sets
-        .insert("user.right".parse().expect("key"), sibling);
-    let registry = RuleRegistry::from_state(state).expect("startup retains conflict warnings");
+    sets.insert("user.right".parse().expect("key"), sibling);
+    let registry = RuleRegistry::from_state(RegistryState::new(sets, state.references().clone()))
+        .expect("startup retains conflict warnings");
     let inputs = ReadInputs {
         snapshot: registry.snapshots().load(),
         metadata_version: 0,
@@ -373,7 +378,7 @@ fn startup_conflicts_report_both_authors_and_exclude_their_overlays() {
         .tree(
             crate::store::test_support::QUERY_LIMITS.max_response_bytes,
             RuleSetsTreeRequest {
-                kind: RuleKind::Classification,
+                kind: AuthoredRuleKind::Classification,
             },
             inputs.versions(),
         )
@@ -410,9 +415,9 @@ fn family_trees_reuse_evaluator_hashes_and_format_specific_fields() {
     let mut fixture = Fixture::new();
     let inputs = fixture.inputs();
     for kind in [
-        RuleKind::Classification,
-        RuleKind::Extraction,
-        RuleKind::Privacy,
+        AuthoredRuleKind::Classification,
+        AuthoredRuleKind::Extraction,
+        AuthoredRuleKind::Privacy,
     ] {
         let tree = inputs
             .tree(
@@ -422,10 +427,10 @@ fn family_trees_reuse_evaluator_hashes_and_format_specific_fields() {
             )
             .expect("family tree");
         let hash = match kind {
-            RuleKind::Classification => &inputs.snapshot.hashes().classification,
-            RuleKind::Extraction => &inputs.snapshot.hashes().extraction,
-            RuleKind::Privacy => &inputs.snapshot.hashes().privacy,
-            RuleKind::PolicyCheck => inputs
+            AuthoredRuleKind::Classification => &inputs.snapshot.hashes().classification,
+            AuthoredRuleKind::Extraction => &inputs.snapshot.hashes().extraction,
+            AuthoredRuleKind::Privacy => &inputs.snapshot.hashes().privacy,
+            AuthoredRuleKind::PolicyCheck => inputs
                 .snapshot
                 .family_hash(domain::RuleKind::PolicyCheck)
                 .expect("policy family hash"),
@@ -492,7 +497,7 @@ fn text_exports_preserve_saved_headers_and_overlays_after_reopening() {
         &first.text,
         ParseContext {
             origin: RuleOrigin::User,
-            references: &fixture.shell.core().state().references,
+            references: fixture.shell.core().state().references(),
         },
     )
     .expect("parse exported text");
@@ -566,7 +571,7 @@ fn policy_check_tree_and_entries_expose_selectable_rule_identity() {
         .tree(
             crate::store::test_support::QUERY_LIMITS.max_response_bytes,
             RuleSetsTreeRequest {
-                kind: RuleKind::PolicyCheck,
+                kind: AuthoredRuleKind::PolicyCheck,
             },
             inputs.versions(),
         )
@@ -679,7 +684,7 @@ fn typed_entry_content_preserves_canonical_fields_for_every_family() {
                 &source,
                 ParseContext {
                     origin: RuleOrigin::User,
-                    references: &fixture.shell.core().state().references,
+                    references: fixture.shell.core().state().references(),
                 },
             )
             .expect("family set"),
@@ -689,7 +694,7 @@ fn typed_entry_content_preserves_canonical_fields_for_every_family() {
     let sets = inputs
         .snapshot
         .state()
-        .sets
+        .sets()
         .values()
         .map(|set| &set.current.set);
     for set in sets.chain(family_sets.iter()) {
@@ -768,7 +773,7 @@ fn rule_reads_use_the_supplied_response_budget() {
     fixture.apply("user.budget", None, &entries, 0);
     let requests = [
         ReadRequest::Tree(RuleSetsTreeRequest {
-            kind: RuleKind::Classification,
+            kind: AuthoredRuleKind::Classification,
         }),
         ReadRequest::Get(RuleSetsGetRequest {
             key: "user.budget".into(),

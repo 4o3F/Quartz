@@ -491,13 +491,17 @@ fn new_error_codes_round_trip_without_disclosing_source_state() {
         json!({"code":"signal_rejected"})
     );
     let update = round_trip::<quartz_schema::settings::SettingsSetRequest>(
-        json!({"selfreg":{"enabled":true},"future_setting":1}),
+        json!({"selfreg":{"enabled":true}}),
     );
     assert_eq!(
         update.selfreg.expect("update").enabled,
         Some(quartz_schema::settings::SelfregEnabled::Enabled)
     );
-    for value in [json!({"selfreg":null}), json!({"selfreg":{"enabled":null}})] {
+    for value in [
+        json!({"selfreg":null}),
+        json!({"selfreg":{"enabled":null}}),
+        json!({"selfreg":{"enabled":true},"future_setting":1}),
+    ] {
         assert!(
             serde_json::from_value::<quartz_schema::settings::SettingsSetRequest>(value).is_err()
         );

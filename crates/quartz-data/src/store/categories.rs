@@ -1,5 +1,9 @@
 //! Category transactions, stable hierarchy reads, and startup default insertion.
 
+mod wire;
+pub use wire::{CategoryMutation, CategoryWriteResponse};
+pub(crate) use wire::{category_entity, category_error};
+
 use super::{
     Store, WriteTx, enums, query::ReadSnapshot, query_error::ReadQueryError, rows::CategoriesRow,
     schema::categories, versions::BumpVersionError,

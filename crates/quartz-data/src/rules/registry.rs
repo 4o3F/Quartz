@@ -217,7 +217,7 @@ impl RegistryShell {
     pub(crate) fn rule_origin(&self, key: &rules::RuleSetKey) -> Option<RuleOrigin> {
         self.registry
             .state()
-            .sets
+            .sets()
             .get(key)
             .map(|entry| entry.origin)
     }
@@ -394,19 +394,44 @@ mod tests {
         assert_ne!(snapshot.hashes().classification, old_hash);
         let after = store.rule_sets().load().expect("new state");
         assert_eq!(
-            after.sets[&overlay_key].versions,
-            before.sets[&overlay_key].versions
+            after
+                .sets()
+                .get(&overlay_key)
+                .expect("retained rule set")
+                .versions,
+            before
+                .sets()
+                .get(&overlay_key)
+                .expect("retained rule set")
+                .versions
         );
         let key = "builtin.classification".parse().expect("builtin key");
         assert_eq!(
-            after.sets[&key].builtin_revision,
+            after
+                .sets()
+                .get(&key)
+                .expect("retained rule set")
+                .builtin_revision,
             Some(rules::BUILTIN_CLASSIFICATION_REVISION)
         );
         assert_eq!(
-            after.sets[&key].current.version,
+            after
+                .sets()
+                .get(&key)
+                .expect("retained rule set")
+                .current
+                .version,
             rules::BUILTIN_CLASSIFICATION_REVISION
         );
-        assert_eq!(after.sets[&key].versions.len(), 2);
+        assert_eq!(
+            after
+                .sets()
+                .get(&key)
+                .expect("retained rule set")
+                .versions
+                .len(),
+            2
+        );
         let mut fields = FieldSnapshot::default();
         fields.text.insert(Field::ExeName, NfcText::new("code.exe"));
         assert_eq!(
@@ -443,8 +468,15 @@ mod tests {
         let reopened = RegistryShell::open(&mut store, now).expect("idempotent upgrade");
         assert_eq!(reopened.snapshots().load().hashes(), snapshot.hashes());
         assert_eq!(
-            store.rule_sets().load().expect("stable state").sets[&key].versions,
-            after.sets[&key].versions
+            store
+                .rule_sets()
+                .load()
+                .expect("stable state")
+                .sets()
+                .get(&key)
+                .expect("retained rule set")
+                .versions,
+            after.sets().get(&key).expect("retained rule set").versions
         );
     }
 
@@ -462,12 +494,18 @@ mod tests {
         let classification_key = "builtin.classification"
             .parse()
             .expect("classification key");
-        assert_eq!(shell.core().state().sets.len(), 1);
-        assert!(shell.core().state().sets.contains_key(&classification_key));
+        assert_eq!(shell.core().state().sets().len(), 1);
+        assert!(
+            shell
+                .core()
+                .state()
+                .sets()
+                .contains_key(&classification_key)
+        );
         assert_eq!(shell.snapshots().load().epoch().get(), 0);
         let stored = store.rule_sets().load().expect("persisted builtin table");
-        assert_eq!(stored.sets.len(), 1);
-        assert!(stored.sets.contains_key(&classification_key));
+        assert_eq!(stored.sets().len(), 1);
+        assert!(stored.sets().contains_key(&classification_key));
     }
 
     #[test]
@@ -511,8 +549,8 @@ mod tests {
         let reopened = RegistryShell::open(&mut store, now).expect("idempotent startup");
         assert_eq!(reopened.snapshots().load().hashes(), snapshot.hashes());
         let stored = store.rule_sets().load().expect("persisted builtin table");
-        assert_eq!(stored.sets.len(), 3);
-        for builtin in stored.sets.values() {
+        assert_eq!(stored.sets().len(), 3);
+        for builtin in stored.sets().values() {
             assert_eq!(
                 builtin.current.version,
                 builtin.builtin_revision.expect("builtin revision")
@@ -568,7 +606,7 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
             .expect("save extraction overlay");
         let saved = store.rule_sets().load().expect("saved overlay");
         let overlay_key = "user.local.extraction".parse().expect("overlay key");
-        let before = &saved.sets[&overlay_key];
+        let before = saved.sets().get(&overlay_key).expect("retained rule set");
         let old_snapshot = shell.snapshots().load();
         drop(shell);
         drop(store);
@@ -592,7 +630,10 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
             old_snapshot.hashes().classification
         );
         let persisted = store.rule_sets().load().expect("upgraded database");
-        let after = &persisted.sets[&overlay_key];
+        let after = &persisted
+            .sets()
+            .get(&overlay_key)
+            .expect("retained rule set");
         assert_eq!(after.current.set, before.current.set);
         assert_eq!(after.current.version, before.current.version);
         assert_eq!(after.current.enabled, before.current.enabled);
@@ -602,7 +643,10 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
         assert_eq!(after.deletion, before.deletion);
         assert_eq!(after.versions, before.versions);
         let builtin_key = "builtin.extraction".parse().expect("builtin key");
-        let builtin = &persisted.sets[&builtin_key];
+        let builtin = &persisted
+            .sets()
+            .get(&builtin_key)
+            .expect("retained rule set");
         assert_eq!(builtin.builtin_revision, Some(revision));
         assert_eq!(builtin.current.version, 2);
         assert_eq!(builtin.versions.len(), 2);
@@ -640,8 +684,22 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
             .expect("idempotent upgrade");
         assert_eq!(reopened.snapshots().load().hashes(), snapshot.hashes());
         let final_state = store.rule_sets().load().expect("final state");
-        assert_eq!(final_state.sets[&builtin_key].versions, builtin.versions);
-        assert_eq!(final_state.sets[&overlay_key].versions, after.versions);
+        assert_eq!(
+            final_state
+                .sets()
+                .get(&builtin_key)
+                .expect("retained rule set")
+                .versions,
+            builtin.versions
+        );
+        assert_eq!(
+            final_state
+                .sets()
+                .get(&overlay_key)
+                .expect("retained rule set")
+                .versions,
+            after.versions
+        );
     }
 
     #[test]
@@ -675,7 +733,17 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
         .expect("initial builtin installation");
         assert_eq!(shell.snapshots().load().epoch().get(), 0);
         let builtin_key = "builtin.privacy".parse().expect("builtin key");
-        assert_eq!(shell.core().state().sets[&builtin_key].current.version, 1);
+        assert_eq!(
+            shell
+                .core()
+                .state()
+                .sets()
+                .get(&builtin_key)
+                .expect("retained rule set")
+                .current
+                .version,
+            1
+        );
         persist_existing_overlay(
             &shell,
             &mut store,
@@ -719,7 +787,7 @@ when=[{field='app.exe_name',op='equals',value='quartz-test.exe'}]
             "first published snapshot includes the upgrade"
         );
         let state = upgraded.core().state();
-        let builtin = &state.sets[&builtin_key];
+        let builtin = state.sets().get(&builtin_key).expect("retained rule set");
         assert_eq!(builtin.builtin_revision, Some(next_revision));
         assert_eq!(builtin.current.version, 2);
         assert_ne!(
@@ -727,7 +795,7 @@ when=[{field='app.exe_name',op='equals',value='quartz-test.exe'}]
             builtin.versions[&2].content_hash()
         );
         let overlay_key = "user.overlay".parse().expect("overlay key");
-        let overlay = &state.sets[&overlay_key];
+        let overlay = state.sets().get(&overlay_key).expect("retained rule set");
         assert_eq!(overlay.current.version, 1);
         assert_eq!(overlay.versions[&1].parent_version, Some(1));
         let fields = FieldSnapshot {
@@ -757,8 +825,24 @@ when=[{field='app.exe_name',op='equals',value='quartz-test.exe'}]
             .rule_sets()
             .load()
             .expect("persisted rules");
-        assert_eq!(stored.sets[&builtin_key].versions.len(), 2);
-        assert_eq!(stored.sets[&overlay_key].versions.len(), 1);
+        assert_eq!(
+            stored
+                .sets()
+                .get(&builtin_key)
+                .expect("retained rule set")
+                .versions
+                .len(),
+            2
+        );
+        assert_eq!(
+            stored
+                .sets()
+                .get(&overlay_key)
+                .expect("retained rule set")
+                .versions
+                .len(),
+            1
+        );
     }
 
     fn phase_fixture() -> (tempfile::TempDir, Store, RegistryShell) {
@@ -794,7 +878,7 @@ when=[{field='app.exe_name',op='equals',value='quartz-test.exe'}]
                 .rule_sets()
                 .load()
                 .expect("unchanged database")
-                .sets
+                .sets()
                 .contains_key(&key)
         );
         assert!(std::sync::Arc::ptr_eq(&before, &snapshots.load()));
@@ -807,7 +891,7 @@ when=[{field='app.exe_name',op='equals',value='quartz-test.exe'}]
                         .rule_sets()
                         .load()
                         .expect("uncommitted database")
-                        .sets
+                        .sets()
                         .contains_key(&key)
                 );
                 assert!(std::sync::Arc::ptr_eq(&before, &snapshots.load()));
@@ -819,7 +903,7 @@ when=[{field='app.exe_name',op='equals',value='quartz-test.exe'}]
                 .rule_sets()
                 .load()
                 .expect("committed database")
-                .sets
+                .sets()
                 .contains_key(&key)
         );
         assert!(std::sync::Arc::ptr_eq(&before, &snapshots.load()));
@@ -828,7 +912,16 @@ when=[{field='app.exe_name',op='equals',value='quartz-test.exe'}]
         assert!(result.event.is_some());
         assert_eq!(snapshots.load().epoch().get(), before.epoch().get() + 1);
         assert_eq!(
-            snapshots.load().state().sets[&key].versions[&1].created_utc_ms,
+            snapshots
+                .load()
+                .state()
+                .sets()
+                .get(&key)
+                .expect("retained rule set")
+                .versions
+                .get(&1)
+                .expect("retained rule revision")
+                .created_utc_ms,
             Some(42)
         );
     }
@@ -856,7 +949,7 @@ when=[{field='app.exe_name',op='equals',value='quartz-test.exe'}]
                 .rule_sets()
                 .load()
                 .expect("rolled back state")
-                .sets
+                .sets()
                 .contains_key(&"user.phases".parse().expect("key"))
         );
         assert!(shell.prepare(phase_command()).is_ok());

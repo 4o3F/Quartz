@@ -108,12 +108,9 @@ impl UiCommands {
         self.commands.try_recv()
     }
     pub fn take_settings_change(&mut self) -> Option<quartz_schema::settings::EffectiveUiSettings> {
-        if self
-            .settings
-            .has_changed()
-            .expect("runtime retains settings sender through its write port")
-        {
-            *self.settings.borrow_and_update()
+        let settings = self.settings.borrow_and_update();
+        if settings.has_changed() {
+            *settings
         } else {
             None
         }
@@ -145,6 +142,22 @@ impl std::fmt::Debug for UiCommandChannel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pending_settings_are_drained_once_after_ports_close() {
+        let mut channel = UiCommands::channel(Arc::new(|| {}));
+        assert_eq!(channel.commands.take_settings_change(), None);
+        let effective = quartz_schema::settings::EffectiveUiSettings {
+            resident: Default::default(),
+            prewarm: Default::default(),
+            ui_language: quartz_schema::state::UiLanguage::English,
+            locale: None,
+        };
+        (channel.port)(UiCommand::SettingsChanged(effective)).expect("queue settings");
+        drop(channel.port);
+        assert_eq!(channel.commands.take_settings_change(), Some(effective));
+        assert_eq!(channel.commands.take_settings_change(), None);
+    }
+
     #[test]
     fn settings_notification_coalesces_without_waiting_for_a_full_ui_command_queue() {
         let mut channel = UiCommands::channel(Arc::new(|| {}));

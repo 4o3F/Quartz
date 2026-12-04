@@ -679,6 +679,16 @@ pub(super) fn user(metadata: &EventMetadata) -> Result<(), Error> {
 /// # Errors
 /// 事件版本、对象、时钟或阶段不匹配时返回错误；原状态保持不变。
 pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
+    let mut updated = state.clone();
+    apply_mut(&mut updated, event)?;
+    Ok(updated)
+}
+
+/// 应用一条已记录事件，原地更新状态。
+///
+/// # Errors
+/// 返回首个事件校验错误；发生错误后应丢弃本次投影。
+pub fn apply_mut(state: &mut State, event: &Event) -> Result<(), Error> {
     let metadata = event.metadata();
     metadata.context.validate()?;
     if metadata.configuration_version == 0
@@ -690,7 +700,6 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
             source: EventError::InvalidEvent,
         });
     }
-    let mut updated = state.clone();
     let id = &metadata.object;
     match event {
         Event::ChainCreated { .. }
@@ -698,24 +707,23 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
         | Event::ChainArchived { .. }
         | Event::ReservationCreated { .. }
         | Event::ReservationUpdated { .. }
-        | Event::ReservationArchived { .. } => definitions::apply(state, &mut updated, event)?,
+        | Event::ReservationArchived { .. } => definitions::apply(state, event)?,
         Event::SessionStarted { .. }
         | Event::SessionCompleted { .. }
-        | Event::SessionAbandoned { .. } => sessions::apply(state, &mut updated, event)?,
+        | Event::SessionAbandoned { .. } => sessions::apply(state, event)?,
         Event::ReservationMade { .. }
         | Event::ReservationAdvanced { .. }
         | Event::ReservationFulfilled { .. }
-        | Event::ReservationExpired { .. } => reservations::apply(state, &mut updated, event)?,
-        Event::ViolationSuspected { .. } => violations::apply(state, &mut updated, event)?,
+        | Event::ReservationExpired { .. } => reservations::apply(state, event)?,
+        Event::ViolationSuspected { .. } => violations::apply(state, event)?,
         Event::JudgedFail { .. } | Event::JudgedAllow { .. } | Event::ChainReset { .. } => {
-            let mut judged = adjudication::apply(state, event)?;
+            adjudication::apply_mut(state, event)?;
             if matches!(event, Event::ChainReset { .. }) {
-                judged.unit_history.remove(id);
+                state.unit_history.remove(id);
             }
-            return Ok(judged);
         }
     }
-    Ok(updated)
+    Ok(())
 }
 
 impl State {

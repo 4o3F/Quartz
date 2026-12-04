@@ -1,6 +1,6 @@
 //! 按记录顺序从空状态重建 CTDP 投影。
 
-use super::{Error, Event, State, apply};
+use super::{Error, Event, State, apply_mut};
 use std::borrow::Borrow;
 
 /// 接受拥有的事件或事件引用，按输入顺序回放。
@@ -14,7 +14,8 @@ where
 {
     events
         .into_iter()
-        .try_fold(State::default(), |state, event| {
-            apply(&state, event.borrow())
+        .try_fold(State::default(), |mut state, event| {
+            apply_mut(&mut state, event.borrow())?;
+            Ok(state)
         })
 }

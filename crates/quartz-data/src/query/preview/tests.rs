@@ -78,7 +78,7 @@ impl Fixture {
             .snapshots()
             .load()
             .state()
-            .sets
+            .sets()
             .get(&key.parse().expect("key"))
             .map_or(0, |entry| entry.current.version);
         json!({
@@ -601,7 +601,7 @@ fn website_rules_text_import_previews_shared_web_pieces_without_persisting() {
             .snapshots()
             .load()
             .state()
-            .sets
+            .sets()
             .contains_key(&"user.imported".parse().expect("key"))
     );
 }
@@ -626,7 +626,7 @@ fn protocol_rule_previews_are_rejected_before_taking_the_reader() {
             &text,
             domain::ParseContext {
                 origin: domain::RuleOrigin::User,
-                references: &before.state().references,
+                references: before.state().references(),
             },
         )
         .expect("valid protocol rules");

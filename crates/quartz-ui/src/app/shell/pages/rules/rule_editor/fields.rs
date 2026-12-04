@@ -351,7 +351,7 @@ impl RuleEditorPanel {
         view: &RuleEditorView<'_>,
         ui: &Widgets<'_>,
         key: &str,
-        kind: RuleKind,
+        kind: AuthoredRuleKind,
         selected_parent: Option<&str>,
         key_error: Option<ValidateRuleSetKeyError>,
         busy: bool,
@@ -368,24 +368,24 @@ impl RuleEditorPanel {
                 Segment {
                     id: "rule-editor-kind-classification",
                     label: shell_formatter.text(Msg::RulesKindClassification),
-                    value: RuleKind::Classification,
+                    value: AuthoredRuleKind::Classification,
                 },
                 Segment {
                     id: "rule-editor-kind-extraction",
                     label: shell_formatter.text(Msg::RulesKindExtraction),
-                    value: RuleKind::Extraction,
+                    value: AuthoredRuleKind::Extraction,
                 },
                 Segment {
                     id: "rule-editor-kind-privacy",
                     label: shell_formatter.text(Msg::RulesKindPrivacy),
-                    value: RuleKind::Privacy,
+                    value: AuthoredRuleKind::Privacy,
                 },
             ]
             .into_iter()
-            .chain((kind == RuleKind::PolicyCheck).then(|| Segment {
+            .chain((kind == AuthoredRuleKind::PolicyCheck).then(|| Segment {
                 id: "rule-editor-kind-policy",
                 label: shell_formatter.text(Msg::PolicyRuleKind),
-                value: RuleKind::PolicyCheck,
+                value: AuthoredRuleKind::PolicyCheck,
             })),
             kind,
             |next_kind| {

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::selfreg::ctdp::{EventError, OperationError};
 
-pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result<(), Error> {
+pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
     let metadata = event.metadata();
     let id = &metadata.object;
     match event {
@@ -18,7 +18,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            updated.chains.insert(
+            state.chains.insert(
                 id.clone(),
                 ChainState {
                     definition: definition.clone(),
@@ -40,7 +40,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            let chain = updated.chains.get_mut(id).ok_or(Error::Operation {
+            let chain = state.chains.get_mut(id).ok_or(Error::Operation {
                 source: OperationError::UnknownObject,
             })?;
             chain.definition = definition.clone();
@@ -50,7 +50,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
             user(metadata)?;
             state.definition_ready(id)?;
             version(metadata, next(state.chain(id)?.configuration_version)?)?;
-            let chain = updated.chains.get_mut(id).ok_or(Error::Operation {
+            let chain = state.chains.get_mut(id).ok_or(Error::Operation {
                 source: OperationError::UnknownObject,
             })?;
             chain.status = DefinitionStatus::Archived;
@@ -67,7 +67,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            updated.reservations.insert(
+            state.reservations.insert(
                 id.clone(),
                 ReservationState {
                     definition: definition.clone(),
@@ -96,7 +96,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            let reservation = updated.reservations.get_mut(id).ok_or(Error::Operation {
+            let reservation = state.reservations.get_mut(id).ok_or(Error::Operation {
                 source: OperationError::UnknownObject,
             })?;
             reservation.definition = definition.clone();
@@ -111,7 +111,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                 });
             }
             version(metadata, next(reservation.configuration_version)?)?;
-            let reservation = updated.reservations.get_mut(id).ok_or(Error::Operation {
+            let reservation = state.reservations.get_mut(id).ok_or(Error::Operation {
                 source: OperationError::UnknownObject,
             })?;
             reservation.status = DefinitionStatus::Archived;

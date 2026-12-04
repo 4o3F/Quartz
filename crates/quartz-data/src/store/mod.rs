@@ -36,7 +36,10 @@ pub use browser::{
     BrowserStreamRowId, CHROMIUM_EXTENSION_ID, FIREFOX_EXTENSION_ID, UpsertBrowserStreamError,
 };
 
-pub use categories::{CategoryListing, ExecuteCategoryCommandError, SeedCategoriesError};
+pub use categories::{
+    CategoryListing, CategoryMutation, CategoryWriteResponse, ExecuteCategoryCommandError,
+    SeedCategoriesError,
+};
 
 pub use diagnostics::{
     AutostartFailure, DataFailure, DatabaseFailure, RuleFailure, SettingFailure, VersionFailure,

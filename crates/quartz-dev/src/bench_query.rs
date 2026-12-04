@@ -244,7 +244,7 @@ impl<'path> BenchQuery<'path> {
             let state = reader.rule_sets().load().context(RulesSnafu)?;
             snafu::ensure!(
                 state
-                    .sets
+                    .sets()
                     .keys()
                     .any(|key| key.as_str() == "builtin.classification"),
                 MissingClassificationSnafu

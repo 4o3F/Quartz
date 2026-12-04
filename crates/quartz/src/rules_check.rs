@@ -71,7 +71,7 @@ impl<'files> CheckRulesCommand<'files> {
                 .load()
                 .map_err(store::ReadRulesError::from)
                 .context(DatabaseSnafu)?;
-            (loaded.installed_sets(), loaded.references)
+            (loaded.installed_sets(), loaded.references().clone())
         } else {
             (Vec::new(), ReferenceCatalog::default())
         };

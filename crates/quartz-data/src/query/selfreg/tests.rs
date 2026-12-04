@@ -82,8 +82,9 @@ fn inactive(id: i64, start: i64, end: i64, day: &Day) -> InputRow {
     ))
 }
 fn snapshot(predicate: &str, condition: &str) -> Arc<RuleSnapshot> {
-    let mut state = RegistryState::default();
-    state.references.insert_category(CATEGORY, None, None);
+    let mut references = quartz_domain::rules::ReferenceCatalog::default();
+    references.insert_category(CATEGORY, None, None);
+    let mut sets = std::collections::BTreeMap::new();
     let condition = if condition.is_empty() && !predicate.contains("active_time") {
         "when=[{field='activity',op='equals',value='active'}]"
     } else {
@@ -101,7 +102,7 @@ fn snapshot(predicate: &str, condition: &str) -> Arc<RuleSnapshot> {
             text,
             ParseContext {
                 origin: RuleOrigin::User,
-                references: &state.references,
+                references: &references,
             },
         )
         .expect("rules");
@@ -113,7 +114,7 @@ fn snapshot(predicate: &str, condition: &str) -> Arc<RuleSnapshot> {
             note: None,
             created_utc_ms: Some(0),
         };
-        state.sets.insert(
+        sets.insert(
             set.header.key.parse().expect("key"),
             RuleSetState {
                 current: InstalledSet {
@@ -129,7 +130,7 @@ fn snapshot(predicate: &str, condition: &str) -> Arc<RuleSnapshot> {
             },
         );
     }
-    RuleRegistry::from_state(state)
+    RuleRegistry::from_state(RegistryState::new(sets, references))
         .expect("registry")
         .snapshots()
         .load()

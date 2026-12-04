@@ -155,7 +155,7 @@ impl RuleBuffer {
     #[must_use]
     pub(super) fn set_new_kind(
         &mut self,
-        new_kind: wire::rules::RuleKind,
+        new_kind: wire::rules::AuthoredRuleKind,
         tree: Option<&RuleTree>,
     ) -> RuleEditorEffect {
         let Some(session) = &mut self.session else {

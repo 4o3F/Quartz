@@ -27,7 +27,7 @@ pub use reservation::{
 };
 pub use state::{
     ChainPhase, ChainState, Command, DeadlineCommand, DefinitionStatus, Event, Session, State,
-    UserAction, UserCommand, apply, decide,
+    UserAction, UserCommand, apply, apply_mut, decide,
 };
 
 #[cfg(test)]

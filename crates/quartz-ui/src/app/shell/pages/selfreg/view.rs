@@ -621,7 +621,7 @@ impl SelfRegScreen {
         self.selfreg.policies_mut().begin_rule_choices();
         cx.spawn(async move |this, cx| {
             let result = async {
-                let tree = link.request(wire::rules::RuleSetsTreeRequest { kind: wire::rules::RuleKind::PolicyCheck }).await?;
+                let tree = link.request(wire::rules::RuleSetsTreeRequest { kind: wire::rules::AuthoredRuleKind::PolicyCheck }).await?;
                 let mut choices = Vec::new();
                 for node in tree.nodes.into_iter().filter(|node| node.enabled) {
                     let response = link.get_rule_set(node.key, wire::rules::RuleView::Own).await?;

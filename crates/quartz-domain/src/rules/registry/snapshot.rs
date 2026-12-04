@@ -106,17 +106,7 @@ impl RuleSnapshot {
     }
 
     pub(super) fn record_commit_time(&mut self, writes: &[RuleSetWrite], created_utc_ms: i64) {
-        for write in writes {
-            let update = write.update();
-            self.state
-                .sets
-                .get_mut(&update.key)
-                .expect("decision contains written set")
-                .versions
-                .get_mut(&update.revision.version)
-                .expect("decision contains written revision")
-                .created_utc_ms = Some(created_utc_ms);
-        }
+        self.state.record_commit_time(writes, created_utc_ms);
     }
 
     pub(super) fn build(

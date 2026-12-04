@@ -968,7 +968,7 @@ mod tests {
         assert!(matches!(
             session.mode,
             RuleEditorMode::CreateNew {
-                kind: wire::rules::RuleKind::Classification,
+                kind: wire::rules::AuthoredRuleKind::Classification,
                 ..
             }
         ));

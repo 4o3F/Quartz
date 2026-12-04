@@ -122,7 +122,10 @@ fn precedent_and_adjudication_commit_together_before_publication() {
     assert!(result.event.is_some());
     assert_eq!(snapshots.load().epoch().get(), before.epoch().get() + 1);
     let stored = fixture.store.rule_sets().load().expect("persisted rules");
-    let entry = &stored.sets[reference.target.set_key()];
+    let entry = &stored
+        .sets()
+        .get(reference.target.set_key())
+        .expect("retained rule set");
     assert_eq!(
         entry.current.set.header.precedent,
         Some(PrecedentBinding::new(ChainId(1), 0).expect("binding"))
@@ -185,7 +188,14 @@ fn execution_failure_rolls_back_prior_adjudication_and_keeps_the_old_snapshot() 
     assert_eq!(count(&mut fixture.connection, "protocol_events"), 0);
     assert_eq!(count(&mut fixture.connection, "protocol_requests"), 0);
     assert_eq!(
-        fixture.store.rule_sets().load().expect("old state").sets[reference.target.set_key()]
+        fixture
+            .store
+            .rule_sets()
+            .load()
+            .expect("old state")
+            .sets()
+            .get(reference.target.set_key())
+            .expect("retained rule set")
             .current
             .version,
         1
@@ -230,11 +240,17 @@ fn generations_create_distinct_sets_and_append_preserves_history() {
     assert_eq!(new.version.get(), 1);
     assert_eq!(appended.version.get(), 2);
     let state = fixture.store.rule_sets().load().expect("retained state");
-    let old_set = &state.sets[old.target.set_key()];
+    let old_set = &state
+        .sets()
+        .get(old.target.set_key())
+        .expect("retained rule set");
     assert_eq!(old_set.versions[&1].content.rule.len(), 1);
     assert_eq!(old_set.versions[&2].content.rule.len(), 2);
     assert_eq!(
-        state.sets[new.target.set_key()]
+        state
+            .sets()
+            .get(new.target.set_key())
+            .expect("retained rule set")
             .current
             .set
             .header

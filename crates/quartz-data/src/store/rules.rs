@@ -305,7 +305,7 @@ impl<'connection> RuleSets<'connection> {
                 },
             );
         }
-        Ok(RegistryState { sets, references })
+        Ok(RegistryState::new(sets, references))
     }
 }
 
@@ -368,7 +368,10 @@ impl<'connection> RuleSetTransaction<'connection> {
             update
                 .set
                 .validate_precedent_append(
-                    state.sets.get(&update.key).map(|entry| &entry.current.set),
+                    state
+                        .sets()
+                        .get(&update.key)
+                        .map(|entry| &entry.current.set),
                 )
                 .context(precedent_error::ProtocolSnafu)?;
             update

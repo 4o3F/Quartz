@@ -82,7 +82,7 @@ pub(crate) struct ParentOption {
 #[must_use]
 pub(crate) fn valid_parents_for_kind(
     tree: &RuleTree,
-    kind: wire::rules::RuleKind,
+    kind: wire::rules::AuthoredRuleKind,
 ) -> Vec<ParentOption> {
     tree.flatten()
         .into_iter()
@@ -99,7 +99,7 @@ pub(crate) fn valid_parents_for_kind(
 #[must_use]
 pub(super) fn default_parent_for_kind(
     tree: Option<&RuleTree>,
-    kind: wire::rules::RuleKind,
+    kind: wire::rules::AuthoredRuleKind,
 ) -> Option<String> {
     let loaded = tree?;
     let options = valid_parents_for_kind(loaded, kind);
@@ -204,7 +204,7 @@ pub(crate) fn prefilled_classification_template(
     let display_name = display_name_for_key(key);
     let mut text = format_set_header(
         key,
-        wire::rules::RuleKind::Classification,
+        wire::rules::AuthoredRuleKind::Classification,
         &display_name,
         parent,
     );
@@ -235,17 +235,17 @@ pub(crate) fn prefilled_classification_template(
 #[must_use]
 pub(crate) fn template_for_kind(
     key: &str,
-    kind: wire::rules::RuleKind,
+    kind: wire::rules::AuthoredRuleKind,
     parent: Option<&str>,
 ) -> String {
     let display_name = display_name_for_key(key);
     let mut text = format_set_header(key, kind, &display_name, parent);
     match kind {
-        wire::rules::RuleKind::PolicyCheck => {
+        wire::rules::AuthoredRuleKind::PolicyCheck => {
             text.push_str("\n[[rule]]\nid = \"example-check\"\nlabel = \"First activity before 09:00\"\npredicate = { kind = \"active_time\", edge = \"first\", comparison = \"before\", time = \"09:00\" }\n");
         }
 
-        wire::rules::RuleKind::Classification => {
+        wire::rules::AuthoredRuleKind::Classification => {
             text.push_str(
                 "\n[[rule]]\n\
                  id = \"example-rule\"\n\
@@ -259,7 +259,7 @@ pub(crate) fn template_for_kind(
                  ]\n",
             );
         }
-        wire::rules::RuleKind::Extraction => {
+        wire::rules::AuthoredRuleKind::Extraction => {
             text.push_str(
                 "\n[[rule]]\n\
                  id = \"example-extraction\"\n\
@@ -271,7 +271,7 @@ pub(crate) fn template_for_kind(
                  pattern = '^(?P<document>.+?) - Example$'\n",
             );
         }
-        wire::rules::RuleKind::Privacy => {
+        wire::rules::AuthoredRuleKind::Privacy => {
             text.push_str(
                 "\n[[rule]]\n\
                  id = \"example-privacy\"\n\
@@ -292,7 +292,7 @@ pub(crate) fn template_for_kind(
 #[must_use]
 pub(crate) fn override_child_template(
     key: &str,
-    kind: wire::rules::RuleKind,
+    kind: wire::rules::AuthoredRuleKind,
     parent: &str,
     target: &str,
 ) -> String {
@@ -309,9 +309,9 @@ pub(crate) fn override_child_template(
          # target = {escaped_target}\n"
     ));
     match kind {
-        wire::rules::RuleKind::PolicyCheck => text.push_str("# label = \"Custom policy check\"\n# predicate = { kind = \"active_time\", edge = \"first\", comparison = \"before\", time = \"09:00\" }\n"),
+        wire::rules::AuthoredRuleKind::PolicyCheck => text.push_str("# label = \"Custom policy check\"\n# predicate = { kind = \"active_time\", edge = \"first\", comparison = \"before\", time = \"09:00\" }\n"),
 
-        wire::rules::RuleKind::Classification => {
+        wire::rules::AuthoredRuleKind::Classification => {
             text.push_str(
                 "# label = \"Custom override\"\n\
                  # category = \"builtin:development\"\n\
@@ -322,7 +322,7 @@ pub(crate) fn override_child_template(
                  # ]\n",
             );
         }
-        wire::rules::RuleKind::Extraction => {
+        wire::rules::AuthoredRuleKind::Extraction => {
             text.push_str(
                 "# label = \"Custom extraction override\"\n\
                  # priority = 50\n\
@@ -332,7 +332,7 @@ pub(crate) fn override_child_template(
                  # pattern = '^(?P<document>.+?) - Example$'\n",
             );
         }
-        wire::rules::RuleKind::Privacy => {
+        wire::rules::AuthoredRuleKind::Privacy => {
             text.push_str(
                 "# label = \"Custom privacy override\"\n\
                  # match = \"all\"\n\
@@ -350,7 +350,7 @@ pub(crate) fn override_child_template(
 /// and including `today`.
 pub(super) fn rebuild_create_template(
     key: &str,
-    kind: wire::rules::RuleKind,
+    kind: wire::rules::AuthoredRuleKind,
     parent: Option<&str>,
     source: &CreateTemplateSource,
 ) -> String {
@@ -363,7 +363,7 @@ pub(super) fn rebuild_create_template(
             }
         }
         CreateTemplateSource::PrefilledClassification(prefill)
-            if kind == wire::rules::RuleKind::Classification =>
+            if kind == wire::rules::AuthoredRuleKind::Classification =>
         {
             prefilled_classification_template(key, parent, prefill)
         }
@@ -375,7 +375,7 @@ pub(super) fn rebuild_create_template(
 
 pub(super) fn format_set_header(
     key: &str,
-    kind: wire::rules::RuleKind,
+    kind: wire::rules::AuthoredRuleKind,
     name: &str,
     parent: Option<&str>,
 ) -> String {
@@ -403,12 +403,12 @@ pub(super) fn display_name_for_key(key: &str) -> String {
     }
 }
 
-pub(super) const fn rule_kind_wire_str(kind: wire::rules::RuleKind) -> &'static str {
+pub(super) const fn rule_kind_wire_str(kind: wire::rules::AuthoredRuleKind) -> &'static str {
     match kind {
-        wire::rules::RuleKind::Classification => "classification",
-        wire::rules::RuleKind::Extraction => "extraction",
-        wire::rules::RuleKind::Privacy => "privacy",
-        wire::rules::RuleKind::PolicyCheck => "policy_check",
+        wire::rules::AuthoredRuleKind::Classification => "classification",
+        wire::rules::AuthoredRuleKind::Extraction => "extraction",
+        wire::rules::AuthoredRuleKind::Privacy => "privacy",
+        wire::rules::AuthoredRuleKind::PolicyCheck => "policy_check",
     }
 }
 

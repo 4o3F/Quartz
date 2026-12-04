@@ -4,7 +4,7 @@ use super::{
     CaptureSender, JoinWorkersError, RequestShutdownError, SHUTDOWN_TIMEOUT, ShutdownPort,
     StartWorkersError, Workers,
     ports::{
-        ConnectionId, LogicalDay, Services, UiCommandChannel, UiCommands, UiPort,
+        ConnectionId, LogicalDay, Services, UiCommandChannel, UiCommands,
         status::StatusPublisher,
         summary::{SummaryPort, SummaryTask},
         timed::TimedPolicyPort,
@@ -164,7 +164,6 @@ pub struct CoreRuntime {
     icons: crate::app_icons::IconPort,
     clock: Arc<dyn ClockReader>,
     pub status: StatusPublisher,
-    _ui_port: UiPort,
     pub summary: SummaryPort,
     pub timed: TimedPolicyPort,
     pub ui_commands: UiCommands,
@@ -314,7 +313,6 @@ impl CoreRuntime {
             status,
             summary: summary.port,
             ui_commands,
-            _ui_port: ui_port,
             timed,
         };
         // The runtime owns workers before the next fallible step; Drop uses the same shutdown path.
@@ -496,7 +494,6 @@ mod tests {
         ))
         .expect("review controls");
         let recorded: RecordedControls = Default::default();
-        let ui: UiPort = Arc::new(|_| Ok(()));
         let runtime = CoreRuntime {
             workers: None,
             pipe: Some(Box::new(RecordingPipe(recorded.clone()))),
@@ -505,7 +502,6 @@ mod tests {
             icons: crate::app_icons::IconPort::unavailable(),
             clock: Arc::new(UnusedClock),
             status: StatusPublisher::new(InstanceId("control-test".into())),
-            _ui_port: ui.clone(),
             summary: SummaryTask::channel(Arc::new(|| {})).port,
             timed: TimedPolicyPort::unavailable(),
             ui_commands: UiCommands::channel(Arc::new(|| {})).commands,

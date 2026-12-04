@@ -104,7 +104,7 @@ impl RuleMutation {
             .keys
             .iter()
             .map(|key| {
-                let entry = &snapshot.state().sets[key];
+                let entry = snapshot.state().sets().get(key).expect("retained rule set");
                 wire::rules::MutatedRuleSet {
                     key: key.to_string(),
                     version: entry.current.version,
@@ -466,7 +466,11 @@ mod tests {
         fixture.edit("user.policy", 0, text);
         let first = fixture.registry.snapshots().load();
         assert_eq!(
-            first.state().sets[&"user.policy".parse().expect("key")]
+            first
+                .state()
+                .sets()
+                .get(&"user.policy".parse().expect("key"))
+                .expect("retained rule set")
                 .current
                 .version,
             1
@@ -474,9 +478,26 @@ mod tests {
         fixture.edit("user.policy", 1, &text.replace("09:00", "10:00"));
         let second = fixture.registry.snapshots().load();
         let key: domain::RuleSetKey = "user.policy".parse().expect("key");
-        assert_eq!(second.state().sets[&key].current.version, 2);
         assert_eq!(
-            second.state().sets[&key].current.set.header.kind,
+            second
+                .state()
+                .sets()
+                .get(&key)
+                .expect("retained rule set")
+                .current
+                .version,
+            2
+        );
+        assert_eq!(
+            second
+                .state()
+                .sets()
+                .get(&key)
+                .expect("retained rule set")
+                .current
+                .set
+                .header
+                .kind,
             domain::RuleKind::PolicyCheck
         );
         assert_ne!(
@@ -489,8 +510,24 @@ mod tests {
             .rule_sets()
             .load()
             .expect("stored policy checks");
-        assert_eq!(stored.sets[&key].current.version, 2);
-        assert_eq!(stored.sets[&key].versions.len(), 2);
+        assert_eq!(
+            stored
+                .sets()
+                .get(&key)
+                .expect("retained rule set")
+                .current
+                .version,
+            2
+        );
+        assert_eq!(
+            stored
+                .sets()
+                .get(&key)
+                .expect("retained rule set")
+                .versions
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -514,9 +551,12 @@ mod tests {
             .rule_sets()
             .load()
             .expect("unchanged database");
-        assert_eq!(before.sets.len(), after.sets.len());
-        for (key, entry) in &before.sets {
-            assert_eq!(entry.versions, after.sets[key].versions);
+        assert_eq!(before.sets().len(), after.sets().len());
+        for (key, entry) in before.sets() {
+            assert_eq!(
+                entry.versions,
+                after.sets().get(key).expect("retained rule set").versions
+            );
         }
         assert!(
             fixture
@@ -594,7 +634,7 @@ mod tests {
                 .expect("state");
         assert!(
             !reopened
-                .sets
+                .sets()
                 .contains_key(&"user.private".parse().expect("key"))
         );
     }
@@ -602,7 +642,7 @@ mod tests {
     fn builtin_exports_validate_against_their_installed_revisions_without_authorizing_edits() {
         let mut fixture = ValidationFixture::new();
         let snapshot = fixture.registry.snapshots().load();
-        for entry in snapshot.state().sets.values() {
+        for entry in snapshot.state().sets().values() {
             let key = &entry.current.set.header.key;
             let text = entry.current.set.canonical_text();
             assert!(
@@ -651,10 +691,16 @@ mod tests {
                 &self.registry.snapshots().load()
             ));
             let stored = self.store.rule_sets().load().expect("persisted state");
-            assert_eq!(stored.sets.len(), before.state().sets.len());
-            for (key, entry) in &before.state().sets {
-                assert_eq!(stored.sets[key].versions, entry.versions);
-                assert_eq!(stored.sets[key].deletion, entry.deletion);
+            assert_eq!(stored.sets().len(), before.state().sets().len());
+            for (key, entry) in before.state().sets() {
+                assert_eq!(
+                    stored.sets().get(key).expect("retained rule set").versions,
+                    entry.versions
+                );
+                assert_eq!(
+                    stored.sets().get(key).expect("retained rule set").deletion,
+                    entry.deletion
+                );
             }
         }
     }
@@ -755,13 +801,29 @@ mod tests {
                 .expect("same write");
             let committed = fixture.registry.snapshots().load();
             assert_eq!(draft.hashes(), committed.hashes(), "{op}");
-            for (key, entry) in &draft.state().sets {
+            for (key, entry) in draft.state().sets() {
                 assert_eq!(
                     entry.current.set.canonical_text(),
-                    committed.state().sets[key].current.set.canonical_text(),
+                    committed
+                        .state()
+                        .sets()
+                        .get(key)
+                        .expect("retained rule set")
+                        .current
+                        .set
+                        .canonical_text(),
                     "{op}"
                 );
-                assert_eq!(entry.deletion, committed.state().sets[key].deletion, "{op}");
+                assert_eq!(
+                    entry.deletion,
+                    committed
+                        .state()
+                        .sets()
+                        .get(key)
+                        .expect("retained rule set")
+                        .deletion,
+                    "{op}"
+                );
             }
         }
     }
@@ -815,7 +877,7 @@ mod tests {
                 .snapshots()
                 .load()
                 .state()
-                .sets
+                .sets()
                 .contains_key(&"user.identity".parse().expect("key"))
         );
     }

@@ -101,12 +101,12 @@ pub(crate) enum TemplateSync {
 pub(crate) enum RuleEditorMode {
     EditExisting {
         key: String,
-        kind: wire::rules::RuleKind,
+        kind: wire::rules::AuthoredRuleKind,
         base_version: u32,
     },
     CreateNew {
         key: String,
-        kind: wire::rules::RuleKind,
+        kind: wire::rules::AuthoredRuleKind,
         parent: Option<String>,
         key_error: Option<ValidateRuleSetKeyError>,
         template_sync: TemplateSync,
@@ -300,7 +300,7 @@ impl RuleEditor {
     pub(crate) fn open_edit(
         &mut self,
         key: String,
-        kind: wire::rules::RuleKind,
+        kind: wire::rules::AuthoredRuleKind,
         base_version: u32,
     ) -> RuleEditorEffect {
         self.load_generation = self.load_generation.next();
@@ -333,7 +333,11 @@ impl RuleEditor {
     }
 
     /// Opens the editor for creating a new user rule set prefilled with a minimal template.
-    pub(crate) fn open_new(&mut self, kind: wire::rules::RuleKind, tree: Option<&RuleTree>) {
+    pub(crate) fn open_new(
+        &mut self,
+        kind: wire::rules::AuthoredRuleKind,
+        tree: Option<&RuleTree>,
+    ) {
         self.load_generation = self.load_generation.next();
         self.buffer.buffer_generation = self.buffer.buffer_generation.next();
         self.buffer.preview_generation = self.buffer.preview_generation.next();
@@ -371,13 +375,13 @@ impl RuleEditor {
         comment: &str,
         tree: Option<&RuleTree>,
     ) -> RuleEditorEffect {
-        self.open_new(wire::rules::RuleKind::Privacy, tree);
+        self.open_new(wire::rules::AuthoredRuleKind::Privacy, tree);
         let key = suggested_user_key("user.privacy.", &condition.value, "subject", tree);
         let _ = self.set_new_key(key.clone(), tree);
-        let parent = default_parent_for_kind(tree, wire::rules::RuleKind::Privacy);
+        let parent = default_parent_for_kind(tree, wire::rules::AuthoredRuleKind::Privacy);
         let mut text = format_set_header(
             &key,
-            wire::rules::RuleKind::Privacy,
+            wire::rules::AuthoredRuleKind::Privacy,
             &display_name_for_key(&key),
             parent.as_deref(),
         );
@@ -405,7 +409,7 @@ preset = "title_hidden"
     pub(crate) fn open_override_child(
         &mut self,
         parent: String,
-        kind: wire::rules::RuleKind,
+        kind: wire::rules::AuthoredRuleKind,
         rule_id: &str,
         target: String,
         tree: Option<&RuleTree>,
@@ -471,7 +475,7 @@ preset = "title_hidden"
         self.buffer.buffer_generation = self.buffer.buffer_generation.next();
         self.buffer.preview_generation = self.buffer.preview_generation.next();
         self.save_generation = self.save_generation.next();
-        let kind = wire::rules::RuleKind::Classification;
+        let kind = wire::rules::AuthoredRuleKind::Classification;
         let parent = default_parent_for_kind(tree, kind);
         let key = suggested_classification_key(&prefill.slug_hint, tree);
         let key_error = validate_new_set_key(&key, tree).err();
@@ -593,7 +597,7 @@ preset = "title_hidden"
     #[must_use]
     pub(crate) fn set_new_kind(
         &mut self,
-        new_kind: wire::rules::RuleKind,
+        new_kind: wire::rules::AuthoredRuleKind,
         tree: Option<&RuleTree>,
     ) -> RuleEditorEffect {
         self.buffer.set_new_kind(new_kind, tree)

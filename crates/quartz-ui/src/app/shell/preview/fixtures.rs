@@ -282,7 +282,7 @@ pub(in crate::app::shell) fn fixture_rule_tree_responses() -> Vec<wire::rules::R
     let versions = wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned());
     vec![
         wire::rules::RuleSetsTreeResponse {
-            kind: wire::rules::RuleKind::Classification,
+            kind: wire::rules::AuthoredRuleKind::Classification,
             effective_version: "cls-eff-1".to_owned(),
             nodes: vec![
                 wire::rules::RuleSetNode {
@@ -335,7 +335,7 @@ pub(in crate::app::shell) fn fixture_rule_tree_responses() -> Vec<wire::rules::R
             truncated: false,
         },
         wire::rules::RuleSetsTreeResponse {
-            kind: wire::rules::RuleKind::Extraction,
+            kind: wire::rules::AuthoredRuleKind::Extraction,
             effective_version: "ext-eff-1".to_owned(),
             nodes: vec![wire::rules::RuleSetNode {
                 key: "builtin.extraction".to_owned(),
@@ -356,7 +356,7 @@ pub(in crate::app::shell) fn fixture_rule_tree_responses() -> Vec<wire::rules::R
             truncated: false,
         },
         wire::rules::RuleSetsTreeResponse {
-            kind: wire::rules::RuleKind::Privacy,
+            kind: wire::rules::AuthoredRuleKind::Privacy,
             effective_version: "prv-eff-1".to_owned(),
             nodes: vec![wire::rules::RuleSetNode {
                 key: "builtin.privacy".to_owned(),

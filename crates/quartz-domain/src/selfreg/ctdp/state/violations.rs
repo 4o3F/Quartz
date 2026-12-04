@@ -4,7 +4,7 @@ use super::{
 };
 use crate::selfreg::ctdp::{EventError, OperationError};
 
-pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result<(), Error> {
+pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
     let metadata = event.metadata();
     let id = &metadata.object;
     let at = metadata.context.at;
@@ -31,7 +31,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                         source: EventError::InvalidSignal,
                     });
                 }
-                updated
+                state
                     .chains
                     .get_mut(id)
                     .ok_or(Error::Operation {
@@ -55,7 +55,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                         source: EventError::TimeOrder,
                     });
                 }
-                updated
+                state
                     .reservations
                     .get_mut(id)
                     .ok_or(Error::Operation {
@@ -63,12 +63,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     })?
                     .phase = ReservationPhase::AwaitingJudgment(active.clone());
             }
-            adjudication::report(
-                updated,
-                metadata,
-                evidence.clone(),
-                SuspicionReason::Reported,
-            )?;
+            adjudication::report(state, metadata, evidence.clone(), SuspicionReason::Reported)?;
         }
         _ => {
             return Err(Error::Event {

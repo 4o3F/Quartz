@@ -9,7 +9,7 @@ use quartz_domain::rules::{
 use quartz_schema::{
     self as wire,
     rules::{
-        RuleKind, RuleSetCounts, RuleSetEntry, RuleSetNode, RuleSetSource, RuleSetWarning,
+        AuthoredRuleKind, RuleSetCounts, RuleSetEntry, RuleSetNode, RuleSetSource, RuleSetWarning,
         RuleSetsGetRequest, RuleSetsGetResponse, RuleSetsTreeRequest, RuleSetsTreeResponse,
         RuleView, RuleWarningCode,
     },
@@ -65,7 +65,7 @@ impl ReadRequest {
 }
 impl ReadInputs {
     pub fn versions(&self) -> wire::query::QueryVersions {
-        let sets: Vec<_> = self.snapshot.state().sets.iter().map(|item| {
+        let sets: Vec<_> = self.snapshot.state().sets().iter().map(|item| {
             let revisions: Vec<_> = item.1.versions.values().map(|revision| serde_json::json!({
                 "version": revision.version, "content": revision.content, "header": revision.header,
                 "parent_version": revision.parent_version, "note": revision.note,
@@ -100,7 +100,7 @@ impl ReadInputs {
                 key: request.key.clone(),
             })
         };
-        let set = self.snapshot.state().sets.get(&key).ok_or_else(missing)?;
+        let set = self.snapshot.state().sets().get(&key).ok_or_else(missing)?;
         if set.deletion == RuleSetDeletion::Deleted {
             return Err(missing());
         }
@@ -114,12 +114,12 @@ impl ReadInputs {
         }
         Ok(response)
     }
-    fn kind(kind: RuleKind) -> domain::RuleKind {
+    fn kind(kind: AuthoredRuleKind) -> domain::RuleKind {
         match kind {
-            RuleKind::Classification => domain::RuleKind::Classification,
-            RuleKind::Extraction => domain::RuleKind::Extraction,
-            RuleKind::Privacy => domain::RuleKind::Privacy,
-            RuleKind::PolicyCheck => domain::RuleKind::PolicyCheck,
+            AuthoredRuleKind::Classification => domain::RuleKind::Classification,
+            AuthoredRuleKind::Extraction => domain::RuleKind::Extraction,
+            AuthoredRuleKind::Privacy => domain::RuleKind::Privacy,
+            AuthoredRuleKind::PolicyCheck => domain::RuleKind::PolicyCheck,
         }
     }
     fn tree(
@@ -145,7 +145,12 @@ impl ReadInputs {
             .take(wire::rules::RULE_SETS_TREE_MAX_NODES)
         {
             let key = node.key.parse().map_err(|_| Self::internal())?;
-            let set = &self.snapshot.state().sets[&key];
+            let set = &self
+                .snapshot
+                .state()
+                .sets()
+                .get(&key)
+                .expect("retained rule set");
             let content = &set.current.set.content;
             let mut warnings: Vec<_> = resolution
                 .overlay_warnings
@@ -215,7 +220,7 @@ impl ReadInputs {
                 key: request.key.clone(),
             })
         };
-        let set = self.snapshot.state().sets.get(&key).ok_or_else(missing)?;
+        let set = self.snapshot.state().sets().get(&key).ok_or_else(missing)?;
         if set.deletion == RuleSetDeletion::Deleted {
             return Err(missing());
         }
@@ -276,7 +281,7 @@ impl ReadInputs {
             let set = self
                 .snapshot
                 .state()
-                .sets
+                .sets()
                 .get(&key)
                 .ok_or_else(Self::internal)?;
             match &set.current.set.header.parent {
@@ -290,7 +295,7 @@ impl ReadInputs {
         let content = &self
             .snapshot
             .state()
-            .sets
+            .sets()
             .get(&key)
             .ok_or_else(Self::internal)?
             .current
@@ -307,7 +312,7 @@ impl ReadInputs {
                 .filter(|source| source.key != entry.key)
                 .find_map(|source| {
                     let key: domain::RuleSetKey = source.key.parse().ok()?;
-                    let content = &self.snapshot.state().sets.get(&key)?.current.set.content;
+                    let content = &self.snapshot.state().sets().get(&key)?.current.set.content;
                     let position = content
                         .r#override
                         .iter()

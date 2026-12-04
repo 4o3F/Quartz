@@ -170,7 +170,7 @@ fn compile(
     let Ok(target) = reference.full_name.parse::<RuleTarget>() else {
         return Ok(None);
     };
-    let Some(set) = snapshot.state().sets.get(target.set_key()) else {
+    let Some(set) = snapshot.state().sets().get(target.set_key()) else {
         return Ok(None);
     };
     if set.current.enabled != rules::Enablement::Enabled

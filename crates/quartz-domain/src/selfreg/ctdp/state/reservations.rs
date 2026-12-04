@@ -4,7 +4,7 @@ use super::{
 };
 use crate::selfreg::ctdp::{EventError, OperationError};
 
-pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result<(), Error> {
+pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
     let metadata = event.metadata();
     let id = &metadata.object;
     let at = metadata.context.at;
@@ -31,12 +31,12 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            let reservation = updated.reservations.get_mut(id).ok_or(Error::Operation {
+            let reservation = state.reservations.get_mut(id).ok_or(Error::Operation {
                 source: OperationError::UnknownObject,
             })?;
             reservation.last_generation = active.generation;
             reservation.phase = ReservationPhase::Waiting(active.clone());
-            hierarchy::record_reservation(updated, &active.definition.target_chain)?;
+            hierarchy::record_reservation(state, &active.definition.target_chain)?;
         }
         Event::ReservationAdvanced {
             reservation: advanced,
@@ -50,7 +50,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            updated
+            state
                 .reservations
                 .get_mut(id)
                 .ok_or(Error::Operation {
@@ -85,7 +85,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            let reservation = updated.reservations.get_mut(id).ok_or(Error::Operation {
+            let reservation = state.reservations.get_mut(id).ok_or(Error::Operation {
                 source: OperationError::UnknownObject,
             })?;
             reservation.nodes = *node;
@@ -129,7 +129,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            updated
+            state
                 .reservations
                 .get_mut(id)
                 .ok_or(Error::Operation {
@@ -137,7 +137,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                 })?
                 .phase = ReservationPhase::AwaitingJudgment(active.clone());
             adjudication::report(
-                updated,
+                state,
                 metadata,
                 Evidence::None,
                 SuspicionReason::ReservationExpired {

@@ -20,7 +20,7 @@ use crate::{
 };
 
 use super::host::RulesEvent;
-use quartz_schema::rules::{RuleKind, RuleView};
+use quartz_schema::rules::{AuthoredRuleKind, RuleView};
 
 #[derive(Debug)]
 pub(crate) struct RulesScreen {
@@ -361,7 +361,7 @@ impl RulesScreen {
     pub(in crate::app::shell) fn open_edit_rule_set(
         &mut self,
         key: String,
-        kind: RuleKind,
+        kind: AuthoredRuleKind,
         base_version: u32,
         cx: &mut Context<Self>,
     ) {
@@ -385,7 +385,7 @@ impl RulesScreen {
     pub(in crate::app::shell) fn open_override_child_rule_set(
         &mut self,
         parent: String,
-        kind: RuleKind,
+        kind: AuthoredRuleKind,
         rule_id: String,
         target: String,
         cx: &mut Context<Self>,
@@ -490,7 +490,7 @@ impl RulesScreen {
 
     pub(in crate::app::shell) fn set_rule_editor_kind(
         &mut self,
-        kind: RuleKind,
+        kind: AuthoredRuleKind,
         cx: &mut Context<Self>,
     ) {
         let effect = self.state.set_rule_editor_kind(kind);

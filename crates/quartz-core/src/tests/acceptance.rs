@@ -1203,7 +1203,7 @@ fn website_import_preview_classifies_queue_and_web_changes_refresh_results() {
             .snapshots()
             .load()
             .state()
-            .sets
+            .sets()
             .contains_key(&WEBSITE_RULE_KEY.parse().expect("website set key"))
     );
     RuleMutation::Import(website_edit())

@@ -166,6 +166,7 @@ pub struct ResidentSettings {
 }
 /// Partial resident policy update.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ResidentUpdate {
     /// Optional enablement change; explicit null is rejected.
     #[serde(
@@ -225,6 +226,7 @@ pub struct PrewarmSettings {
 }
 /// Partial prewarm updates; explicit null and non-boolean values are rejected.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PrewarmUpdate {
     /// Optional enablement change.
     #[serde(
@@ -297,6 +299,7 @@ pub struct EffectiveUiSettings {
 }
 /// Empty settings.get body.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SettingsGetRequest {}
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "bool", into = "bool")]
@@ -394,6 +397,7 @@ impl HotkeyBindings {
     }
 }
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HotkeyBindingsUpdate {
     #[serde(
         default,
@@ -444,6 +448,7 @@ pub struct SelfregSettings {
     pub hotkey_status: Vec<HotkeyRegistration>,
 }
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SelfregUpdate {
     #[serde(
         default,
@@ -466,6 +471,7 @@ pub struct SelfregUpdate {
 }
 /// Partial settings.set body with typed preferences and nested prewarm updates.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SettingsSetRequest {
     #[serde(
         default,
@@ -549,8 +555,40 @@ pub struct SettingsResponse {
 mod tests {
     use super::*;
     #[test]
+    fn settings_requests_reject_unknown_fields_at_every_update_level() {
+        for body in [
+            serde_json::json!({"extra": true}),
+            serde_json::json!({"resident": {"extra": true}}),
+            serde_json::json!({"prewarm": {"extra": true}}),
+            serde_json::json!({"selfreg": {"extra": true}}),
+            serde_json::json!({"selfreg": {"hotkeys": {"extra": true}}}),
+        ] {
+            assert!(
+                serde_json::from_value::<SettingsSetRequest>(body.clone()).is_err(),
+                "{body}"
+            );
+        }
+        assert!(
+            serde_json::from_value::<SettingsGetRequest>(serde_json::json!({"extra": true}))
+                .is_err()
+        );
+        assert!(
+            serde_json::from_value::<ResidentSettings>(
+                serde_json::json!({"enabled": true, "extra": true})
+            )
+            .is_ok()
+        );
+        assert!(
+            serde_json::from_value::<PrewarmSettings>(
+                serde_json::json!({"enabled": true, "on_battery": false, "extra": true})
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
     fn setting_wire_values_and_partial_update_validation() {
-        let update: SettingsSetRequest = serde_json::from_value(serde_json::json!({"language":"zh-CN", "hour_cycle":"h12", "first_day_of_week":"sunday", "future":true})).expect("typed update");
+        let update: SettingsSetRequest = serde_json::from_value(serde_json::json!({"language":"zh-CN", "hour_cycle":"h12", "first_day_of_week":"sunday"})).expect("typed update");
         assert_eq!(update.language, Some(UiLanguageSetting::ZhCn));
         assert_eq!(update.hour_cycle, Some(HourCycleSetting::H12));
         assert_eq!(

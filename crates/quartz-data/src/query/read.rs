@@ -1,11 +1,12 @@
 //! Small read-only operations admitted independently of user writes.
 use crate::budget::fit_single_list;
 use crate::error::{DataError, DataErrorKind};
+use crate::store::categories::{category_entity, category_error};
 use crate::{
     rules::registry::RegistryShell,
-    store::{Store, categories::ExecuteCategoryCommandError, diagnostics::WriteFailure},
+    store::{Store, diagnostics::WriteFailure},
 };
-use quartz_domain::categories::{self as domain, CategoryArchiveState, IncludeArchivedCategories};
+use quartz_domain::categories::IncludeArchivedCategories;
 use quartz_schema as wire;
 
 /// System defaults, autostart state, and current hotkey registration for a settings read.
@@ -78,57 +79,6 @@ impl ReadRequest {
             }
         }
     }
-}
-/// Converts a stored category into its editable wire representation.
-pub fn category_entity(
-    entity: domain::CategoryEntity,
-) -> Result<wire::categories::EditableCategory, DataError> {
-    Ok(wire::categories::EditableCategory {
-        uuid: entity
-            .uuid
-            .0
-            .parse()
-            .map_err(|_| WriteFailure::Identity.into_data_error())?,
-        builtin_key: entity.builtin_key,
-        parent_uuid: entity
-            .values
-            .parent_uuid
-            .map(|uuid| uuid.0.parse())
-            .transpose()
-            .map_err(|_| WriteFailure::Identity.into_data_error())?,
-        name: entity.values.name.map(String::from),
-        color: entity.values.color,
-        tendency: entity.values.tendency,
-        sort_order: entity.sort_order,
-        archived: entity.archive_state == CategoryArchiveState::Archived,
-    })
-}
-/// Classifies category read and mutation failures for the calling application.
-pub fn category_error(error: ExecuteCategoryCommandError) -> DataError {
-    let kind = match error {
-        ExecuteCategoryCommandError::Validation { source } => match source {
-            domain::EditCategoryError::NotFound => DataErrorKind::CategoryNotFound,
-            domain::EditCategoryError::BuiltinIdentityViolation => DataErrorKind::Forbidden,
-            domain::EditCategoryError::OrderOverflow => DataErrorKind::VersionExhausted,
-            domain::EditCategoryError::BlankName
-            | domain::EditCategoryError::NameTooLong
-            | domain::EditCategoryError::ReservedName
-            | domain::EditCategoryError::MissingName
-            | domain::EditCategoryError::InvalidParent
-            | domain::EditCategoryError::Cycle
-            | domain::EditCategoryError::ReorderSetMismatch => DataErrorKind::BadRequest,
-        },
-        ExecuteCategoryCommandError::Database { source } => {
-            return WriteFailure::database(&source).into_data_error();
-        }
-        ExecuteCategoryCommandError::Version { source } => {
-            return WriteFailure::version(&source).into_data_error();
-        }
-        ExecuteCategoryCommandError::InvalidStoredCategory => {
-            return WriteFailure::StoredCategory.into_data_error();
-        }
-    };
-    DataError::new(kind)
 }
 fn list_categories(
     max_response_bytes: usize,

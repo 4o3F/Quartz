@@ -378,7 +378,7 @@ fn case_mut<'state>(
         })
 }
 
-pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
+pub(super) fn apply_mut(state: &mut State, event: &Event) -> Result<(), Error> {
     let metadata = event.metadata();
     user(metadata)?;
     let target = match event {
@@ -397,12 +397,11 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
         });
     }
     version(metadata, state.configuration_version(&target.object)?)?;
-    let mut updated = state.clone();
     match event {
         Event::JudgedFail { .. } => {
             pending(state, target, metadata.context.at)?;
             next(target.generation)?;
-            case_mut(&mut updated, target)?.status = CaseStatus::ResetPending(metadata.clone());
+            case_mut(state, target)?.status = CaseStatus::ResetPending(metadata.clone());
         }
         Event::ChainReset { generation, .. } => {
             let case = case(state, target)?;
@@ -413,7 +412,7 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                     source: EventError::InvalidEvent,
                 });
             }
-            let records = updated
+            let records = state
                 .adjudications
                 .get_mut(&target.object)
                 .ok_or(Error::Event {
@@ -428,18 +427,17 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                     case.status = CaseStatus::Superseded;
                 }
             }
-            if let Some(chain) = updated.chains.get_mut(&target.object) {
+            if let Some(chain) = state.chains.get_mut(&target.object) {
                 chain.nodes = 0;
                 chain.generation = *generation;
                 chain.phase = ChainPhase::Ready;
             } else {
-                let chain =
-                    updated
-                        .reservations
-                        .get_mut(&target.object)
-                        .ok_or(Error::Operation {
-                            source: OperationError::UnknownObject,
-                        })?;
+                let chain = state
+                    .reservations
+                    .get_mut(&target.object)
+                    .ok_or(Error::Operation {
+                        source: OperationError::UnknownObject,
+                    })?;
                 chain.nodes = 0;
                 chain.generation = *generation;
                 chain.phase = ReservationPhase::Ready;
@@ -452,7 +450,7 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                 SuspicionReason::ReservationExpired { .. }
             );
             check_precedent(state, target, precedent)?;
-            let records = updated
+            let records = state
                 .adjudications
                 .get_mut(&target.object)
                 .ok_or(Error::Event {
@@ -481,8 +479,11 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                     id.clone()
                 }
             };
-            case_mut(&mut updated, target)?.status = CaseStatus::Allowed(id);
-            let has_pending = updated.adjudications[&target.object]
+            case_mut(state, target)?.status = CaseStatus::Allowed(id);
+            let has_pending = state
+                .adjudications
+                .get(&target.object)
+                .expect("judged object retains adjudications")
                 .cases
                 .iter()
                 .any(|case| {
@@ -492,7 +493,7 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                             CaseStatus::Pending | CaseStatus::ResetPending(_)
                         )
                 });
-            if let Some(chain) = updated.chains.get_mut(&target.object) {
+            if let Some(chain) = state.chains.get_mut(&target.object) {
                 let ChainPhase::AwaitingJudgment(session) = &chain.phase else {
                     return Err(Error::Event {
                         source: EventError::InvalidEvent,
@@ -502,13 +503,12 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                     chain.phase = ChainPhase::Running(session.clone());
                 }
             } else {
-                let chain =
-                    updated
-                        .reservations
-                        .get_mut(&target.object)
-                        .ok_or(Error::Operation {
-                            source: OperationError::UnknownObject,
-                        })?;
+                let chain = state
+                    .reservations
+                    .get_mut(&target.object)
+                    .ok_or(Error::Operation {
+                        source: OperationError::UnknownObject,
+                    })?;
                 let ReservationPhase::AwaitingJudgment(active) = &chain.phase else {
                     return Err(Error::Event {
                         source: EventError::InvalidEvent,
@@ -531,5 +531,5 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
             });
         }
     }
-    Ok(updated)
+    Ok(())
 }

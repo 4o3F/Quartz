@@ -1,29 +1,84 @@
-//! Category wire conversion and database-actor execution.
+//! Category request execution and shared read/write wire conversion.
 
-use super::dispatch::WriteResponse;
-use quartz_data::store::{ExecuteCategoryCommandError, Store};
+use super::{ExecuteCategoryCommandError, Store};
+use crate::error::{DataError, DataErrorKind};
+use crate::store::diagnostics::WriteFailure;
 use quartz_domain::categories::{self as domain, CategoryArchiveState};
-use quartz_protocol::ProtocolError;
 use quartz_schema as wire;
-fn category_error(error: ExecuteCategoryCommandError) -> ProtocolError {
-    super::data_error::data_error(quartz_data::query::read::category_error(error))
+
+/// Response from a category mutation, before transport serialization.
+#[derive(Debug)]
+pub enum CategoryWriteResponse {
+    Category(wire::categories::CategoryResponse),
+    Accepted,
 }
-fn category_entity(
+
+/// Converts a stored category into its editable wire representation.
+pub(crate) fn category_entity(
     entity: domain::CategoryEntity,
-) -> Result<wire::categories::EditableCategory, ProtocolError> {
-    quartz_data::query::read::category_entity(entity).map_err(super::data_error::data_error)
+) -> Result<wire::categories::EditableCategory, DataError> {
+    Ok(wire::categories::EditableCategory {
+        uuid: entity
+            .uuid
+            .0
+            .parse()
+            .map_err(|_| WriteFailure::Identity.into_data_error())?,
+        builtin_key: entity.builtin_key,
+        parent_uuid: entity
+            .values
+            .parent_uuid
+            .map(|uuid| uuid.0.parse())
+            .transpose()
+            .map_err(|_| WriteFailure::Identity.into_data_error())?,
+        name: entity.values.name.map(String::from),
+        color: entity.values.color,
+        tendency: entity.values.tendency,
+        sort_order: entity.sort_order,
+        archived: entity.archive_state == CategoryArchiveState::Archived,
+    })
+}
+/// Classifies category read and mutation failures for the calling application.
+pub(crate) fn category_error(error: ExecuteCategoryCommandError) -> DataError {
+    let kind = match error {
+        ExecuteCategoryCommandError::Validation { source } => match source {
+            domain::EditCategoryError::NotFound => DataErrorKind::CategoryNotFound,
+            domain::EditCategoryError::BuiltinIdentityViolation => DataErrorKind::Forbidden,
+            domain::EditCategoryError::OrderOverflow => DataErrorKind::VersionExhausted,
+            domain::EditCategoryError::BlankName
+            | domain::EditCategoryError::NameTooLong
+            | domain::EditCategoryError::ReservedName
+            | domain::EditCategoryError::MissingName
+            | domain::EditCategoryError::InvalidParent
+            | domain::EditCategoryError::Cycle
+            | domain::EditCategoryError::ReorderSetMismatch => DataErrorKind::BadRequest,
+        },
+        ExecuteCategoryCommandError::Database { source } => {
+            return WriteFailure::database(&source).into_data_error();
+        }
+        ExecuteCategoryCommandError::Version { source } => {
+            return WriteFailure::version(&source).into_data_error();
+        }
+        ExecuteCategoryCommandError::InvalidStoredCategory => {
+            return WriteFailure::StoredCategory.into_data_error();
+        }
+    };
+    DataError::new(kind)
 }
 
 /// Category transaction or snapshot selected by the IPC operation.
 #[derive(Debug)]
-pub enum CategoryRequest {
+pub enum CategoryMutation {
     Create(wire::categories::CategoriesCreateRequest),
     Update(wire::categories::CategoriesUpdateRequest),
     Reorder(wire::categories::CategoriesReorderRequest),
     Archive(wire::categories::CategoriesArchiveRequest),
 }
-impl CategoryRequest {
-    pub(crate) fn execute(self, store: &mut Store) -> Result<WriteResponse, ProtocolError> {
+impl CategoryMutation {
+    /// Commits the requested category edit and converts its response.
+    ///
+    /// # Errors
+    /// Returns category validation, storage, version, or stored-identity failures.
+    pub fn execute(self, store: &mut Store) -> Result<CategoryWriteResponse, DataError> {
         let entity = match self {
             Self::Create(request) => {
                 let uuid = domain::CategoryUuid(request.entity.uuid.to_string());
@@ -52,7 +107,7 @@ impl CategoryRequest {
                             .collect(),
                     })
                     .map_err(category_error)?;
-                return Ok(WriteResponse::Accepted(wire::status::AcceptedBody));
+                return Ok(CategoryWriteResponse::Accepted);
             }
             Self::Archive(request) => store.archive_category(domain::ArchiveCategory {
                 uuid: domain::CategoryUuid(request.uuid.to_string()),
@@ -66,9 +121,7 @@ impl CategoryRequest {
         .map_err(category_error)?;
         Self::response(entity)
     }
-    fn values(
-        entity: wire::categories::CategoryEdit,
-    ) -> Result<domain::CategoryValues, ProtocolError> {
+    fn values(entity: wire::categories::CategoryEdit) -> Result<domain::CategoryValues, DataError> {
         Ok(domain::CategoryValues {
             parent_uuid: entity
                 .parent_uuid
@@ -84,18 +137,19 @@ impl CategoryRequest {
             tendency: entity.tendency,
         })
     }
-    fn response(entity: domain::CategoryEntity) -> Result<WriteResponse, ProtocolError> {
-        category_entity(entity)
-            .map(|entity| WriteResponse::Category(wire::categories::CategoryResponse { entity }))
+    fn response(entity: domain::CategoryEntity) -> Result<CategoryWriteResponse, DataError> {
+        category_entity(entity).map(|entity| {
+            CategoryWriteResponse::Category(wire::categories::CategoryResponse { entity })
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_data::DataDirectory;
+    use crate::DataDirectory;
+    use crate::error::DataErrorKind as ErrorKind;
     use quartz_domain::categories::IncludeArchivedCategories;
-    use quartz_protocol::ErrorKind;
 
     #[test]
     fn create_and_rename_reject_reserved_names_as_bad_request() {
@@ -107,7 +161,7 @@ mod tests {
             "builtin:future",
             "71f5a800-423a-4000-8000-000000000001",
         ] {
-            let create = CategoryRequest::Create(wire::categories::CategoriesCreateRequest {
+            let create = CategoryMutation::Create(wire::categories::CategoriesCreateRequest {
                 entity: wire::categories::NewCategory {
                     uuid: "00000000-0000-4000-8000-000000000001"
                         .parse()
@@ -118,7 +172,7 @@ mod tests {
                     tendency: wire::CategoryTendency::Neutral,
                 },
             });
-            let rename = CategoryRequest::Update(wire::categories::CategoriesUpdateRequest {
+            let rename = CategoryMutation::Update(wire::categories::CategoriesUpdateRequest {
                 entity: wire::categories::CategoryEdit {
                     uuid: quartz_domain::categories::builtin_uuid(
                         domain::BuiltinCategory::Development,
@@ -153,12 +207,8 @@ mod tests {
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
         store.seed_categories().expect("builtins");
         let uuid = quartz_domain::categories::builtin_uuid(domain::BuiltinCategory::Learning);
-        quartz_data::store::test_support::set_category_name(
-            &mut store,
-            &uuid,
-            "builtin:development",
-        )
-        .expect("legacy name");
+        crate::store::test_support::set_category_name(&mut store, &uuid, "builtin:development")
+            .expect("legacy name");
         let listed = store
             .list_categories(IncludeArchivedCategories::Include)
             .expect("legacy names can be read");
@@ -174,7 +224,7 @@ mod tests {
                 .as_str(),
             "builtin:development"
         );
-        CategoryRequest::Update(wire::categories::CategoriesUpdateRequest {
+        CategoryMutation::Update(wire::categories::CategoriesUpdateRequest {
             entity: wire::categories::CategoryEdit {
                 uuid: uuid.0.parse().expect("UUID"),
                 parent_uuid: None,

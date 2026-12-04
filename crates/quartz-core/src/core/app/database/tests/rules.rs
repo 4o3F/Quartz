@@ -74,9 +74,9 @@ impl Fixture {
             .rule_sets()
             .load()
             .expect("unchanged rules");
-        assert_eq!(after.sets.len(), stored.sets.len());
-        for (key, before) in stored.sets {
-            let after = &after.sets[&key];
+        assert_eq!(after.sets().len(), stored.sets().len());
+        for (key, before) in stored.sets() {
+            let after = after.sets().get(key).expect("retained rule set");
             assert_eq!(after.current.set, before.current.set);
             assert_eq!(after.current.version, before.current.version);
             assert_eq!(after.current.enabled, before.current.enabled);
@@ -151,7 +151,9 @@ fn classification_commits_publish_once_and_toggle_effective_subtrees() {
             .rule_sets()
             .load()
             .expect("commit visible")
-            .sets[&"user.child".parse().expect("key")]
+            .sets()
+            .get(&"user.child".parse().expect("key"))
+            .expect("retained rule set")
             .current
             .version,
         1

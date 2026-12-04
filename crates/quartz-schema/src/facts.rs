@@ -18,10 +18,7 @@ pub struct CaptureRunId(pub i64);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct FactSessionKey(pub i64);
-/// Database identity of a captured window instance.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct WindowInstanceId(pub i64);
+pub use quartz_types::WindowInstanceId;
 /// Revision-qualified privacy rule identity retained on a fact.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]

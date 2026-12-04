@@ -1,9 +1,11 @@
 //! Bounded I/O and main-thread admission to the database writer.
 
-use super::{categories::CategoryRequest, data::DataRequest, diagnostics::WriteFailure};
+use super::{data::DataRequest, diagnostics::WriteFailure};
 use crate::persistence::diagnostics::WriteFailureExt;
 use crossbeam_channel::{Receiver, Sender, bounded};
-use quartz_data::store::{ExecuteAnnotationWritesError, Store};
+use quartz_data::store::{
+    CategoryMutation, CategoryWriteResponse, ExecuteAnnotationWritesError, Store,
+};
 use quartz_domain::capture::UtcInstant;
 use quartz_protocol::{ErrorKind, ProtocolError};
 use tokio::sync::oneshot;
@@ -37,7 +39,19 @@ impl WriteRequest {
                     .map(WriteResponse::Rules)
                     .map_err(crate::persistence::data_error::data_error);
             }
-            Self::Categories(request) => return request.execute(store),
+            Self::Categories(request) => {
+                return request
+                    .execute(store)
+                    .map(|response| match response {
+                        CategoryWriteResponse::Category(response) => {
+                            WriteResponse::Category(response)
+                        }
+                        CategoryWriteResponse::Accepted => {
+                            WriteResponse::Accepted(quartz_schema::status::AcceptedBody)
+                        }
+                    })
+                    .map_err(super::data_error::data_error);
+            }
             Self::Data(request) => return request.execute(store, now, registry),
             Self::PurgeExpiredTitles => {
                 return super::data::purge_expired_titles_for_store(store, now)
@@ -139,7 +153,7 @@ pub enum WriteRequest {
     Rules(quartz_data::rules::write::RuleMutation),
     SettingsSet(quartz_schema::settings::SettingsSetRequest),
     Annotations(AnnotationWrite),
-    Categories(CategoryRequest),
+    Categories(CategoryMutation),
     Data(DataRequest),
     RegisterBrowserStream(quartz_schema::browser::BrowserHello),
     PurgeExpiredTitles,

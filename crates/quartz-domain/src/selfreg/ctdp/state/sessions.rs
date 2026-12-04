@@ -4,7 +4,7 @@ use super::{
 };
 use crate::selfreg::ctdp::{EventError, OperationError};
 
-pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result<(), Error> {
+pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
     let metadata = event.metadata();
     let id = &metadata.object;
     let at = metadata.context.at;
@@ -38,7 +38,7 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            updated
+            state
                 .chains
                 .get_mut(id)
                 .ok_or(Error::Operation {
@@ -76,12 +76,13 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::InvalidEvent,
                 });
             }
-            let chain = updated.chains.get_mut(id).ok_or(Error::Operation {
+            let unit_type = session.unit_type.clone();
+            let chain = state.chains.get_mut(id).ok_or(Error::Operation {
                 source: OperationError::UnknownObject,
             })?;
             chain.nodes = *node;
             chain.phase = ChainPhase::Ready;
-            hierarchy::record_completion(updated, id, *node, session.unit_type.clone())?;
+            hierarchy::record_completion(state, id, *node, unit_type)?;
         }
         Event::SessionAbandoned { .. } => {
             if !matches!(metadata.source, SignalSource::User | SignalSource::Tray)
@@ -106,19 +107,14 @@ pub(super) fn apply(state: &State, updated: &mut State, event: &Event) -> Result
                     source: EventError::TimeOrder,
                 });
             }
-            updated
+            state
                 .chains
                 .get_mut(id)
                 .ok_or(Error::Operation {
                     source: OperationError::UnknownObject,
                 })?
                 .phase = ChainPhase::AwaitingJudgment(session.clone());
-            adjudication::report(
-                updated,
-                metadata,
-                Evidence::None,
-                SuspicionReason::Abandoned,
-            )?;
+            adjudication::report(state, metadata, Evidence::None, SuspicionReason::Abandoned)?;
         }
         _ => {
             return Err(Error::Event {

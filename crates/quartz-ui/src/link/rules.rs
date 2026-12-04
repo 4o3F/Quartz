@@ -9,7 +9,7 @@ use quartz_schema::{
     },
     query::{QueryUnclassifiedRequest, QueryUnclassifiedResponse},
     rules::{
-        RuleKind, RuleSetsDeleteRequest, RuleSetsEditRequest, RuleSetsGetRequest,
+        AuthoredRuleKind, RuleSetsDeleteRequest, RuleSetsEditRequest, RuleSetsGetRequest,
         RuleSetsGetResponse, RuleSetsSetEnabledRequest, RuleSetsTreeRequest, RuleSetsTreeResponse,
         RuleSetsWriteResponse, RuleView, RulesPreviewRequest, RulesPreviewResponse,
         RulesTextExportRequest, RulesTextExportResponse, RulesTextImportRequest,
@@ -20,11 +20,11 @@ use quartz_schema::{
 use tokio::sync::watch;
 
 /// All rule families queried when building the Rules page tree, in display order.
-const RULE_KINDS: [RuleKind; 4] = [
-    RuleKind::Classification,
-    RuleKind::Extraction,
-    RuleKind::Privacy,
-    RuleKind::PolicyCheck,
+const RULE_KINDS: [AuthoredRuleKind; 4] = [
+    AuthoredRuleKind::Classification,
+    AuthoredRuleKind::Extraction,
+    AuthoredRuleKind::Privacy,
+    AuthoredRuleKind::PolicyCheck,
 ];
 
 impl Link {

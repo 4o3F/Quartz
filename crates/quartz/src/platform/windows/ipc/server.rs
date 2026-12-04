@@ -817,7 +817,7 @@ mod tests {
                     .port
                     .read_rules(quartz_data::rules::read::ReadRequest::Tree(
                         quartz_schema::rules::RuleSetsTreeRequest {
-                            kind: quartz_schema::rules::RuleKind::Privacy,
+                            kind: quartz_schema::rules::AuthoredRuleKind::Privacy,
                         },
                     )),
             )

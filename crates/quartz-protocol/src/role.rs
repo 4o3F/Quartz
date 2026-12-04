@@ -1,9 +1,9 @@
-//! Role authorization from the operation-prefix table in 04 §5.
+//! Role authorization from the operation metadata in 04 §5.
 
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 
-use crate::{Op, OpFamily};
+use crate::Op;
 
 /// Connection role declared by a validated hello handshake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -18,34 +18,6 @@ pub enum Role {
     External,
 }
 
-// Role grants for a complete operation family; additional per-operation grants live in op.rs.
-#[rustfmt::skip]
-const FAMILY_GRANTS: &[(OpFamily, &[Role])] = &[
-    (OpFamily::Hello, &[Role::Ui, Role::Cli, Role::Browser, Role::External]),
-    (OpFamily::Subscribe, &[Role::Ui]),
-    (OpFamily::Core, &[Role::Ui, Role::Cli]),
-    (OpFamily::Ui, &[Role::Ui]),
-    (OpFamily::Query, &[Role::Ui, Role::Cli]),
-    (OpFamily::RuleSets, &[Role::Ui]),
-    (OpFamily::Rules, &[Role::Ui]),
-    (OpFamily::RulesText, &[Role::Ui]),
-    (OpFamily::Categories, &[Role::Ui]),
-    (OpFamily::Annotations, &[Role::Ui]),
-    (OpFamily::Settings, &[Role::Ui, Role::Cli]),
-    (OpFamily::Tracking, &[Role::Ui]),
-    (OpFamily::PrivacyMode, &[Role::Ui]),
-    (OpFamily::Data, &[Role::Ui]),
-    (OpFamily::Browser, &[Role::Browser]),
-    (OpFamily::BrowserHosts, &[Role::Ui]),
-    (OpFamily::Selfreg, &[Role::Ui]),
-    (OpFamily::Focus, &[Role::Ui]),
-    (OpFamily::Policy, &[Role::Ui]),
-    (OpFamily::Signal, &[Role::Ui, Role::External]),
-    (OpFamily::SignalSources, &[Role::Ui]),
-    (OpFamily::App, &[Role::Ui]),
-    (OpFamily::Unknown, &[]),
-];
-
 impl Role {
     /// Checks the role's request permission without performing I/O.
     ///
@@ -54,10 +26,7 @@ impl Role {
     /// # Errors
     /// Returns the role and operation when access is not granted by 04 §5.
     pub fn authorize(self, op: Op) -> Result<(), AuthorizeOpError> {
-        let allowed = FAMILY_GRANTS
-            .iter()
-            .any(|(family, roles)| *family == op.family() && roles.contains(&self))
-            || op.additional_roles().contains(&self);
+        let allowed = op.roles().contains(&self);
         if allowed {
             Ok(())
         } else {

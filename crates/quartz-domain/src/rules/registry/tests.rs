@@ -87,7 +87,12 @@ fn stale_command_returns_code_and_current_revision_without_writes() {
     ));
     assert!(Arc::ptr_eq(&before, &fixture.core.snapshots().load()));
     assert_eq!(
-        fixture.core.state().sets[&"user.test".parse().expect("key")]
+        fixture
+            .core
+            .state()
+            .sets()
+            .get(&"user.test".parse().expect("key"))
+            .expect("retained rule set")
             .current
             .version,
         1
@@ -124,7 +129,7 @@ fn compilation_failure_is_a_pure_rejection_with_no_writes_or_epoch_change() {
         })
     ));
     assert_eq!(fixture.core.snapshots().load().epoch().get(), 0);
-    assert!(fixture.core.state().sets.is_empty());
+    assert!(fixture.core.state().sets().is_empty());
 }
 
 #[test]
@@ -142,7 +147,7 @@ fn valid_decision_describes_writes_and_publication_waits_for_commit() {
         update.revision.content_hash(),
         update.set.content.content_hash()
     );
-    assert!(fixture.core.state().sets.is_empty());
+    assert!(fixture.core.state().sets().is_empty());
     assert!(Arc::ptr_eq(&old, &fixture.core.snapshots().load()));
     let DecisionParts { reply, outcome, .. } = decision.into_parts();
     let event = fixture
@@ -306,9 +311,9 @@ fn startup_degrades_only_bad_sets_and_allows_healthy_commands() {
     fixture
         .commit(apply("user.good", "Good", 0))
         .expect("good fixture");
-    let mut state = fixture.core.state().clone();
-    let entry = state
-        .sets
+    let state = fixture.core.state().clone();
+    let mut sets = state.sets().clone();
+    let entry = sets
         .get_mut(&"user.bad".parse().expect("key"))
         .expect("bad");
     if let RuleBody::Privacy { when, .. } = &mut entry.current.set.content.rule[0].body {
@@ -316,7 +321,8 @@ fn startup_degrades_only_bad_sets_and_allows_healthy_commands() {
         when[0].value = "(".into();
     }
     entry.versions.get_mut(&1).expect("version").content = entry.current.set.content.clone();
-    let core = RuleRegistry::from_state(state).expect("bad set does not abort startup");
+    let core = RuleRegistry::from_state(RegistryState::new(sets, state.references().clone()))
+        .expect("bad set does not abort startup");
     let snapshot = core.snapshots().load();
     assert!(
         matches!(snapshot.warnings(), [RuleWarning::Compilation { key, version: 1, .. }] if key.as_str() == "user.bad")
@@ -512,7 +518,7 @@ fn disposable_candidate_matches_a_committed_snapshot_without_publication() {
         .into_draft()
         .expect("privacy draft");
     assert!(Arc::ptr_eq(&before, &fixture.core.snapshots().load()));
-    assert!(fixture.core.state().sets.is_empty());
+    assert!(fixture.core.state().sets().is_empty());
     assert_eq!(draft.writes.len(), 1);
     fixture
         .commit(apply("user.test", "Draft", 0))
@@ -522,8 +528,19 @@ fn disposable_candidate_matches_a_committed_snapshot_without_publication() {
     assert_eq!(draft.snapshot.epoch(), committed.epoch());
     let key = "user.test".parse().expect("key");
     assert_eq!(
-        draft.snapshot.state().sets[&key].versions,
-        committed.state().sets[&key].versions
+        draft
+            .snapshot
+            .state()
+            .sets()
+            .get(&key)
+            .expect("retained rule set")
+            .versions,
+        committed
+            .state()
+            .sets()
+            .get(&key)
+            .expect("retained rule set")
+            .versions
     );
 }
 
@@ -648,7 +665,10 @@ fn precedent_successors_only_append_and_reject_stale_or_changed_ownership() {
         1
     );
     assert_eq!(
-        core.state().sets[&"user.chain".parse().expect("key")]
+        core.state()
+            .sets()
+            .get(&"user.chain".parse().expect("key"))
+            .expect("retained rule set")
             .current
             .set
             .content
@@ -711,14 +731,14 @@ fn precedent_snapshots_isolate_chains_and_generations_and_preserve_capture_hashe
         reloaded.snapshots().load().precedent_hash(old),
         snapshot.precedent_hash(old)
     );
-    let mut damaged = core.state().clone();
-    let entry = damaged
-        .sets
+    let damaged = core.state().clone();
+    let mut sets = damaged.sets().clone();
+    let entry = sets
         .get_mut(&"user.old".parse().expect("key"))
         .expect("entry");
     entry.deletion = RuleSetDeletion::Deleted;
     assert!(matches!(
-        RuleRegistry::from_state(damaged),
+        RuleRegistry::from_state(RegistryState::new(sets, damaged.references().clone())),
         Err(CreateRuleRegistryError::Protocol { .. })
     ));
 }

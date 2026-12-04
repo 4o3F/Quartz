@@ -123,7 +123,7 @@ fn m4_rule_editor_import_and_unclassified_fixtures_satisfy_invariants() {
     let mut invalid_editor = RuleEditor::new();
     let RuleEditorEffect::ExportText { generation, .. } = invalid_editor.open_edit(
         PREVIEW_USER_SET_KEY.to_owned(),
-        wire::rules::RuleKind::Classification,
+        wire::rules::AuthoredRuleKind::Classification,
         PREVIEW_USER_SET_VERSION,
     ) else {
         panic!("open_edit");
@@ -168,7 +168,7 @@ fn m4_rule_editor_import_and_unclassified_fixtures_satisfy_invariants() {
     let mut preview_editor = RuleEditor::new();
     let RuleEditorEffect::ExportText { generation, .. } = preview_editor.open_edit(
         PREVIEW_USER_SET_KEY.to_owned(),
-        wire::rules::RuleKind::Classification,
+        wire::rules::AuthoredRuleKind::Classification,
         PREVIEW_USER_SET_VERSION,
     ) else {
         panic!("open_edit");

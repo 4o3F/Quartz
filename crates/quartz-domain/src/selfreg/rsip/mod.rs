@@ -381,6 +381,16 @@ pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec
 /// # Errors
 /// 事件来源、版本、树结构或结算条件不匹配时返回错误。
 pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
+    let mut updated = state.clone();
+    apply_mut(&mut updated, event)?;
+    Ok(updated)
+}
+
+/// 原地应用已记录事件。
+///
+/// # Errors
+/// 返回首个事件校验错误；发生错误后应丢弃本次投影。
+pub fn apply_mut(state: &mut State, event: &Event) -> Result<(), Error> {
     let metadata = event.metadata();
     metadata.common.context.validate()?;
     if state.requests.contains(&metadata.common.request_uuid) {
@@ -401,25 +411,22 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
     {
         return Err(Error::InvalidEvent);
     }
-    let mut updated = state.clone();
     match event {
         Event::PolicyGroupCreated { .. }
         | Event::PolicyGroupMemberFailed { .. }
-        | Event::PolicyGroupMemberRelit { .. } => group::apply(&mut updated, event)?,
+        | Event::PolicyGroupMemberRelit { .. } => group::apply(state, event)?,
         Event::PolicyStrengthened { .. }
         | Event::PolicyFrozen { .. }
-        | Event::PolicyUnfrozen { .. } => protection::apply(&mut updated, event)?,
+        | Event::PolicyUnfrozen { .. } => protection::apply(state, event)?,
         Event::PolicyCreated { .. }
         | Event::PolicyUpdated { .. }
         | Event::PolicyLit { .. }
-        | Event::PoliciesExtinguished { .. } => tree::apply(&mut updated, event)?,
-        _ => settlement::apply(&mut updated, event)?,
+        | Event::PoliciesExtinguished { .. } => tree::apply(state, event)?,
+        _ => settlement::apply(state, event)?,
     }
-    updated.revision = expected;
-    updated
-        .requests
-        .insert(metadata.common.request_uuid.clone());
-    Ok(updated)
+    state.revision = expected;
+    state.requests.insert(metadata.common.request_uuid.clone());
+    Ok(())
 }
 
 /// 按输入顺序从空状态回放拥有的事件或事件引用。
@@ -433,8 +440,9 @@ where
 {
     events
         .into_iter()
-        .try_fold(State::default(), |state, event| {
-            apply(&state, event.borrow())
+        .try_fold(State::default(), |mut state, event| {
+            apply_mut(&mut state, event.borrow())?;
+            Ok(state)
         })
 }
 

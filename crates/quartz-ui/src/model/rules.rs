@@ -109,7 +109,7 @@ pub(crate) struct RuleTreeNode {
     pub(crate) key: String,
     pub(crate) name: String,
     pub(crate) parent: Option<String>,
-    pub(crate) kind: wire::rules::RuleKind,
+    pub(crate) kind: wire::rules::AuthoredRuleKind,
     pub(crate) source: wire::rules::RuleSetSource,
     pub(crate) version: u32,
     pub(crate) self_enablement: RuleSetEnablement,
@@ -272,7 +272,7 @@ impl RuleTree {
 
 fn build_tree_node<'a>(
     key: &'a str,
-    kind: wire::rules::RuleKind,
+    kind: wire::rules::AuthoredRuleKind,
     parent_enablement: NodeEnablement,
     by_key: &BTreeMap<&'a str, &'a wire::rules::RuleSetNode>,
     children_by_parent: &BTreeMap<&'a str, Vec<&'a str>>,

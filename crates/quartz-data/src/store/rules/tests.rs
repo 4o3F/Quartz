@@ -113,12 +113,35 @@ fn batch_failure_rolls_back_all_writes_and_never_acknowledges_the_core() {
     assert!(matches!(error, RunRegistryCommandError::Persist { .. }));
     assert_eq!(fixture.version_count(), count);
     let persisted = fixture.persisted();
-    for key in saved.sets.keys() {
-        let entry = &saved.sets[key];
-        assert_eq!(persisted.sets[key].current.version, entry.current.version);
-        assert_eq!(persisted.sets[key].versions, entry.versions);
+    for key in saved.sets().keys() {
+        let entry = saved.sets().get(key).expect("retained rule set");
         assert_eq!(
-            fixture.shell.core().state().sets[key].current.version,
+            persisted
+                .sets()
+                .get(key)
+                .expect("retained rule set")
+                .current
+                .version,
+            entry.current.version
+        );
+        assert_eq!(
+            persisted
+                .sets()
+                .get(key)
+                .expect("retained rule set")
+                .versions,
+            entry.versions
+        );
+        assert_eq!(
+            fixture
+                .shell
+                .core()
+                .state()
+                .sets()
+                .get(key)
+                .expect("retained rule set")
+                .current
+                .version,
             entry.current.version
         );
     }
@@ -144,7 +167,10 @@ fn successful_transaction_publishes_once_and_startup_rebuild_matches() {
     assert_eq!(old.epoch().get(), 0);
     let state = fixture.persisted();
     assert_eq!(
-        state.sets[&"user.test".parse().expect("key")]
+        state
+            .sets()
+            .get(&"user.test".parse().expect("key"))
+            .expect("retained rule set")
             .current
             .version,
         2
@@ -248,7 +274,7 @@ fn builtin_upgrade_uses_the_same_shell_and_keeps_user_overlays() {
         &source("builtin.test", "Original"),
         ParseContext {
             origin: RuleOrigin::Builtin,
-            references: &fixture.shell.core().state().references,
+            references: fixture.shell.core().state().references(),
         },
     )
     .expect("builtin");
@@ -307,7 +333,10 @@ fn builtin_upgrade_uses_the_same_shell_and_keeps_user_overlays() {
     );
     let state = fixture.persisted();
     assert_eq!(
-        state.sets[&"user.overlay".parse().expect("key")]
+        state
+            .sets()
+            .get(&"user.overlay".parse().expect("key"))
+            .expect("retained rule set")
             .current
             .version,
         2
@@ -373,7 +402,11 @@ fn offline_state_loading_changes_no_database_bytes_and_contains_deleted_history(
         .load()
         .expect("domain state");
     assert_eq!(
-        state.sets[&"user.test".parse().expect("key")].deletion,
+        state
+            .sets()
+            .get(&"user.test".parse().expect("key"))
+            .expect("retained rule set")
+            .deletion,
         RuleSetDeletion::Deleted
     );
     assert!(
@@ -539,7 +572,7 @@ fn legacy_builtin_rows_load_without_installing_new_revisions() {
     let mut fixture = Fixture::new();
     fixture.store.rewrite_rule_revisions_as_legacy();
     let before = fixture.persisted();
-    assert!(before.sets.values().all(|set| {
+    assert!(before.sets().values().all(|set| {
         set.versions
             .values()
             .all(|revision| revision.header.is_none())
@@ -548,8 +581,13 @@ fn legacy_builtin_rows_load_without_installing_new_revisions() {
     let mut shell = RegistryShell::open(&mut fixture.store, test_now()).expect("load legacy rows");
     assert_eq!(fixture.version_count(), count);
     let snapshot = shell.snapshots().load();
-    for (key, entry) in &before.sets {
-        let installed = &shell.core().state().sets[key];
+    for (key, entry) in before.sets() {
+        let installed = &shell
+            .core()
+            .state()
+            .sets()
+            .get(key)
+            .expect("retained rule set");
         assert_eq!(entry.versions, installed.versions);
         let result = shell
             .run(
@@ -565,7 +603,7 @@ fn legacy_builtin_rows_load_without_installing_new_revisions() {
         assert!(Arc::ptr_eq(&snapshot, &shell.snapshots().load()));
     }
     assert_eq!(fixture.version_count(), count);
-    assert!(fixture.persisted().sets.values().all(|set| {
+    assert!(fixture.persisted().sets().values().all(|set| {
         set.versions
             .values()
             .all(|revision| revision.header.is_none())
@@ -650,7 +688,10 @@ fn protocol_families_persist_reload_and_preserve_generation_bindings() {
     });
     persist_protocol(&mut fixture, &mut core, decision);
     let saved = fixture.persisted();
-    let old = &saved.sets[&"user.old".parse().expect("key")];
+    let old = &saved
+        .sets()
+        .get(&"user.old".parse().expect("key"))
+        .expect("retained rule set");
     assert_eq!(old.current.version, 2);
     assert_eq!(
         old.current.set.header.precedent,
@@ -678,7 +719,11 @@ fn protocol_families_persist_reload_and_preserve_generation_bindings() {
             .selected,
         None
     );
-    let set = &rebuilt.state().sets[&"user.policy".parse().expect("key")]
+    let set = &rebuilt
+        .state()
+        .sets()
+        .get(&"user.policy".parse().expect("key"))
+        .expect("retained rule set")
         .current
         .set;
     assert_eq!(parse_protocol(&set.canonical_text()).content, set.content);
@@ -796,7 +841,11 @@ fn store_rejects_forged_precedent_edits_and_rolls_back_failed_append() {
     );
     assert_eq!(fixture.version_count(), count);
     assert_eq!(
-        fixture.persisted().sets[&"user.machine".parse().expect("key")]
+        fixture
+            .persisted()
+            .sets()
+            .get(&"user.machine".parse().expect("key"))
+            .expect("retained rule set")
             .current
             .version,
         1

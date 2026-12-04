@@ -109,7 +109,10 @@ impl AppShell {
                     if this.page == Page::Rules {
                         this.rules_page().update(cx, |page, cx| {
                             page.open_new_rule_set(cx);
-                            page.set_rule_editor_kind(wire::rules::RuleKind::PolicyCheck, cx);
+                            page.set_rule_editor_kind(
+                                wire::rules::AuthoredRuleKind::PolicyCheck,
+                                cx,
+                            );
                         });
                     }
                 }

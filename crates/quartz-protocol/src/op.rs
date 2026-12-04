@@ -54,282 +54,196 @@ pub enum OpFamily {
     Unknown,
 }
 
-/// Client request operations listed in docs/design/04-ipc.md §4–§7.
-///
-/// Unknown wire names decode to `Unknown`, preserving the enclosing request ID.
-/// Core-to-client pushes are represented separately by [`ControlOp`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::VariantArray)]
-pub enum Op {
-    /// The `hello` request.
-    Hello,
-    /// The `subscribe` request.
-    Subscribe,
-    /// Removes topics from this connection.
-    Unsubscribe,
-    /// The `core.status` request.
-    CoreStatus,
-    /// Opens or activates the UI through the core.
-    UiOpen,
-    /// The `ui.first_frame` request.
-    UiFirstFrame,
-    /// UI reports that its last window has closed.
-    UiHidden,
-    /// Requests an application icon lazily.
-    AppIcon,
-    /// The `query.facts` request.
-    QueryFacts,
-    /// The `query.day` request.
-    QueryDay,
-    /// The `query.timeline` request.
-    QueryTimeline,
-    /// The `query.range` request.
-    QueryRange,
-    /// The `query.segment_detail` request.
-    QuerySegmentDetail,
-    /// The `query.entity_detail` request.
-    QueryEntityDetail,
-    /// The `query.unclassified` request.
-    QueryUnclassified,
-    /// The `query.annotations` request.
-    QueryAnnotations,
-    /// The `query.pending_away` request.
-    QueryPendingAway,
-    /// The `rule_sets.tree` request.
-    RuleSetsTree,
-    /// The `rule_sets.get` request.
-    RuleSetsGet,
-    /// The `rule_sets.set_enabled` request.
-    RuleSetsSetEnabled,
-    /// The `rule_sets.delete` request.
-    RuleSetsDelete,
-    /// The `rule_sets.edit` request.
-    RuleSetsEdit,
-    /// The `rules.preview` request.
-    RulesPreview,
-    /// The `rules_text.validate` request.
-    RulesTextValidate,
-    /// The `rules_text.import` request.
-    RulesTextImport,
-    /// The `rules_text.export` request.
-    RulesTextExport,
-    /// The `categories.list` request.
-    CategoriesList,
-    /// The `categories.create` request.
-    CategoriesCreate,
-    /// The `categories.update` request.
-    CategoriesUpdate,
-    /// The `categories.archive` request.
-    CategoriesArchive,
-    /// The `categories.reorder` request.
-    CategoriesReorder,
-    /// The `annotations.create` request.
-    AnnotationsCreate,
-    /// The `annotations.update` request.
-    AnnotationsUpdate,
-    /// The `annotations.delete` request.
-    AnnotationsDelete,
-    /// The `settings.get` request.
-    SettingsGet,
-    /// The `settings.set` request.
-    SettingsSet,
-    /// The `tracking.pause` request.
-    TrackingPause,
-    /// The `tracking.resume` request.
-    TrackingResume,
-    /// The `tracking.keep_alive` request.
-    TrackingKeepAlive,
-    /// The `privacy_mode.set` request.
-    PrivacyModeSet,
-    /// The `data.info` request.
-    DataInfo,
-    /// The `data.backup` request.
-    DataBackup,
-    /// The `data.compact` request.
-    DataCompact,
-    /// The `data.delete_range` request.
-    DataDeleteRange,
-    DataDeleteSubject,
-    /// The `browser.state` request.
-    BrowserState,
-    /// The `browser_hosts.status` request.
-    BrowserHostsStatus,
-    /// Reads page state and first history pages from one committed state.
-    SelfregPage,
-    FocusChains,
-    FocusGet,
-    FocusEvidence,
-    FocusHistory,
-    FocusCreate,
-    FocusSaveChain,
-    FocusUpdate,
-    FocusArchive,
-    FocusStart,
-    FocusReserve,
-    FocusImmediate,
-    FocusComplete,
-    FocusAbandon,
-    FocusReport,
-    FocusJudgeFail,
-    FocusPreviewAllow,
-    FocusJudgeAllow,
-    PolicyLibrary,
-    PolicyTree,
-    PolicyHistory,
-    PolicyReview,
-    PolicyCreate,
-    PolicyUpdate,
-    PolicyArchive,
-    PolicyLight,
-    PolicyGroupCreate,
-    PolicyGroupRelightMember,
-    PolicyStrengthen,
-    PolicyFreeze,
-    PolicyUnfreeze,
-    PolicyPreviewExtinguish,
-    PolicyExtinguish,
-    PolicyEvaluate,
-    PolicySettle,
-    SignalSourcesList,
-    SignalSourcesCreate,
-    SignalSourcesUpdate,
-    SignalSourcesRotate,
-    SignalSourcesDelete,
-    SignalStart,
-    SignalReserve,
-    SignalImmediate,
-    SignalReport,
-    SignalPolicyEvidence,
-    SignalHeartbeat,
-    /// A future or invalid request name; respond with `unknown_op`.
-    Unknown,
+macro_rules! operations {
+    ($( $(#[$meta:meta])* $op:ident => ($name:literal, $family:ident, [$($role:ident),*]); )*) => {
+        /// Client request operations listed in docs/design/04-ipc.md §4–§7.
+        /// Unknown wire names decode to `Unknown`, preserving the enclosing request ID.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::VariantArray)]
+        pub enum Op {
+            $( $(#[$meta])* $op, )*
+        }
+
+        impl Op {
+            const fn entry(self) -> (&'static str, OpFamily, &'static [Role]) {
+                match self {
+                    $( Self::$op => ($name, OpFamily::$family, &[$(Role::$role),*]), )*
+                }
+            }
+
+            fn from_name(name: &str) -> Self {
+                match name {
+                    $( $name => Self::$op, )*
+                    _ => Self::Unknown,
+                }
+            }
+        }
+    };
 }
 
-// Columns: operation, wire name, permission family, additional role grants.
-// Unknown has no wire name and cannot be serialized.
-#[rustfmt::skip]
-const OPERATIONS: [(Op, &str, OpFamily, &[Role]); Op::Unknown as usize + 1] = [
-    (Op::Hello, "hello", OpFamily::Hello, &[]),
-    (Op::Subscribe, "subscribe", OpFamily::Subscribe, &[]),
-    (Op::Unsubscribe, "unsubscribe", OpFamily::Subscribe, &[]),
-    (Op::CoreStatus, "core.status", OpFamily::Core, &[]),
-    (Op::UiOpen, "ui.open", OpFamily::Ui, &[Role::Cli]),
-    (Op::UiFirstFrame, "ui.first_frame", OpFamily::Ui, &[]),
-    (Op::UiHidden, "ui.hidden", OpFamily::Ui, &[]),
-    (Op::AppIcon, "app.icon", OpFamily::App, &[]),
-    (Op::QueryFacts, "query.facts", OpFamily::Query, &[]),
-    (Op::QueryDay, "query.day", OpFamily::Query, &[]),
-    (Op::QueryTimeline, "query.timeline", OpFamily::Query, &[]),
-    (Op::QueryRange, "query.range", OpFamily::Query, &[]),
-    (Op::QuerySegmentDetail, "query.segment_detail", OpFamily::Query, &[]),
-    (Op::QueryEntityDetail, "query.entity_detail", OpFamily::Query, &[]),
-    (Op::QueryUnclassified, "query.unclassified", OpFamily::Query, &[]),
-    (Op::QueryAnnotations, "query.annotations", OpFamily::Query, &[]),
-    (Op::QueryPendingAway, "query.pending_away", OpFamily::Query, &[]),
-    (Op::RuleSetsTree, "rule_sets.tree", OpFamily::RuleSets, &[Role::Cli]),
-    (Op::RuleSetsGet, "rule_sets.get", OpFamily::RuleSets, &[Role::Cli]),
-    (Op::RuleSetsSetEnabled, "rule_sets.set_enabled", OpFamily::RuleSets, &[]),
-    (Op::RuleSetsDelete, "rule_sets.delete", OpFamily::RuleSets, &[]),
-    (Op::RuleSetsEdit, "rule_sets.edit", OpFamily::RuleSets, &[]),
-    (Op::RulesPreview, "rules.preview", OpFamily::Rules, &[]),
-    (Op::RulesTextValidate, "rules_text.validate", OpFamily::RulesText, &[Role::Cli]),
-    (Op::RulesTextImport, "rules_text.import", OpFamily::RulesText, &[]),
-    (Op::RulesTextExport, "rules_text.export", OpFamily::RulesText, &[Role::Cli]),
-    (Op::CategoriesList, "categories.list", OpFamily::Categories, &[]),
-    (Op::CategoriesCreate, "categories.create", OpFamily::Categories, &[]),
-    (Op::CategoriesUpdate, "categories.update", OpFamily::Categories, &[]),
-    (Op::CategoriesArchive, "categories.archive", OpFamily::Categories, &[]),
-    (Op::CategoriesReorder, "categories.reorder", OpFamily::Categories, &[]),
-    (Op::AnnotationsCreate, "annotations.create", OpFamily::Annotations, &[]),
-    (Op::AnnotationsUpdate, "annotations.update", OpFamily::Annotations, &[]),
-    (Op::AnnotationsDelete, "annotations.delete", OpFamily::Annotations, &[]),
-    (Op::SettingsGet, "settings.get", OpFamily::Settings, &[]),
-    (Op::SettingsSet, "settings.set", OpFamily::Settings, &[]),
-    (Op::TrackingPause, "tracking.pause", OpFamily::Tracking, &[]),
-    (Op::TrackingResume, "tracking.resume", OpFamily::Tracking, &[]),
-    (Op::TrackingKeepAlive, "tracking.keep_alive", OpFamily::Tracking, &[]),
-    (Op::PrivacyModeSet, "privacy_mode.set", OpFamily::PrivacyMode, &[]),
-    (Op::DataInfo, "data.info", OpFamily::Data, &[]),
-    (Op::DataBackup, "data.backup", OpFamily::Data, &[]),
-    (Op::DataCompact, "data.compact", OpFamily::Data, &[]),
-    (Op::DataDeleteRange, "data.delete_range", OpFamily::Data, &[]),
-    (Op::DataDeleteSubject, "data.delete_subject", OpFamily::Data, &[]),
-    (Op::BrowserState, "browser.state", OpFamily::Browser, &[]),
-    (Op::BrowserHostsStatus, "browser_hosts.status", OpFamily::BrowserHosts, &[]),
-    (Op::SelfregPage, "selfreg.page", OpFamily::Selfreg, &[Role::Cli]),
-    (Op::FocusChains, "focus.chains", OpFamily::Focus, &[Role::Cli]),
-    (Op::FocusGet, "focus.get", OpFamily::Focus, &[Role::Cli]),
-    (Op::FocusEvidence, "focus.evidence", OpFamily::Focus, &[Role::Cli]),
-    (Op::FocusHistory, "focus.history", OpFamily::Focus, &[Role::Cli]),
-    (Op::FocusCreate, "focus.create", OpFamily::Focus, &[]),
-    (Op::FocusSaveChain, "focus.save_chain", OpFamily::Focus, &[]),
-    (Op::FocusUpdate, "focus.update", OpFamily::Focus, &[]),
-    (Op::FocusArchive, "focus.archive", OpFamily::Focus, &[]),
-    (Op::FocusStart, "focus.start", OpFamily::Focus, &[Role::Cli]),
-    (Op::FocusReserve, "focus.reserve", OpFamily::Focus, &[Role::Cli]),
-    (Op::FocusImmediate, "focus.immediate", OpFamily::Focus, &[Role::Cli]),
-    (Op::FocusComplete, "focus.complete", OpFamily::Focus, &[]),
-    (Op::FocusAbandon, "focus.abandon", OpFamily::Focus, &[]),
-    (Op::FocusReport, "focus.report", OpFamily::Focus, &[Role::Cli]),
-    (Op::FocusJudgeFail, "focus.judge_fail", OpFamily::Focus, &[Role::Cli]),
-    (Op::FocusPreviewAllow, "focus.preview_allow", OpFamily::Focus, &[]),
-    (Op::FocusJudgeAllow, "focus.judge_allow", OpFamily::Focus, &[]),
-    (Op::PolicyLibrary, "policy.library", OpFamily::Policy, &[Role::Cli]),
-    (Op::PolicyTree, "policy.tree", OpFamily::Policy, &[Role::Cli]),
-    (Op::PolicyHistory, "policy.history", OpFamily::Policy, &[Role::Cli]),
-    (Op::PolicyReview, "policy.review", OpFamily::Policy, &[Role::Cli]),
-    (Op::PolicyCreate, "policy.create", OpFamily::Policy, &[]),
-    (Op::PolicyUpdate, "policy.update", OpFamily::Policy, &[]),
-    (Op::PolicyArchive, "policy.archive", OpFamily::Policy, &[]),
-    (Op::PolicyLight, "policy.light", OpFamily::Policy, &[]),
-    (Op::PolicyGroupCreate, "policy.group_create", OpFamily::Policy, &[]),
-    (Op::PolicyGroupRelightMember, "policy.group_relight_member", OpFamily::Policy, &[]),
-    (Op::PolicyStrengthen, "policy.strengthen", OpFamily::Policy, &[]),
-    (Op::PolicyFreeze, "policy.freeze", OpFamily::Policy, &[]),
-    (Op::PolicyUnfreeze, "policy.unfreeze", OpFamily::Policy, &[]),
-    (Op::PolicyPreviewExtinguish, "policy.preview_extinguish", OpFamily::Policy, &[]),
-    (Op::PolicyExtinguish, "policy.extinguish", OpFamily::Policy, &[]),
-    (Op::PolicyEvaluate, "policy.evaluate", OpFamily::Policy, &[Role::Cli]),
-    (Op::PolicySettle, "policy.settle", OpFamily::Policy, &[]),
-    (Op::SignalSourcesList, "signal.sources.list", OpFamily::SignalSources, &[]),
-    (Op::SignalSourcesCreate, "signal.sources.create", OpFamily::SignalSources, &[]),
-    (Op::SignalSourcesUpdate, "signal.sources.update", OpFamily::SignalSources, &[]),
-    (Op::SignalSourcesRotate, "signal.sources.rotate", OpFamily::SignalSources, &[]),
-    (Op::SignalSourcesDelete, "signal.sources.delete", OpFamily::SignalSources, &[]),
-    (Op::SignalStart, "signal.start", OpFamily::Signal, &[]),
-    (Op::SignalReserve, "signal.reserve", OpFamily::Signal, &[]),
-    (Op::SignalImmediate, "signal.immediate", OpFamily::Signal, &[]),
-    (Op::SignalReport, "signal.report", OpFamily::Signal, &[]),
-    (Op::SignalPolicyEvidence, "signal.policy_evidence", OpFamily::Signal, &[]),
-    (Op::SignalHeartbeat, "signal.heartbeat", OpFamily::Signal, &[]),
-    (Op::Unknown, "", OpFamily::Unknown, &[]),
-];
+operations! {
+    /// The `hello` request.
+    Hello => ("hello", Hello, [Ui, Cli, Browser, External]);
+    /// The `subscribe` request.
+    Subscribe => ("subscribe", Subscribe, [Ui]);
+    /// Removes topics from this connection.
+    Unsubscribe => ("unsubscribe", Subscribe, [Ui]);
+    /// The `core.status` request.
+    CoreStatus => ("core.status", Core, [Ui, Cli]);
+    /// Opens or activates the UI through the core.
+    UiOpen => ("ui.open", Ui, [Ui, Cli]);
+    /// The `ui.first_frame` request.
+    UiFirstFrame => ("ui.first_frame", Ui, [Ui]);
+    /// UI reports that its last window has closed.
+    UiHidden => ("ui.hidden", Ui, [Ui]);
+    /// Requests an application icon lazily.
+    AppIcon => ("app.icon", App, [Ui]);
+    /// The `query.facts` request.
+    QueryFacts => ("query.facts", Query, [Ui, Cli]);
+    /// The `query.day` request.
+    QueryDay => ("query.day", Query, [Ui, Cli]);
+    /// The `query.timeline` request.
+    QueryTimeline => ("query.timeline", Query, [Ui, Cli]);
+    /// The `query.range` request.
+    QueryRange => ("query.range", Query, [Ui, Cli]);
+    /// The `query.segment_detail` request.
+    QuerySegmentDetail => ("query.segment_detail", Query, [Ui, Cli]);
+    /// The `query.entity_detail` request.
+    QueryEntityDetail => ("query.entity_detail", Query, [Ui, Cli]);
+    /// The `query.unclassified` request.
+    QueryUnclassified => ("query.unclassified", Query, [Ui, Cli]);
+    /// The `query.annotations` request.
+    QueryAnnotations => ("query.annotations", Query, [Ui, Cli]);
+    /// The `query.pending_away` request.
+    QueryPendingAway => ("query.pending_away", Query, [Ui, Cli]);
+    /// The `rule_sets.tree` request.
+    RuleSetsTree => ("rule_sets.tree", RuleSets, [Ui, Cli]);
+    /// The `rule_sets.get` request.
+    RuleSetsGet => ("rule_sets.get", RuleSets, [Ui, Cli]);
+    /// The `rule_sets.set_enabled` request.
+    RuleSetsSetEnabled => ("rule_sets.set_enabled", RuleSets, [Ui]);
+    /// The `rule_sets.delete` request.
+    RuleSetsDelete => ("rule_sets.delete", RuleSets, [Ui]);
+    /// The `rule_sets.edit` request.
+    RuleSetsEdit => ("rule_sets.edit", RuleSets, [Ui]);
+    /// The `rules.preview` request.
+    RulesPreview => ("rules.preview", Rules, [Ui]);
+    /// The `rules_text.validate` request.
+    RulesTextValidate => ("rules_text.validate", RulesText, [Ui, Cli]);
+    /// The `rules_text.import` request.
+    RulesTextImport => ("rules_text.import", RulesText, [Ui]);
+    /// The `rules_text.export` request.
+    RulesTextExport => ("rules_text.export", RulesText, [Ui, Cli]);
+    /// The `categories.list` request.
+    CategoriesList => ("categories.list", Categories, [Ui]);
+    /// The `categories.create` request.
+    CategoriesCreate => ("categories.create", Categories, [Ui]);
+    /// The `categories.update` request.
+    CategoriesUpdate => ("categories.update", Categories, [Ui]);
+    /// The `categories.archive` request.
+    CategoriesArchive => ("categories.archive", Categories, [Ui]);
+    /// The `categories.reorder` request.
+    CategoriesReorder => ("categories.reorder", Categories, [Ui]);
+    /// The `annotations.create` request.
+    AnnotationsCreate => ("annotations.create", Annotations, [Ui]);
+    /// The `annotations.update` request.
+    AnnotationsUpdate => ("annotations.update", Annotations, [Ui]);
+    /// The `annotations.delete` request.
+    AnnotationsDelete => ("annotations.delete", Annotations, [Ui]);
+    /// The `settings.get` request.
+    SettingsGet => ("settings.get", Settings, [Ui, Cli]);
+    /// The `settings.set` request.
+    SettingsSet => ("settings.set", Settings, [Ui, Cli]);
+    /// The `tracking.pause` request.
+    TrackingPause => ("tracking.pause", Tracking, [Ui]);
+    /// The `tracking.resume` request.
+    TrackingResume => ("tracking.resume", Tracking, [Ui]);
+    /// The `tracking.keep_alive` request.
+    TrackingKeepAlive => ("tracking.keep_alive", Tracking, [Ui]);
+    /// The `privacy_mode.set` request.
+    PrivacyModeSet => ("privacy_mode.set", PrivacyMode, [Ui]);
+    /// The `data.info` request.
+    DataInfo => ("data.info", Data, [Ui]);
+    /// The `data.backup` request.
+    DataBackup => ("data.backup", Data, [Ui]);
+    /// The `data.compact` request.
+    DataCompact => ("data.compact", Data, [Ui]);
+    /// The `data.delete_range` request.
+    DataDeleteRange => ("data.delete_range", Data, [Ui]);
+    DataDeleteSubject => ("data.delete_subject", Data, [Ui]);
+    /// The `browser.state` request.
+    BrowserState => ("browser.state", Browser, [Browser]);
+    /// The `browser_hosts.status` request.
+    BrowserHostsStatus => ("browser_hosts.status", BrowserHosts, [Ui]);
+    /// Reads page state and first history pages from one committed state.
+    SelfregPage => ("selfreg.page", Selfreg, [Ui, Cli]);
+    FocusChains => ("focus.chains", Focus, [Ui, Cli]);
+    FocusGet => ("focus.get", Focus, [Ui, Cli]);
+    FocusEvidence => ("focus.evidence", Focus, [Ui, Cli]);
+    FocusHistory => ("focus.history", Focus, [Ui, Cli]);
+    FocusCreate => ("focus.create", Focus, [Ui]);
+    FocusSaveChain => ("focus.save_chain", Focus, [Ui]);
+    FocusUpdate => ("focus.update", Focus, [Ui]);
+    FocusArchive => ("focus.archive", Focus, [Ui]);
+    FocusStart => ("focus.start", Focus, [Ui, Cli]);
+    FocusReserve => ("focus.reserve", Focus, [Ui, Cli]);
+    FocusImmediate => ("focus.immediate", Focus, [Ui, Cli]);
+    FocusComplete => ("focus.complete", Focus, [Ui]);
+    FocusAbandon => ("focus.abandon", Focus, [Ui]);
+    FocusReport => ("focus.report", Focus, [Ui, Cli]);
+    FocusJudgeFail => ("focus.judge_fail", Focus, [Ui, Cli]);
+    FocusPreviewAllow => ("focus.preview_allow", Focus, [Ui]);
+    FocusJudgeAllow => ("focus.judge_allow", Focus, [Ui]);
+    PolicyLibrary => ("policy.library", Policy, [Ui, Cli]);
+    PolicyTree => ("policy.tree", Policy, [Ui, Cli]);
+    PolicyHistory => ("policy.history", Policy, [Ui, Cli]);
+    PolicyReview => ("policy.review", Policy, [Ui, Cli]);
+    PolicyCreate => ("policy.create", Policy, [Ui]);
+    PolicyUpdate => ("policy.update", Policy, [Ui]);
+    PolicyArchive => ("policy.archive", Policy, [Ui]);
+    PolicyLight => ("policy.light", Policy, [Ui]);
+    PolicyGroupCreate => ("policy.group_create", Policy, [Ui]);
+    PolicyGroupRelightMember => ("policy.group_relight_member", Policy, [Ui]);
+    PolicyStrengthen => ("policy.strengthen", Policy, [Ui]);
+    PolicyFreeze => ("policy.freeze", Policy, [Ui]);
+    PolicyUnfreeze => ("policy.unfreeze", Policy, [Ui]);
+    PolicyPreviewExtinguish => ("policy.preview_extinguish", Policy, [Ui]);
+    PolicyExtinguish => ("policy.extinguish", Policy, [Ui]);
+    PolicyEvaluate => ("policy.evaluate", Policy, [Ui, Cli]);
+    PolicySettle => ("policy.settle", Policy, [Ui]);
+    SignalSourcesList => ("signal.sources.list", SignalSources, [Ui]);
+    SignalSourcesCreate => ("signal.sources.create", SignalSources, [Ui]);
+    SignalSourcesUpdate => ("signal.sources.update", SignalSources, [Ui]);
+    SignalSourcesRotate => ("signal.sources.rotate", SignalSources, [Ui]);
+    SignalSourcesDelete => ("signal.sources.delete", SignalSources, [Ui]);
+    SignalStart => ("signal.start", Signal, [Ui, External]);
+    SignalReserve => ("signal.reserve", Signal, [Ui, External]);
+    SignalImmediate => ("signal.immediate", Signal, [Ui, External]);
+    SignalReport => ("signal.report", Signal, [Ui, External]);
+    SignalPolicyEvidence => ("signal.policy_evidence", Signal, [Ui, External]);
+    SignalHeartbeat => ("signal.heartbeat", Signal, [Ui, External]);
+    /// A future or invalid request name; respond with `unknown_op`.
+    Unknown => ("", Unknown, []);
+}
 
 impl Op {
-    const fn entry(self) -> (Self, &'static str, OpFamily, &'static [Role]) {
-        match OPERATIONS.split_at_checked(self as usize) {
-            Some((_, [entry, ..])) => *entry,
-            _ => (Self::Unknown, "", OpFamily::Unknown, &[]),
-        }
-    }
-
     /// Returns the wire name, or `None` for an unrecognized operation.
     #[must_use]
     pub const fn name(self) -> Option<&'static str> {
         if matches!(self, Self::Unknown) {
             None
         } else {
-            Some(self.entry().1)
+            Some(self.entry().0)
         }
     }
 
-    /// Returns the prefix family used for authorization.
+    /// Returns the operation's prefix family.
     #[must_use]
     pub const fn family(self) -> OpFamily {
-        self.entry().2
+        self.entry().1
     }
 
-    pub(crate) fn additional_roles(self) -> &'static [Role] {
-        self.entry().3
+    pub(crate) fn roles(self) -> &'static [Role] {
+        self.entry().2
     }
 
     pub const fn signal_path(self) -> Option<&'static str> {
@@ -370,10 +284,7 @@ impl<'de> Deserialize<'de> for Op {
                 use serde::de::VariantAccess;
                 let (name, variant) = data.variant::<String>()?;
                 variant.unit_variant()?;
-                Ok(OPERATIONS
-                    .iter()
-                    .find(|entry| entry.1 == name)
-                    .map_or(Op::Unknown, |entry| entry.0))
+                Ok(Op::from_name(&name))
             }
         }
         deserializer.deserialize_enum("Op", &[], Visitor)
@@ -432,13 +343,11 @@ mod tests {
     use strum::VariantArray;
 
     #[test]
-    fn operation_table_covers_every_variant_in_order_with_unique_names() {
-        assert_eq!(OPERATIONS.len(), Op::VARIANTS.len());
+    fn operations_have_unique_names_and_round_trip() {
         let mut names = std::collections::BTreeSet::new();
-        for (&op, entry) in Op::VARIANTS.iter().zip(OPERATIONS) {
-            assert_eq!(op, entry.0, "operation table order");
-            assert!(names.insert(entry.1), "duplicate name: {}", entry.1);
+        for &op in Op::VARIANTS {
             if let Some(name) = op.name() {
+                assert!(names.insert(name), "duplicate name: {name}");
                 assert_eq!(serde_json::to_value(op).expect("serialize"), name);
                 assert_eq!(
                     serde_json::from_value::<Op>(serde_json::json!(name)).expect("deserialize"),

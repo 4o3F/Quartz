@@ -310,7 +310,7 @@ pub(crate) fn machine(
         &set.canonical_text(),
         ParseContext {
             origin: RuleOrigin::User,
-            references: &snapshot.state().references,
+            references: snapshot.state().references(),
         },
     )
     .map_err(|_| reject())?;

@@ -3056,7 +3056,7 @@ fn rule_validation_dispatch_returns_diagnostics_without_publishing_or_saving_a_r
         .expect("rules");
     assert!(
         !state
-            .sets
+            .sets()
             .contains_key(&"user.validation".parse().expect("key"))
     );
     assert_eq!(

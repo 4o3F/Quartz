@@ -153,7 +153,7 @@ impl RulesScreen {
             ..
         } = self.state.rule_editor.open_edit(
             PREVIEW_USER_SET_KEY.to_owned(),
-            wire::rules::RuleKind::Classification,
+            wire::rules::AuthoredRuleKind::Classification,
             PREVIEW_USER_SET_VERSION,
         )
         else {

@@ -627,7 +627,7 @@ mod tests {
         RuleSetVersion,
         query::QueryVersions,
         rules::{
-            MutatedRuleSet, RuleDiagnostic, RuleDiagnosticLocation, RuleKind,
+            AuthoredRuleKind, MutatedRuleSet, RuleDiagnostic, RuleDiagnosticLocation,
             RulePreviewSideTotals, RulePreviewTotals, RuleSetCounts, RuleSetNode, RuleSetSource,
             RuleSetsTreeResponse, RuleSetsWriteResponse, RulesPreviewResponse,
             RulesTextValidateResponse,
@@ -654,7 +654,7 @@ mod tests {
                 warnings: Vec::new(),
             };
         let responses = vec![RuleSetsTreeResponse {
-            kind: RuleKind::Classification,
+            kind: AuthoredRuleKind::Classification,
             effective_version: "c1".to_owned(),
             nodes: vec![
                 make_node("builtin.classification", None, 2, RuleSetSource::Builtin),
@@ -1065,7 +1065,7 @@ key = "user.inside-rule"
         assert!(!import.can_import());
 
         let refreshed_tree = RuleTree::from_responses(&[RuleSetsTreeResponse {
-            kind: RuleKind::Classification,
+            kind: AuthoredRuleKind::Classification,
             effective_version: "c2".to_owned(),
             nodes: vec![RuleSetNode {
                 key: "user.study-sites".to_owned(),

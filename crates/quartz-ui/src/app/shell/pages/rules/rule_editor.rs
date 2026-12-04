@@ -19,7 +19,7 @@ use gpui_kit::{
 use quartz_protocol::ErrorKind;
 use quartz_schema::{
     rules::{
-        PREVIEW_MAX_SAMPLES, RuleKind, RulePreviewSample, RulePreviewStatistics,
+        AuthoredRuleKind, PREVIEW_MAX_SAMPLES, RulePreviewSample, RulePreviewStatistics,
         RuleSetIdentityField, RuleSetSource,
     },
     topic::LocalDate,
@@ -177,7 +177,7 @@ impl RuleEditorPanel {
     pub(super) fn open_edit(
         &mut self,
         key: String,
-        kind: wire::rules::RuleKind,
+        kind: wire::rules::AuthoredRuleKind,
         base_version: u32,
     ) -> RuleEditorEffect {
         self.cancel_validation();
@@ -186,7 +186,11 @@ impl RuleEditorPanel {
         effect
     }
 
-    pub(super) fn open_new(&mut self, kind: wire::rules::RuleKind, tree: Option<&RuleTree>) {
+    pub(super) fn open_new(
+        &mut self,
+        kind: wire::rules::AuthoredRuleKind,
+        tree: Option<&RuleTree>,
+    ) {
         self.cancel_validation();
         self.model.open_new(kind, tree);
         self.mark_text_dirty();
@@ -196,7 +200,7 @@ impl RuleEditorPanel {
     pub(super) fn open_override_child(
         &mut self,
         parent: String,
-        kind: wire::rules::RuleKind,
+        kind: wire::rules::AuthoredRuleKind,
         rule_id: &str,
         target: String,
         tree: Option<&RuleTree>,
@@ -258,7 +262,7 @@ impl RuleEditorPanel {
 
     pub(super) fn set_new_kind(
         &mut self,
-        new_kind: wire::rules::RuleKind,
+        new_kind: wire::rules::AuthoredRuleKind,
         tree: Option<&RuleTree>,
     ) -> RuleEditorEffect {
         let before = self
@@ -983,15 +987,15 @@ mod tests {
     #[test]
     fn template_changes_request_text_sync_without_resynchronizing_the_key() {
         let mut panel = RuleEditorPanel::default();
-        panel.open_new(RuleKind::Classification, None);
+        panel.open_new(AuthoredRuleKind::Classification, None);
         assert_eq!(panel.take_inputs_dirty(), (true, true));
         let _ = panel.set_new_key("user.example".into(), None);
         let _ = panel.take_inputs_dirty();
-        let _ = panel.set_new_kind(RuleKind::Privacy, None);
+        let _ = panel.set_new_kind(AuthoredRuleKind::Privacy, None);
         assert_eq!(panel.take_inputs_dirty(), (false, true));
         let _ = panel.set_text("hand-written rules".into());
         let _ = panel.take_inputs_dirty();
-        let _ = panel.set_new_kind(RuleKind::Classification, None);
+        let _ = panel.set_new_kind(AuthoredRuleKind::Classification, None);
         assert_eq!(panel.take_inputs_dirty(), (false, false));
     }
 }

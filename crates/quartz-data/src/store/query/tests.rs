@@ -295,7 +295,7 @@ fn builtin_classification_upgrade_preserves_user_sets_and_retains_inflight_snaps
         &changed,
         ParseContext {
             origin: RuleOrigin::Builtin,
-            references: &shell.core().state().references,
+            references: shell.core().state().references(),
         },
     )
     .expect("upgraded builtin");
@@ -310,7 +310,12 @@ fn builtin_classification_upgrade_preserves_user_sets_and_retains_inflight_snaps
         )
         .expect("upgrade");
     assert_eq!(
-        shell.core().state().sets[&"user.unmatched".parse().expect("key")]
+        shell
+            .core()
+            .state()
+            .sets()
+            .get(&"user.unmatched".parse().expect("key"))
+            .expect("retained rule set")
             .versions
             .len(),
         1
@@ -328,7 +333,12 @@ fn builtin_classification_upgrade_preserves_user_sets_and_retains_inflight_snaps
         .expect("idempotent upgrade");
     assert_eq!(&hash, &shell.snapshots().load().hashes().classification);
     assert_eq!(
-        shell.core().state().sets[&"builtin.classification".parse().expect("key")]
+        shell
+            .core()
+            .state()
+            .sets()
+            .get(&"builtin.classification".parse().expect("key"))
+            .expect("retained rule set")
             .versions
             .len(),
         2

@@ -75,7 +75,7 @@ fn definition(
             .map_err(|_| reject())?;
         let set = snapshot
             .state()
-            .sets
+            .sets()
             .get(target.set_key())
             .ok_or_else(reject)?;
         let version = set.versions.get(&check.version).ok_or_else(reject)?;
@@ -582,8 +582,9 @@ mod tests {
             .expect("object")
     }
     fn snapshot(predicate: &str, condition: &str) -> Arc<RuleSnapshot> {
-        let mut state = RegistryState::default();
-        state.references.insert_category(CATEGORY, None, None);
+        let mut references = quartz_domain::rules::ReferenceCatalog::default();
+        references.insert_category(CATEGORY, None, None);
+        let mut sets = std::collections::BTreeMap::new();
         let condition = if condition.is_empty() && !predicate.contains("active_time") {
             "when=[{field='activity',op='equals',value='active'}]"
         } else {
@@ -601,7 +602,7 @@ mod tests {
                 text,
                 ParseContext {
                     origin: RuleOrigin::User,
-                    references: &state.references,
+                    references: &references,
                 },
             )
             .expect("rules");
@@ -613,7 +614,7 @@ mod tests {
                 note: None,
                 created_utc_ms: Some(0),
             };
-            state.sets.insert(
+            sets.insert(
                 set.header.key.parse().expect("key"),
                 RuleSetState {
                     current: InstalledSet {
@@ -629,7 +630,7 @@ mod tests {
                 },
             );
         }
-        RuleRegistry::from_state(state)
+        RuleRegistry::from_state(RegistryState::new(sets, references))
             .expect("registry")
             .snapshots()
             .load()

@@ -3,10 +3,10 @@ use quartz_schema::{
     RuleField, RuleOperator,
     query::QueryVersions,
     rules::{
-        MutatedRuleSet, RuleCondition, RuleEntryContent, RuleEntryKind, RuleEntryState, RuleKind,
-        RuleMatch, RuleProvenance, RuleSetCounts, RuleSetEntry, RuleSetNode, RuleSetSource,
-        RuleSetWarning, RuleSetsGetResponse, RuleSetsTreeResponse, RuleSetsWriteResponse,
-        RuleWarningCode,
+        AuthoredRuleKind, MutatedRuleSet, RuleCondition, RuleEntryContent, RuleEntryKind,
+        RuleEntryState, RuleMatch, RuleProvenance, RuleSetCounts, RuleSetEntry, RuleSetNode,
+        RuleSetSource, RuleSetWarning, RuleSetsGetResponse, RuleSetsTreeResponse,
+        RuleSetsWriteResponse, RuleWarningCode,
     },
 };
 
@@ -32,7 +32,7 @@ fn node(
 
 fn tree_response(nodes: Vec<RuleSetNode>) -> RuleSetsTreeResponse {
     RuleSetsTreeResponse {
-        kind: RuleKind::Classification,
+        kind: AuthoredRuleKind::Classification,
         effective_version: "eff-v1".to_owned(),
         nodes,
         versions: QueryVersions("v1".to_owned()),
@@ -163,7 +163,7 @@ fn tree_mapping_marks_builtin_user_disabled_subtree_and_overrides() {
     let builtin = rows.first().expect("builtin root");
     assert_eq!(builtin.node.key, "builtin.classification");
     assert_eq!(builtin.node.parent, None);
-    assert_eq!(builtin.node.kind, RuleKind::Classification);
+    assert_eq!(builtin.node.kind, AuthoredRuleKind::Classification);
     assert_eq!(builtin.depth, 0);
     assert_eq!(builtin.node.source, RuleSetSource::Builtin);
     assert_eq!(builtin.node.enablement, NodeEnablement::Enabled);

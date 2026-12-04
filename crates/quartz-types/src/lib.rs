@@ -13,6 +13,7 @@ mod fact_kind;
 mod rules;
 mod uuid;
 mod vocabulary;
+mod window_instance;
 pub use annotations::{AnnotationKind, AnnotationLabelPreset};
 pub use application::ApplicationId;
 pub use browser::{BrowserAudible, BrowserFocus, BrowserKind, BrowserWindowState};
@@ -35,6 +36,7 @@ pub use vocabulary::{
     ActiveEdge, Observability, PolicyKind, PolicySuggestion, PolicyUnmetAction, ResolvedEntryState,
     RuleEntryKind, StageSignal, TimeComparison,
 };
+pub use window_instance::WindowInstanceId;
 
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 use serde::{Deserialize, Serialize};

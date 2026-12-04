@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use quartz_protocol::ErrorKind;
 use quartz_schema::rules::{
-    RuleEntryKind, RuleEntryState, RuleKind, RuleSetSource, RuleView, RuleWarningCode,
+    AuthoredRuleKind, RuleEntryKind, RuleEntryState, RuleSetSource, RuleView, RuleWarningCode,
 };
 
 use crate::{
@@ -904,7 +904,7 @@ impl RulesScreen {
                                     &[Arg::Value.with(&node.version.to_string())],
                                 ),
                                 if node.source == RuleSetSource::Builtin
-                                    && node.kind == RuleKind::Classification
+                                    && node.kind == AuthoredRuleKind::Classification
                                 {
                                     shell_formatter.text_with(
                                         Msg::RulesTreeEntryCount,
@@ -1030,12 +1030,12 @@ impl RulesScreen {
     }
 }
 
-const fn rule_kind_msg(kind: RuleKind) -> Msg {
+const fn rule_kind_msg(kind: AuthoredRuleKind) -> Msg {
     match kind {
-        RuleKind::Classification => Msg::RulesKindClassification,
-        RuleKind::Extraction => Msg::RulesKindExtraction,
-        RuleKind::Privacy => Msg::RulesKindPrivacy,
-        RuleKind::PolicyCheck => Msg::PolicyRuleKind,
+        AuthoredRuleKind::Classification => Msg::RulesKindClassification,
+        AuthoredRuleKind::Extraction => Msg::RulesKindExtraction,
+        AuthoredRuleKind::Privacy => Msg::RulesKindPrivacy,
+        AuthoredRuleKind::PolicyCheck => Msg::PolicyRuleKind,
     }
 }
 

@@ -61,7 +61,7 @@ impl PreviewRequest {
             .target_key()?
             .parse()
             .map_err(|_| DataError::new(DataErrorKind::BadRequest))?;
-        if let Some(entry) = snapshot.state().sets.get(&key) {
+        if let Some(entry) = snapshot.state().sets().get(&key) {
             check_preview_kind(entry.current.set.header.kind)?;
         }
         match &self.mutation {
@@ -72,7 +72,7 @@ impl PreviewRequest {
                         &request.text,
                         domain::ParseContext {
                             origin: domain::RuleOrigin::User,
-                            references: &snapshot.state().references,
+                            references: snapshot.state().references(),
                         },
                     )
                 {
@@ -234,7 +234,7 @@ impl PreviewJob {
             let after = request.mutation.draft(registry)?;
             let kind = after
                 .state()
-                .sets
+                .sets()
                 .get(&key)
                 .ok_or_else(|| DataError::new(DataErrorKind::Internal))?
                 .current

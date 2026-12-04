@@ -30,13 +30,13 @@ pub(super) fn request(request: Request, role: Role, status: &CoreStatusResponse)
     use crate::ipc::TimedCommand;
     use crate::ipc::selfreg::IpcCall;
     use crate::persistence::{
-        categories::CategoryRequest,
         data::DataRequest,
         dispatch::{AnnotationWrite, WriteRequest},
     };
     use quartz_data::{
         query::{QueryRequest, read::ReadRequest},
         rules::{read::ReadRequest as RuleReadRequest, write::RuleMutation},
+        store::CategoryMutation,
     };
     use quartz_schema::timed::PrivacyModeSetRequest;
     match request.op {
@@ -265,25 +265,25 @@ pub(super) fn request(request: Request, role: Role, status: &CoreStatusResponse)
         },
         Op::CategoriesCreate => Action::Write {
             id,
-            request: WriteRequest::Categories(CategoryRequest::Create(decode!(
+            request: WriteRequest::Categories(CategoryMutation::Create(decode!(
                 quartz_schema::categories::CategoriesCreateRequest
             ))),
         },
         Op::CategoriesUpdate => Action::Write {
             id,
-            request: WriteRequest::Categories(CategoryRequest::Update(decode!(
+            request: WriteRequest::Categories(CategoryMutation::Update(decode!(
                 quartz_schema::categories::CategoriesUpdateRequest
             ))),
         },
         Op::CategoriesArchive => Action::Write {
             id,
-            request: WriteRequest::Categories(CategoryRequest::Archive(decode!(
+            request: WriteRequest::Categories(CategoryMutation::Archive(decode!(
                 quartz_schema::categories::CategoriesArchiveRequest
             ))),
         },
         Op::CategoriesReorder => Action::Write {
             id,
-            request: WriteRequest::Categories(CategoryRequest::Reorder(decode!(
+            request: WriteRequest::Categories(CategoryMutation::Reorder(decode!(
                 quartz_schema::categories::CategoriesReorderRequest
             ))),
         },

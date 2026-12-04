@@ -15,9 +15,7 @@ pub struct ApplicationRef {
 /// Persistent title dictionary identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TitleId(pub i64);
-/// Persistent window-instance identity, independent of capture's per-run window sequence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct WindowInstanceId(pub i64);
+pub use quartz_types::WindowInstanceId;
 
 pub use crate::capture::CaptureLevel;
 pub use quartz_types::{ApplicationId, ClockSegmentId, FactId};

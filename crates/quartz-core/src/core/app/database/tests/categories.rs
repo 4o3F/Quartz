@@ -66,12 +66,12 @@ fn committed_category_is_immediately_usable_and_archive_retains_existing_referen
         .expect("retained rule history");
     assert!(
         stored
-            .sets
+            .sets()
             .contains_key(&"user.by-name".parse().expect("key"))
     );
     assert!(
         stored
-            .sets
+            .sets()
             .contains_key(&"user.by-uuid".parse().expect("key"))
     );
     let builtin = quartz_domain::categories::builtin_uuid(
@@ -93,7 +93,7 @@ fn committed_category_is_immediately_usable_and_archive_retains_existing_referen
         !reopened
             .core()
             .state()
-            .references
+            .references()
             .resolve_category("builtin:development")
             .is_ok()
     );
@@ -101,7 +101,7 @@ fn committed_category_is_immediately_usable_and_archive_retains_existing_referen
         !reopened
             .core()
             .state()
-            .references
+            .references()
             .resolve_category(CATEGORY_UUID)
             .is_ok()
     );

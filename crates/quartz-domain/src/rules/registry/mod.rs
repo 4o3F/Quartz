@@ -19,8 +19,8 @@ pub use crate::rules::model::{
 };
 
 use crate::rules::{
-    self, Enablement, InstalledSet, ParseContext, ParseRuleSetError, RuleOrigin, RuleSet,
-    RuleSetKey, RuleWriteCode,
+    self, Enablement, ParseContext, ParseRuleSetError, RuleOrigin, RuleSet, RuleSetKey,
+    RuleWriteCode,
 };
 use snafu::{ResultExt, Snafu};
 use snapshot::BuildPolicy;
@@ -28,11 +28,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
 };
-
-/// First persisted revision of a new user rule set.
-const INITIAL_REVISION: u32 = 1;
-/// Builtin roots precede every user root in the same family.
-const FIRST_USER_ROOT_ORDER: usize = 1;
 
 #[derive(Clone, Copy)]
 enum CommandPurpose {
@@ -368,7 +363,7 @@ impl RuleRegistry {
     /// # Errors
     /// Returns inconsistent state or snapshot reconstruction failures.
     pub fn from_state(state: RegistryState) -> Result<Self, CreateRuleRegistryError> {
-        for (key, entry) in &state.sets {
+        for (key, entry) in state.sets() {
             let version = entry
                 .versions
                 .get(&entry.current.version)
@@ -390,7 +385,7 @@ impl RuleRegistry {
         }
         let mut owners = BTreeSet::new();
         for entry in state
-            .sets
+            .sets()
             .values()
             .filter(|entry| entry.current.set.header.kind == rules::RuleKind::Precedent)
         {
@@ -443,7 +438,7 @@ impl RuleRegistry {
     /// Replaces lookup aliases for future commands after category metadata commits.
     /// Existing rule contents and snapshots retain their resolved category UUIDs.
     pub fn update_references(&mut self, references: rules::ReferenceCatalog) {
-        self.state.references = references;
+        self.state.update_references(references);
     }
     /// Clones a read handle whose loads retain one immutable snapshot per work unit.
     pub fn snapshots(&self) -> SnapshotCell {
@@ -467,10 +462,10 @@ impl RuleRegistry {
             }
             self.state.check_base(&key, base_version)?;
             set.validate_precedent_append(
-                self.state.sets.get(&key).map(|entry| &entry.current.set),
+                self.state.sets().get(&key).map(|entry| &entry.current.set),
             )
             .map_err(|source| protocol_validation(&set, source))?;
-            if self.state.sets.iter().any(|(old_key, entry)| {
+            if self.state.sets().iter().any(|(old_key, entry)| {
                 old_key != &key && entry.current.set.header.precedent == set.header.precedent
             }) {
                 return Err(protocol_validation(&set, ProtocolRuleError::InvalidBinding));
@@ -551,7 +546,7 @@ impl RuleRegistry {
         let origin = match (&command, purpose) {
             (RegistryCommand::Apply { key, .. }, CommandPurpose::Validate) => self
                 .state
-                .sets
+                .sets()
                 .get(key)
                 .map_or(RuleOrigin::User, |entry| entry.origin),
             _ => RuleOrigin::User,
@@ -584,7 +579,7 @@ impl RuleRegistry {
                     &text,
                     ParseContext {
                         origin,
-                        references: &state.references,
+                        references: state.references(),
                     },
                 )
                 .context(command_error::ParseSnafu)?;
@@ -608,7 +603,7 @@ impl RuleRegistry {
                     &text,
                     ParseContext {
                         origin: RuleOrigin::User,
-                        references: &state.references,
+                        references: state.references(),
                     },
                 )
                 .context(command_error::ParseSnafu)?;
@@ -636,7 +631,7 @@ impl RuleRegistry {
                 if state.active(&key)?.origin == RuleOrigin::Builtin {
                     return Err(DecideRegistryCommandError::ReservedSet { key: key.clone() });
                 }
-                if state.sets.values().any(|entry| {
+                if state.sets().values().any(|entry| {
                     entry.deletion == RuleSetDeletion::Active
                         && entry.current.set.header.parent.as_deref() == Some(key.as_str())
                 }) {
@@ -661,7 +656,7 @@ impl RuleRegistry {
                 {
                     return Err(DecideRegistryCommandError::InvalidBuiltin);
                 }
-                if let Some(old) = state.sets.get(&key) {
+                if let Some(old) = state.sets().get(&key) {
                     if old.origin != RuleOrigin::Builtin {
                         return Err(DecideRegistryCommandError::ReservedSet { key: key.clone() });
                     }
@@ -689,7 +684,7 @@ impl RuleRegistry {
                         });
                     }
                 }
-                let old = state.sets.get(&key);
+                let old = state.sets().get(&key);
                 let version = match old {
                     Some(entry) => entry
                         .current
@@ -728,222 +723,6 @@ impl RuleRegistry {
             }),
             unchanged_snapshot: None,
         })
-    }
-}
-
-impl RegistryState {
-    fn check_user_target(&self, key: &RuleSetKey) -> Result<(), DecideRegistryCommandError> {
-        if self
-            .sets
-            .get(key)
-            .is_some_and(|entry| entry.current.set.header.kind == rules::RuleKind::Precedent)
-        {
-            return Err(protocol_validation(
-                &self.sets[key].current.set,
-                ProtocolRuleError::AppendOnly,
-            ));
-        }
-        if key.as_str().starts_with("builtin.")
-            || self
-                .sets
-                .get(key)
-                .is_some_and(|entry| entry.origin == RuleOrigin::Builtin)
-        {
-            return Err(DecideRegistryCommandError::ReservedSet { key: key.clone() });
-        }
-        Ok(())
-    }
-    fn active(&self, key: &RuleSetKey) -> Result<&RuleSetState, DecideRegistryCommandError> {
-        self.sets
-            .get(key)
-            .filter(|entry| entry.deletion == RuleSetDeletion::Active)
-            .ok_or(DecideRegistryCommandError::MissingSet)
-    }
-    fn check_base(
-        &self,
-        key: &RuleSetKey,
-        base_version: u32,
-    ) -> Result<(), DecideRegistryCommandError> {
-        let current_version = self
-            .sets
-            .get(key)
-            .filter(|entry| entry.deletion == RuleSetDeletion::Active)
-            .map(|entry| entry.current.version);
-        if current_version.map_or(BaseVersion::New, BaseVersion::Version)
-            != BaseVersion::from(base_version)
-        {
-            return Err(DecideRegistryCommandError::Stale {
-                key: key.clone(),
-                base_version,
-                current_version,
-            });
-        }
-        Ok(())
-    }
-    fn save_text(
-        &mut self,
-        set: RuleSet,
-        origin: RuleOrigin,
-    ) -> Result<RuleSetWrite, DecideRegistryCommandError> {
-        let key: RuleSetKey = set
-            .header
-            .key
-            .parse()
-            .context(command_error::IdentitySnafu)?;
-        if origin == RuleOrigin::User && key.as_str().starts_with("builtin.") {
-            return Err(DecideRegistryCommandError::ReservedSet { key: key.clone() });
-        }
-        let old = self.sets.get(&key);
-        if old.is_some_and(|entry| entry.origin != origin) {
-            return Err(DecideRegistryCommandError::ReservedSet { key: key.clone() });
-        }
-        if old.is_some_and(|entry| entry.current.set.header.parent != set.header.parent) {
-            return Err(DecideRegistryCommandError::ReparentSet);
-        }
-        if old.is_some_and(|entry| entry.current.set.header.kind != set.header.kind) {
-            return Err(DecideRegistryCommandError::ChangeRuleKind);
-        }
-        // New keys start at the initial revision; retained histories advance from their last revision.
-        let version = old
-            .map(|entry| {
-                entry
-                    .current
-                    .version
-                    .checked_add(1)
-                    .ok_or(DecideRegistryCommandError::RevisionOverflow)
-            })
-            .transpose()?
-            .unwrap_or(INITIAL_REVISION);
-        let builtin_revision = old.and_then(|entry| entry.builtin_revision);
-        let update = self.content_update(set, version, origin, builtin_revision)?;
-        self.apply_update(&update);
-        Ok(RuleSetWrite::CommitVersion(update))
-    }
-    fn parent_version(&self, set: &RuleSet) -> Result<Option<u32>, DecideRegistryCommandError> {
-        let mut parent = set.header.parent.as_deref();
-        let mut visited = BTreeSet::from([set.header.key.as_str()]);
-        let mut version = None;
-        while let Some(name) = parent {
-            let invalid_parent = || DecideRegistryCommandError::Snapshot {
-                source: BuildRuleSnapshotError::Tree {
-                    diagnostics: vec![set.diagnostic(
-                        rules::DiagnosticCode::Parent,
-                        "set.parent",
-                        "parent ancestry is missing, invalid, or cyclic",
-                    )],
-                },
-            };
-            let key: RuleSetKey = name.parse().map_err(|_| invalid_parent())?;
-            if !visited.insert(name) {
-                return Err(invalid_parent());
-            }
-            let entry = self.active(&key).map_err(|_| invalid_parent())?;
-            version.get_or_insert(entry.current.version);
-            parent = entry.current.set.header.parent.as_deref();
-        }
-        Ok(version)
-    }
-    fn content_update(
-        &self,
-        set: RuleSet,
-        version: u32,
-        origin: RuleOrigin,
-        builtin_revision: Option<u32>,
-    ) -> Result<RuleSetUpdate, DecideRegistryCommandError> {
-        let key: RuleSetKey = set
-            .header
-            .key
-            .parse()
-            .context(command_error::IdentitySnafu)?;
-        let old = self.sets.get(&key);
-        let parent_version = self.parent_version(&set)?;
-        let enabled = old
-            .filter(|entry| entry.deletion == RuleSetDeletion::Active)
-            .map_or(Enablement::Enabled, |entry| entry.current.enabled);
-        let sibling_order = match old {
-            Some(entry) => entry.current.sibling_order,
-            None if origin == RuleOrigin::Builtin => 0,
-            None => i64::try_from(self.installed_sets().len().max(FIRST_USER_ROOT_ORDER))
-                .context(command_error::SiblingOrderOverflowSnafu)?,
-        };
-        Ok(RuleSetUpdate {
-            key,
-            revision: RuleSetVersion {
-                version,
-                content: set.content.clone(),
-                header: Some(set.header.clone()),
-                parent_version,
-                note: None,
-                created_utc_ms: None,
-            },
-            set,
-            origin,
-            expected: old.map_or(ExpectedRuleVersion::Absent, |entry| {
-                ExpectedRuleVersion::Version(entry.current.version)
-            }),
-            enabled,
-            sibling_order,
-            builtin_revision,
-            deletion: RuleSetDeletion::Active,
-        })
-    }
-    fn metadata(
-        &mut self,
-        key: &RuleSetKey,
-        enabled: Option<Enablement>,
-        deletion: RuleSetDeletion,
-    ) -> Result<RuleSetUpdate, DecideRegistryCommandError> {
-        let old = self.active(key)?;
-        let version = old
-            .current
-            .version
-            .checked_add(1)
-            .ok_or(DecideRegistryCommandError::RevisionOverflow)?;
-        let mut revision = old
-            .versions
-            .get(&old.current.version)
-            .ok_or(DecideRegistryCommandError::MissingRevision)?
-            .clone();
-        revision.version = version;
-        revision.header = Some(old.current.set.header.clone());
-        revision.created_utc_ms = None;
-        revision.note = Some("rule-set state changed".into());
-        let update = RuleSetUpdate {
-            key: key.clone(),
-            set: old.current.set.clone(),
-            revision,
-            origin: old.origin,
-            expected: ExpectedRuleVersion::Version(old.current.version),
-            // Absent metadata edits retain the persisted values.
-            enabled: enabled.unwrap_or(old.current.enabled),
-            sibling_order: old.current.sibling_order,
-            builtin_revision: old.builtin_revision,
-            deletion,
-        };
-        self.apply_update(&update);
-        Ok(update)
-    }
-    fn apply_update(&mut self, update: &RuleSetUpdate) {
-        let mut versions = self
-            .sets
-            .remove(&update.key)
-            .map_or_else(BTreeMap::new, |entry| entry.versions);
-        versions.insert(update.revision.version, update.revision.clone());
-        self.sets.insert(
-            update.key.clone(),
-            RuleSetState {
-                current: InstalledSet {
-                    set: update.set.clone(),
-                    version: update.revision.version,
-                    enabled: update.enabled,
-                    sibling_order: update.sibling_order,
-                },
-                origin: update.origin,
-                builtin_revision: update.builtin_revision,
-                deletion: update.deletion,
-                versions,
-            },
-        );
     }
 }
 

@@ -700,7 +700,7 @@ mod tests {
             &changed,
             ParseContext {
                 origin: RuleOrigin::Builtin,
-                references: &shell.core().state().references,
+                references: shell.core().state().references(),
             },
         )
         .expect("changed builtin");

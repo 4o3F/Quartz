@@ -5,7 +5,7 @@ fn stale_notice_does_not_open_a_pane_and_opening_an_editor_clears_it() {
     assert!(!editor.is_open());
     let _ = editor.open_edit(
         "user.example".into(),
-        wire::rules::RuleKind::Classification,
+        wire::rules::AuthoredRuleKind::Classification,
         3,
     );
     assert!(editor.is_open());
@@ -47,7 +47,7 @@ fn privacy_draft_matches_selected_subject_and_requires_editor_save() {
         assert!(matches!(
             session.mode,
             RuleEditorMode::CreateNew {
-                kind: wire::rules::RuleKind::Privacy,
+                kind: wire::rules::AuthoredRuleKind::Privacy,
                 ..
             }
         ));
@@ -59,7 +59,7 @@ use quartz_schema::{
     RuleSetVersion,
     query::QueryVersions,
     rules::{
-        RuleDiagnostic, RuleDiagnosticLocation, RuleKind, RuleSetCounts, RuleSetNode,
+        AuthoredRuleKind, RuleDiagnostic, RuleDiagnosticLocation, RuleSetCounts, RuleSetNode,
         RuleSetSource, RuleSetsTreeResponse, RulesPreviewResponse, RulesTextExportResponse,
         RulesTextValidateResponse,
     },
@@ -85,7 +85,7 @@ fn sample_tree() -> RuleTree {
     };
     let responses = vec![
         RuleSetsTreeResponse {
-            kind: RuleKind::Classification,
+            kind: AuthoredRuleKind::Classification,
             effective_version: "c1".to_owned(),
             nodes: vec![
                 make_node("builtin.classification", None, RuleSetSource::Builtin),
@@ -99,7 +99,7 @@ fn sample_tree() -> RuleTree {
             truncated: false,
         },
         RuleSetsTreeResponse {
-            kind: RuleKind::Extraction,
+            kind: AuthoredRuleKind::Extraction,
             effective_version: "e1".to_owned(),
             nodes: vec![make_node(
                 "builtin.extraction",
@@ -110,7 +110,7 @@ fn sample_tree() -> RuleTree {
             truncated: false,
         },
         RuleSetsTreeResponse {
-            kind: RuleKind::Privacy,
+            kind: AuthoredRuleKind::Privacy,
             effective_version: "p1".to_owned(),
             nodes: vec![make_node("builtin.privacy", None, RuleSetSource::Builtin)],
             versions: QueryVersions("v1".to_owned()),
@@ -130,25 +130,35 @@ fn protocol_error(kind: ErrorKind) -> LoadDataError {
 fn templates_for_every_rule_kind_include_set_header_key_kind_and_parent() {
     let cases = [
         (
-            RuleKind::Classification,
+            AuthoredRuleKind::Classification,
             "classification",
             Some("builtin.classification"),
             "category = \"builtin:development\"",
         ),
         (
-            RuleKind::Extraction,
+            AuthoredRuleKind::Extraction,
             "extraction",
             Some("builtin.extraction"),
             "pattern =",
         ),
         (
-            RuleKind::Privacy,
+            AuthoredRuleKind::Privacy,
             "privacy",
             Some("builtin.privacy"),
             "preset = \"title_hidden\"",
         ),
-        (RuleKind::Classification, "classification", None, "[[rule]]"),
-        (RuleKind::PolicyCheck, "policy_check", None, "predicate ="),
+        (
+            AuthoredRuleKind::Classification,
+            "classification",
+            None,
+            "[[rule]]",
+        ),
+        (
+            AuthoredRuleKind::PolicyCheck,
+            "policy_check",
+            None,
+            "predicate =",
+        ),
     ];
     for (kind, kind_str, parent, body_marker) in cases {
         let text = template_for_kind("user.sample", kind, parent);
@@ -161,7 +171,7 @@ fn templates_for_every_rule_kind_include_set_header_key_kind_and_parent() {
             None => assert!(!text.contains("parent =")),
         }
         assert!(text.contains(body_marker));
-        if kind == RuleKind::Classification {
+        if kind == AuthoredRuleKind::Classification {
             assert!(text.contains(
                 "# { field = \"web.domain\", op = \"domain_suffix\", value = \"github.com\" },"
             ));
@@ -170,7 +180,7 @@ fn templates_for_every_rule_kind_include_set_header_key_kind_and_parent() {
 
     let child = override_child_template(
         "user.override-vscode",
-        RuleKind::Classification,
+        AuthoredRuleKind::Classification,
         "builtin.classification",
         "builtin.classification/vscode",
     );
@@ -186,7 +196,11 @@ fn templates_for_every_rule_kind_include_set_header_key_kind_and_parent() {
 #[test]
 fn late_validation_result_for_older_buffer_generation_is_ignored() {
     let mut editor = RuleEditor::new();
-    let export_effect = editor.open_edit("user.tweaks".to_owned(), RuleKind::Classification, 2);
+    let export_effect = editor.open_edit(
+        "user.tweaks".to_owned(),
+        AuthoredRuleKind::Classification,
+        2,
+    );
     let RuleEditorEffect::ExportText {
         generation: load_gen,
         ..
@@ -270,7 +284,7 @@ fn preview_is_disabled_while_validation_diagnostics_exist() {
     let tree = sample_tree();
     let initial = editor.open_override_child(
         "builtin.classification".to_owned(),
-        RuleKind::Classification,
+        AuthoredRuleKind::Classification,
         "vscode",
         "builtin.classification/vscode".to_owned(),
         Some(&tree),
@@ -301,7 +315,7 @@ fn preview_is_disabled_while_validation_diagnostics_exist() {
     let RuleEditorEffect::ScheduleValidate { generation: gen2 } =
         editor.set_text(template_for_kind(
             "user.override-vscode",
-            RuleKind::Classification,
+            AuthoredRuleKind::Classification,
             Some("builtin.classification"),
         ))
     else {
@@ -366,7 +380,7 @@ fn stale_save_error_maps_to_reload_notice() {
         ..
     } = editor.open_edit(
         "user.local.classification".to_owned(),
-        RuleKind::Classification,
+        AuthoredRuleKind::Classification,
         3,
     )
     else {
@@ -380,7 +394,7 @@ fn stale_save_error_maps_to_reload_notice() {
         Ok(RulesTextExportResponse {
             text: template_for_kind(
                 "user.local.classification",
-                RuleKind::Classification,
+                AuthoredRuleKind::Classification,
                 Some("builtin.classification"),
             ),
             versions: QueryVersions("v1".to_owned()),
@@ -437,7 +451,7 @@ fn stale_save_error_maps_to_reload_notice() {
             RulesTextExportResponse {
                 text: template_for_kind(
                     "user.local.classification",
-                    RuleKind::Classification,
+                    AuthoredRuleKind::Classification,
                     Some("builtin.classification"),
                 ),
                 versions: QueryVersions("v2".to_owned()),
@@ -453,7 +467,7 @@ fn stale_save_error_maps_to_reload_notice() {
 fn leaving_dirty_editor_requires_inline_confirmation() {
     let mut editor = RuleEditor::new();
     let tree = sample_tree();
-    editor.open_new(RuleKind::Classification, Some(&tree));
+    editor.open_new(AuthoredRuleKind::Classification, Some(&tree));
     assert!(!editor.is_dirty());
     assert_eq!(
         editor.request_leave(LeaveTarget::CloseEditor),
@@ -461,7 +475,7 @@ fn leaving_dirty_editor_requires_inline_confirmation() {
     );
     assert!(!editor.is_open());
 
-    editor.open_new(RuleKind::Classification, Some(&tree));
+    editor.open_new(AuthoredRuleKind::Classification, Some(&tree));
     let _ = editor.set_text("modified rule text".to_owned());
     assert!(editor.is_dirty());
     assert_eq!(
@@ -493,7 +507,7 @@ fn leaving_dirty_editor_requires_inline_confirmation() {
     );
     assert!(!editor.is_open());
 
-    editor.open_new(RuleKind::Classification, None);
+    editor.open_new(AuthoredRuleKind::Classification, None);
     let _ = editor.set_text("unsaved rules".into());
     assert_eq!(
         editor.request_leave(LeaveTarget::OpenNewRuleSet),
@@ -551,20 +565,20 @@ fn new_rule_set_key_must_start_with_user_prefix_and_be_non_empty() {
 #[test]
 fn create_mode_parent_picker_and_save_flow_work_with_base_version_zero() {
     let tree = sample_tree();
-    let parents = valid_parents_for_kind(&tree, RuleKind::Classification);
+    let parents = valid_parents_for_kind(&tree, AuthoredRuleKind::Classification);
     assert_eq!(parents.len(), 2);
     assert_eq!(parents.first().expect("root parent").depth, 0);
     assert!(parents.iter().all(|p| p.key.contains("classification")));
     assert!(VALIDATE_DEBOUNCE_DELAY > Duration::ZERO);
 
     let mut editor = RuleEditor::new();
-    editor.open_new(RuleKind::Classification, Some(&tree));
+    editor.open_new(AuthoredRuleKind::Classification, Some(&tree));
     assert_eq!(
         editor.submit_save(Some(&tree)),
         RuleEditorEffect::None,
         "default user. key without slug cannot save"
     );
-    let _ = editor.set_new_kind(RuleKind::Privacy, Some(&tree));
+    let _ = editor.set_new_kind(AuthoredRuleKind::Privacy, Some(&tree));
     let _ = editor.set_new_parent(Some("builtin.privacy".to_owned()), Some(&tree));
     let _ = editor.set_new_parent(Some("builtin.classification".to_owned()), Some(&tree));
     assert!(matches!(
@@ -614,7 +628,7 @@ fn create_mode_parent_picker_and_save_flow_work_with_base_version_zero() {
 #[test]
 fn debug_output_redacts_rule_text_and_diagnostic_codes_map_exhaustively() {
     let mut editor = RuleEditor::new();
-    editor.open_new(RuleKind::Privacy, None);
+    editor.open_new(AuthoredRuleKind::Privacy, None);
     let _ = editor.set_text("SECRET_RULE_MARKER".to_owned());
     let rendered = format!("{editor:?}");
     assert!(!rendered.contains("SECRET_RULE_MARKER"));
@@ -637,9 +651,11 @@ fn debug_output_redacts_rule_text_and_diagnostic_codes_map_exhaustively() {
 #[test]
 fn retry_load_and_export_failure_recover_cleanly() {
     let mut editor = RuleEditor::new();
-    let RuleEditorEffect::ExportText { generation, .. } =
-        editor.open_edit("user.tweaks".to_owned(), RuleKind::Classification, 1)
-    else {
+    let RuleEditorEffect::ExportText { generation, .. } = editor.open_edit(
+        "user.tweaks".to_owned(),
+        AuthoredRuleKind::Classification,
+        1,
+    ) else {
         panic!("export");
     };
     let _ = editor.apply_export_loaded(generation, Err(LoadDataError::InvalidData));
@@ -659,7 +675,7 @@ fn superseded_buffer_or_preview_generation_drops_preview_progress() {
     let tree = sample_tree();
     let initial = editor.open_override_child(
         "builtin.classification".to_owned(),
-        RuleKind::Classification,
+        AuthoredRuleKind::Classification,
         "vscode",
         "builtin.classification/vscode".to_owned(),
         Some(&tree),

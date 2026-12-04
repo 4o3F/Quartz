@@ -624,13 +624,35 @@ fn archive_preserves_annotation_and_persisted_rule_references_on_reload() {
     let state = fixture.store.rule_sets().load().expect("reload rules");
     let key = "user.category-reference".parse().expect("key");
     assert_eq!(
-        state.sets[&key].current.set.content,
-        before_rules.sets[&key].current.set.content
+        state
+            .sets()
+            .get(&key)
+            .expect("retained rule set")
+            .current
+            .set
+            .content,
+        before_rules
+            .sets()
+            .get(&key)
+            .expect("retained rule set")
+            .current
+            .set
+            .content
     );
     let RuleBody::Classification {
         category: reference,
         ..
-    } = &state.sets[&key].current.set.content.rule[0].body
+    } = &state
+        .sets()
+        .get(&key)
+        .expect("retained rule set")
+        .current
+        .set
+        .content
+        .rule
+        .first()
+        .expect("classification rule")
+        .body
     else {
         panic!("classification rule expected")
     };

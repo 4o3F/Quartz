@@ -545,11 +545,8 @@ pub(super) fn classifier(overlays: &[&str]) -> classification::Classifier {
             None,
         );
     }
-    let mut registry = RuleRegistry::from_state(RegistryState {
-        references,
-        ..Default::default()
-    })
-    .expect("registry");
+    let mut registry = RuleRegistry::from_state(RegistryState::new(Default::default(), references))
+        .expect("registry");
     struct BuiltinSet {
         source: &'static str,
         revision: u32,
@@ -569,7 +566,7 @@ pub(super) fn classifier(overlays: &[&str]) -> classification::Classifier {
             builtin.source,
             ParseContext {
                 origin: RuleOrigin::Builtin,
-                references: &registry.state().references,
+                references: registry.state().references(),
             },
         )
         .expect("builtin");
@@ -590,7 +587,7 @@ pub(super) fn classifier(overlays: &[&str]) -> classification::Classifier {
             text,
             ParseContext {
                 origin: RuleOrigin::User,
-                references: &registry.state().references,
+                references: registry.state().references(),
             },
         )
         .expect("overlay");

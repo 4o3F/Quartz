@@ -20,7 +20,7 @@ pub use preview::{
 /// Rule families available to the editor and policy check selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RuleKind {
+pub enum AuthoredRuleKind {
     Classification,
     Extraction,
     Privacy,
@@ -37,7 +37,7 @@ pub enum RuleView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleSetsTreeRequest {
-    pub kind: RuleKind,
+    pub kind: AuthoredRuleKind,
 }
 /// Reads a current active rule set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,7 +209,7 @@ pub struct RuleSetNode {
 /// Complete family tree response; privacy effective_version is the historical deletion scope hash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleSetsTreeResponse {
-    pub kind: RuleKind,
+    pub kind: AuthoredRuleKind,
     pub effective_version: String,
     pub nodes: Vec<RuleSetNode>,
     pub versions: QueryVersions,

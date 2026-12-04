@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use gpui_kit::{Entity, Task, component::input::InputState};
-use quartz_schema::{query::UnclassifiedGroupBy, rules::RuleKind, topic::LocalDate};
+use quartz_schema::{query::UnclassifiedGroupBy, rules::AuthoredRuleKind, topic::LocalDate};
 
 use crate::{
     app::shell::{Page, pages::rules::view::RulesMenu, synced_input::SyncedInput},
@@ -48,7 +48,7 @@ impl RulesState {
     pub(in crate::app::shell) fn open_edit_rule_set(
         &mut self,
         key: String,
-        kind: RuleKind,
+        kind: AuthoredRuleKind,
         base_version: u32,
     ) -> RuleEditorEffect {
         self.close_rule_import_silently();
@@ -59,7 +59,7 @@ impl RulesState {
     pub(in crate::app::shell) fn open_override_child_rule_set(
         &mut self,
         parent: String,
-        kind: RuleKind,
+        kind: AuthoredRuleKind,
         rule_id: String,
         target: String,
     ) -> RuleEditorEffect {
@@ -82,7 +82,7 @@ impl RulesState {
 
     pub(in crate::app::shell) fn set_rule_editor_kind(
         &mut self,
-        kind: RuleKind,
+        kind: AuthoredRuleKind,
     ) -> RuleEditorEffect {
         self.rule_editor.set_new_kind(kind, self.rules.tree())
     }
@@ -100,7 +100,7 @@ impl RulesState {
         let default_kind = self
             .rules
             .selected_node()
-            .map_or(RuleKind::Classification, |node| node.kind);
+            .map_or(AuthoredRuleKind::Classification, |node| node.kind);
         self.rule_editor.open_new(default_kind, self.rules.tree());
     }
 

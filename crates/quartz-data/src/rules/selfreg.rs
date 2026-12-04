@@ -78,7 +78,7 @@ impl RegistryShell {
         let snapshot = self.snapshots().load();
         let existing = snapshot
             .state()
-            .sets
+            .sets()
             .values()
             .find(|entry| entry.current.set.header.precedent == Some(binding));
         let (mut set, base_version) = match existing {
@@ -117,7 +117,7 @@ impl RegistryShell {
             &set.canonical_text(),
             ParseContext {
                 origin: RuleOrigin::User,
-                references: &snapshot.state().references,
+                references: snapshot.state().references(),
             },
         )
         .context(prepare_precedent_error::ParseSnafu)?;
