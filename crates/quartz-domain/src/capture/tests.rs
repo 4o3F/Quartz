@@ -3863,3 +3863,96 @@ fn monitoring_input_retains_only_privacy_filtered_fields_and_committed_sequence_
     assert!(excluded.interval.is_none());
     assert!(!format!("{excluded:?}").contains("PRIVATE TITLE"));
 }
+
+#[test]
+fn discarded_browser_observation_requires_review_before_reopening_linked_intervals() {
+    let mut fixture = Fixture::active();
+    let stream = browser_stream(1, BrowserFamily::Chrome);
+    let _ = fixture.send(
+        at(5),
+        CaptureEvent::BrowserState {
+            stream,
+            snapshot: focused_tab_snapshot(Some("private.example"), "Private document"),
+        },
+    );
+    let observed = fixture.hook(
+        at(10),
+        browser_window(2, BrowserFamily::Chrome, "Private document - Google Chrome"),
+    );
+    let lost_web = web_opens(&observed)
+        .first()
+        .expect("linked web interval")
+        .id;
+    let monitoring = fixture.core.monitoring_input();
+    let debug = format!("{monitoring:?} {:?}", monitoring.foreground);
+    assert!(!debug.contains("Private document"));
+    assert!(!debug.contains("private.example"));
+
+    let discarded = fixture.send(
+        at(20),
+        CaptureEvent::BatchDiscarded(observed.batch.expect("observation batch")),
+    );
+    assert!(discarded.writes.is_empty());
+    let monitoring = fixture.core.monitoring_input();
+    assert!(monitoring.interval.is_none());
+    assert!(monitoring.foreground.is_none());
+
+    let browser_update = fixture.send(
+        at(25),
+        CaptureEvent::BrowserState {
+            stream,
+            snapshot: focused_tab_snapshot(Some("private.example"), "Private document"),
+        },
+    );
+    assert!(browser_update.writes.is_empty());
+
+    let reviewed = fixture.review(
+        at(30),
+        browser_window(2, BrowserFamily::Chrome, "Private document - Google Chrome"),
+    );
+    let reopened_web = web_opens(&reviewed)
+        .first()
+        .expect("reviewed web interval")
+        .id;
+    assert_ne!(reopened_web, lost_web);
+    assert!(web_closes(&reviewed).is_empty());
+    let observation = reviewed
+        .writes
+        .iter()
+        .position(|write| matches!(write, CaptureWrite::ObserveWindow { .. }))
+        .expect("window registration is re-emitted");
+    let foreground = reviewed
+        .writes
+        .iter()
+        .position(|write| matches!(write, CaptureWrite::OpenInterval(_)))
+        .expect("foreground interval is reopened");
+    let web = reviewed
+        .writes
+        .iter()
+        .position(|write| matches!(write, CaptureWrite::OpenWebInterval(_)))
+        .expect("web interval is reopened");
+    assert!(observation < foreground && foreground < web);
+    assert_eq!(
+        last_checkpoint(&reviewed).expect("checkpoint").web,
+        Some(reopened_web)
+    );
+    let monitoring = fixture.core.monitoring_input();
+    assert_eq!(
+        monitoring.required_batch,
+        reviewed.batch.expect("review batch").get()
+    );
+    assert_eq!(
+        monitoring
+            .foreground
+            .expect("retained foreground")
+            .domain
+            .as_deref(),
+        Some("private.example")
+    );
+
+    let shutdown = fixture.send(at(40), CaptureEvent::Shutdown);
+    assert_eq!(
+        web_closes(&shutdown),
+        vec![(reopened_web, at(40), WebEndReason::Shutdown)]
+    );
+}

@@ -7,10 +7,8 @@
 
 mod backlog;
 mod browser;
-mod components;
 mod core;
 mod deadlines;
-mod foreground;
 mod idle;
 mod ids;
 pub mod limits;

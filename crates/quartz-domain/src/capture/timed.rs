@@ -1,10 +1,8 @@
 //! Persistable timed policy and foreground-scoped idle grants.
 
 use super::{
-    AdvanceTimeError, AppIdentity, ExceptionGrant, IdleException, PrivacyMode, Timestamp,
-    UtcInstant, limits,
+    AdvanceTimeError, AppIdentity, ExceptionGrant, IdleException, PrivacyMode, UtcInstant, limits,
 };
-use std::collections::BTreeMap;
 
 /// Persisted policy identities, independent of scheduler-only slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -64,7 +62,7 @@ impl TimedState {
         }
         Ok(self)
     }
-    fn grant(&self, foreground: Option<&AppIdentity>) -> Option<ExceptionGrant> {
+    pub(super) fn grant(&self, foreground: Option<&AppIdentity>) -> Option<ExceptionGrant> {
         let kind = match &self.policy {
             TimedPolicy::KeepTiming => IdleException::KeepTiming,
             TimedPolicy::AppExemption(app) if foreground == Some(app) => IdleException::AppExempt,
@@ -82,62 +80,4 @@ impl TimedState {
 pub(super) enum GrantEvidence {
     Live,
     Restored,
-}
-#[derive(Debug)]
-struct ActiveState {
-    state: TimedState,
-    evidence: GrantEvidence,
-}
-#[derive(Debug, Default)]
-pub(super) struct TimedStates(BTreeMap<TimedPolicyKind, ActiveState>);
-impl TimedStates {
-    pub(super) fn active(&self) -> Vec<TimedState> {
-        self.0
-            .values()
-            .filter(|active| {
-                matches!(
-                    active.state.policy,
-                    TimedPolicy::Pause | TimedPolicy::Privacy(_) | TimedPolicy::KeepTiming
-                )
-            })
-            .map(|active| active.state.clone())
-            .collect()
-    }
-    pub(super) fn install(&mut self, state: TimedState, evidence: GrantEvidence) {
-        self.0
-            .insert(state.owner(), ActiveState { state, evidence });
-    }
-    pub(super) fn remove(&mut self, owner: TimedPolicyKind) {
-        self.0.remove(&owner);
-    }
-    pub(super) fn privacy(&self, now: Timestamp) -> Option<PrivacyMode> {
-        self.0
-            .get(&TimedPolicyKind::Privacy)
-            .and_then(|active| match active.state.policy {
-                TimedPolicy::Privacy(mode)
-                    if active.state.started <= now.utc && now.utc < active.state.until =>
-                {
-                    Some(mode)
-                }
-                _ => None,
-            })
-    }
-    pub(super) fn grants(
-        &self,
-        now: Timestamp,
-        foreground: Option<&AppIdentity>,
-    ) -> Vec<ExceptionGrant> {
-        self.0
-            .values()
-            .filter(|active| {
-                active.state.started <= now.utc
-                    && now.utc < active.state.until
-                    && !matches!(
-                        (&active.state.policy, active.evidence),
-                        (TimedPolicy::Audible(_), GrantEvidence::Restored)
-                    )
-            })
-            .filter_map(|active| active.state.grant(foreground))
-            .collect()
-    }
 }
