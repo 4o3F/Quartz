@@ -345,6 +345,9 @@ pub(super) fn decide(
             },
         ]),
         UserAction::JudgeAllow { precedent, .. } => {
+            if let PrecedentChoice::New(precedent) = precedent {
+                state.validate_precedent_text(&target.object, &precedent.text)?;
+            }
             check_precedent(state, target, precedent)?;
             Ok(vec![Event::JudgedAllow {
                 metadata,

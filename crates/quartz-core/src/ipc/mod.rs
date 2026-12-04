@@ -41,6 +41,6 @@ pub fn start_registry(services: &Services) -> registry::RegistryHandle {
         services.ui.clone(),
         services.browser_streams.clone(),
         services.browser.clone(),
-        Some(services.selfreg.clone()),
+        services.selfreg.clone(),
     )
 }

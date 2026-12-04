@@ -369,7 +369,7 @@ impl Connection {
                 }
                 Action::Selfreg { id, call } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
-                        call.submit(Some(&self.services.selfreg))
+                        call.submit(&self.services.selfreg)
                             .map(PendingReply::Selfreg)
                     })
                 }

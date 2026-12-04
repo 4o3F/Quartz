@@ -1569,3 +1569,55 @@ fn precedent_limits_count_characters_and_encoded_bytes_per_generation() {
         .validate_precedent_text(&object(1), &"界".repeat(2000))
         .expect("new generation budget");
 }
+
+#[test]
+fn decide_rejects_precedent_above_character_limit() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 1);
+    harness.send(1, SignalKind::ReportSuspected, 2);
+    let command = harness.command(UserAction::JudgeAllow {
+        target: harness.target(1),
+        precedent: PrecedentChoice::New(precedent(1000, &"界".repeat(2001))),
+    });
+    assert_eq!(
+        decide(&harness.state, &command, &context(3)),
+        Err(JudgmentError::PrecedentTextTooLong.into())
+    );
+}
+
+#[test]
+fn decide_rejects_precedent_above_generation_budget() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 1);
+    for i in 0..21 {
+        harness.send(1, SignalKind::ReportSuspected, 10 + i * 2);
+        harness.allow(
+            1,
+            PrecedentChoice::New(precedent(
+                1000 + i as u64,
+                &format!("{i:04}{}", "\x01".repeat(1996)),
+            )),
+            11 + i * 2,
+        );
+    }
+    harness.send(1, SignalKind::ReportSuspected, 60);
+    let boundary = format!("{}aaaa", "\x01".repeat(814));
+    let command = harness.command(UserAction::JudgeAllow {
+        target: harness.target(1),
+        precedent: PrecedentChoice::New(precedent(2000, &(boundary.clone() + "a"))),
+    });
+    assert_eq!(
+        decide(&harness.state, &command, &context(61)),
+        Err(JudgmentError::PrecedentBudgetExceeded.into())
+    );
+    harness.allow(1, PrecedentChoice::New(precedent(2000, &boundary)), 62);
+    harness.send(1, SignalKind::ReportSuspected, 63);
+    harness.allow(
+        1,
+        PrecedentChoice::Existing(PrecedentId::new(request(2000))),
+        64,
+    );
+    assert_eq!(replay(&harness.events).expect("replay"), harness.state);
+}

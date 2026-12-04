@@ -1,7 +1,7 @@
-use super::{PendingCall, ReadRequest, error};
+use super::{PendingCall, ReadRequest};
 use crate::core::app::selfreg::calls::{focus, policy, signal};
 use crate::core::app::{SelfregPort, selfreg::toast::Activation};
-use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_protocol::ProtocolError;
 
 /// Decoded self-regulation operation, including toast handoffs through `ui.open`.
 #[derive(Debug)]
@@ -16,11 +16,7 @@ pub enum IpcCall {
 }
 
 impl IpcCall {
-    pub(in crate::ipc) fn submit(
-        self,
-        port: Option<&SelfregPort>,
-    ) -> Result<PendingCall, ProtocolError> {
-        let port = port.ok_or_else(|| error(ErrorKind::Busy))?;
+    pub(in crate::ipc) fn submit(self, port: &SelfregPort) -> Result<PendingCall, ProtocolError> {
         match self {
             Self::Read(request) => port.read(request).map(PendingCall::Read),
             Self::Focus(request) => port.focus(request).map(PendingCall::Focus),

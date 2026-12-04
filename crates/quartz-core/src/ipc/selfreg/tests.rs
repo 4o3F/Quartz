@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::app::SelfregPort;
 use crate::ipc::{
     ConnectionSession, StatusPublisher,
     session::{Action, AllowedRoles},
@@ -431,7 +432,6 @@ fn ready(role: Role) -> ConnectionSession {
 
 #[tokio::test]
 async fn request_fixtures_reach_the_correct_port_and_preserve_errors() {
-    use crate::core::app::SelfregPort;
     use quartz_protocol::OpFamily;
     let fixtures: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../quartz-protocol/tests/fixtures/selfreg-requests.json"
@@ -531,7 +531,7 @@ async fn request_fixtures_reach_the_correct_port_and_preserve_errors() {
             },
         };
         let response = call
-            .submit(Some(&port))
+            .submit(&port)
             .unwrap_or_else(|error| panic!("{name}: {error:?}"))
             .receive(id)
             .await;
@@ -546,7 +546,7 @@ async fn request_fixtures_reach_the_correct_port_and_preserve_errors() {
         assert_eq!(
             crate::ipc::test_support::selfreg(op, body)
                 .expect("decoded request")
-                .submit(None)
+                .submit(&SelfregPort::unavailable())
                 .err(),
             Some(ProtocolError::new(ErrorKind::Busy)),
             "{name}"
@@ -612,7 +612,7 @@ async fn toast_reply_preserves_accepted_wire_bytes_and_unavailable_port_is_busy(
         "action=open_adjudicate&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7"
     })).expect("toast activation");
     assert_eq!(
-        call.submit(None).err(),
+        call.submit(&SelfregPort::unavailable()).err(),
         Some(ProtocolError::new(ErrorKind::Busy))
     );
 }

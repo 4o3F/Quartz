@@ -186,6 +186,7 @@ pub struct Store {
     directory: DataDirectory,
     pub(crate) writer: SqliteConnection,
     reader: Option<ReadOnlyStore>,
+    write_wait_limit: std::time::Duration,
     pending_effects: versions::TxEffects,
 }
 impl std::fmt::Debug for Store {
@@ -358,6 +359,7 @@ impl Store {
             directory: directory.clone(),
             writer,
             reader: Some(reader),
+            write_wait_limit: std::time::Duration::MAX,
             pending_effects: versions::TxEffects::default(),
         })
     }
@@ -721,11 +723,12 @@ impl From<diesel::result::Error> for LoadDeviceIdError {
     }
 }
 impl Store {
-    /// Bound SQLite lock waits by the current operation or shutdown budget.
-    pub fn limit_write_wait(&mut self, remaining: std::time::Duration) {
+    /// Bound SQLite lock waits by the current budget and return the previous limit.
+    pub fn limit_write_wait(&mut self, remaining: std::time::Duration) -> std::time::Duration {
         const NORMAL_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
         self.writer
             .set_busy_timeout(remaining.min(NORMAL_LOCK_WAIT));
+        std::mem::replace(&mut self.write_wait_limit, remaining)
     }
     pub fn installation_id(&mut self, proposed: &str) -> Result<String, LoadDeviceIdError> {
         self.write(|tx| {

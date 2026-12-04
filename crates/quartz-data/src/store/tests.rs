@@ -1596,3 +1596,25 @@ fn leaf_sql_codes_match_original_schema_codes() {
     check!(RuleSetKind { Classification = 1, Extraction = 2, Privacy = 3, Precedent = 4, PolicyCheck = 5 });
     check!(RuleSetSource { Builtin = 1, User = 2 });
 }
+
+#[test]
+fn write_wait_limit_returns_previous_limit_and_bounds_sqlite_timeout() {
+    #[derive(diesel::QueryableByName)]
+    struct BusyTimeout {
+        #[diesel(sql_type = Integer)]
+        timeout: i32,
+    }
+    let directory = tempfile::tempdir().expect("temporary data directory");
+    let mut store = Store::open(&DataDirectory::new(directory.path())).expect("open store");
+    let limit = std::time::Duration::from_millis(123);
+    assert_eq!(store.limit_write_wait(limit), std::time::Duration::MAX);
+    let timeout = diesel::sql_query("PRAGMA busy_timeout")
+        .get_result::<BusyTimeout>(&mut store.writer)
+        .expect("read limited timeout");
+    assert_eq!(timeout.timeout, 123);
+    assert_eq!(store.limit_write_wait(std::time::Duration::MAX), limit);
+    let timeout = diesel::sql_query("PRAGMA busy_timeout")
+        .get_result::<BusyTimeout>(&mut store.writer)
+        .expect("read normal timeout");
+    assert_eq!(timeout.timeout, 2000);
+}

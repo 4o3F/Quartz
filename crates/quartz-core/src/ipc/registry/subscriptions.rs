@@ -19,7 +19,7 @@ use tokio::sync::{oneshot, watch};
 pub(super) const RECONCILE_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub(super) struct SubscriptionReconciler {
-    selfreg: Option<crate::core::app::SelfregPort>,
+    selfreg: crate::core::app::SelfregPort,
     selfreg_updates: watch::Receiver<()>,
     selfreg_in_flight: FuturesUnordered<SelfregFlight>,
     selfreg_dirty: bool,
@@ -100,14 +100,11 @@ enum Event {
 
 impl SubscriptionReconciler {
     pub(super) fn new(
-        selfreg: Option<SelfregPort>,
+        selfreg: SelfregPort,
         versions: VersionPort,
         logical_date: quartz_schema::topic::LocalDate,
     ) -> Self {
-        let updates = selfreg
-            .as_ref()
-            .map(|port| port.changes())
-            .unwrap_or_else(|| watch::channel(()).1);
+        let updates = selfreg.changes();
         Self {
             selfreg,
             selfreg_updates: updates,
@@ -126,7 +123,7 @@ impl SubscriptionReconciler {
         let reconciliation = self.reconciliation;
         let selfreg_retry = self.selfreg_retry;
         ReconciliationEvent(tokio::select! {
-            changed = self.selfreg_updates.changed(), if self.selfreg.is_some() => {
+            changed = self.selfreg_updates.changed() => {
                 Event::SelfregChanged(changed.is_ok())
             }
             completed = self.selfreg_in_flight.next(), if !self.selfreg_in_flight.is_empty() => {
@@ -223,11 +220,7 @@ impl SubscriptionReconciler {
         let request = super::super::selfreg::ReadRequest::Snapshot(
             status.borrow().status.instance_id.clone(),
         );
-        let submitted = self
-            .selfreg
-            .as_ref()
-            .ok_or_else(|| quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Busy))
-            .and_then(|port| port.read(request));
+        let submitted = self.selfreg.read(request);
         self.selfreg_in_flight.push(Box::pin(async move {
             let result = match submitted {
                 Ok(reply) => reply

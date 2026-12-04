@@ -83,6 +83,7 @@ impl Store {
             directory,
             writer,
             reader: Some(ReadOnlyStore::connect_query(path)?),
+            write_wait_limit: std::time::Duration::MAX,
             pending_effects: TxEffects::default(),
         })
     }

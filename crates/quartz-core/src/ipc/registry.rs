@@ -112,7 +112,14 @@ impl RegistryHandle {
         browser_streams: BrowserStreamsHandle,
         browser: BrowserCapturePort,
     ) -> Self {
-        Self::start_with_selfreg(status, versions, ui, browser_streams, browser, None)
+        Self::start_with_selfreg(
+            status,
+            versions,
+            ui,
+            browser_streams,
+            browser,
+            crate::core::app::SelfregPort::unavailable(),
+        )
     }
     pub(crate) fn start_with_selfreg(
         status: watch::Receiver<PublishedStatus>,
@@ -120,7 +127,7 @@ impl RegistryHandle {
         ui: UiPort,
         browser_streams: BrowserStreamsHandle,
         browser: BrowserCapturePort,
-        selfreg: Option<crate::core::app::SelfregPort>,
+        selfreg: crate::core::app::SelfregPort,
     ) -> Self {
         let (mailbox, receiver) = mpsc::channel(REGISTRY_MAILBOX_CAPACITY);
         let handle = Self {
@@ -729,7 +736,7 @@ mod tests {
             let (_sender, receiver) = mpsc::channel(REGISTRY_MAILBOX_CAPACITY);
             let mut registry = ConnectionRegistry {
                 subscriptions: SubscriptionReconciler::new(
-                    None,
+                    crate::core::app::SelfregPort::unavailable(),
                     channel.port,
                     status.subscribe().borrow().logical_date(),
                 ),

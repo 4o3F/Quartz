@@ -751,12 +751,18 @@ async fn publication_busy_retries_the_latest_snapshot_without_disconnecting() {
 
 #[test]
 fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
-    fn apply(state: &mut ctdp::State, command: ctdp::Command) {
+    // Legacy chains predate the precedent budget that decide enforces. The fixture decides
+    // with short precedent texts, records the events, and replays them with the full legacy
+    // texts, the way older event logs load.
+    fn apply(state: &mut ctdp::State, log: &mut Vec<ctdp::Event>, command: ctdp::Command) {
         for event in ctdp::decide(state, &command, &context()).expect("decide") {
             *state = ctdp::apply(state, &event).expect("apply");
+            log.push(event);
         }
     }
     let mut snapshot = Snapshot::default();
+    let initial = snapshot.ctdp.clone();
+    let mut log = Vec::new();
     for n in 1..=4 {
         let mut sequence = n * 1000;
         for action in [
@@ -770,6 +776,7 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
             sequence += 1;
             apply(
                 &mut snapshot.ctdp,
+                &mut log,
                 ctdp::Command::User(ctdp::UserCommand {
                     request_uuid: request(sequence),
                     action,
@@ -780,6 +787,7 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
             sequence += 1;
             apply(
                 &mut snapshot.ctdp,
+                &mut log,
                 ctdp::Command::Signal(quartz_domain::selfreg::signal::Signal {
                     source: quartz_domain::selfreg::signal::SignalSource::User,
                     kind: quartz_domain::selfreg::signal::SignalKind::ReportSuspected,
@@ -799,13 +807,14 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
             sequence += 1;
             apply(
                 &mut snapshot.ctdp,
+                &mut log,
                 ctdp::Command::User(ctdp::UserCommand {
                     request_uuid: request(sequence),
                     action: ctdp::UserAction::JudgeAllow {
                         target,
                         precedent: ctdp::PrecedentChoice::New(ctdp::Precedent {
                             id: ctdp::PrecedentId::new(request(sequence)),
-                            text: format!("{:04}{}", index, "x".repeat(1996)),
+                            text: format!("{index:04}"),
                             machine_condition: None,
                         }),
                     },
@@ -813,6 +822,16 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
             );
         }
     }
+    snapshot.ctdp = log.into_iter().fold(initial, |state, mut event| {
+        if let ctdp::Event::JudgedAllow {
+            precedent: ctdp::PrecedentChoice::New(precedent),
+            ..
+        } = &mut event
+        {
+            precedent.text = format!("{}{}", precedent.text, "x".repeat(1996));
+        }
+        ctdp::apply(&state, &event).expect("replay")
+    });
     let mut data = Data::new();
     let snapshot = Arc::new(snapshot);
     let mut after = None;

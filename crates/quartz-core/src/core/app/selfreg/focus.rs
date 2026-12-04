@@ -512,13 +512,13 @@ impl Selfreg {
                         text,
                         machine_condition,
                     } => {
-                        validate_precedent_text(&current.ctdp, &target.object, text.as_str())?;
                         let precedent = ctdp::PrecedentChoice::New(ctdp::Precedent {
                             id: ctdp::PrecedentId::new(id.0.clone().into()),
                             text: text.as_str().to_owned(),
                             machine_condition: None,
                         });
                         if let Some(candidate) = machine_condition {
+                            validate_precedent_text(&current.ctdp, &target.object, text.as_str())?;
                             self.check_ticket(&mut loaded, rules, &r, context)?;
                             return Ok(Command::AllowWithRule {
                                 command: ctdp::UserCommand {
