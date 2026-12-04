@@ -1,7 +1,7 @@
 import { statesEqual } from "./state.js";
+import { PROTO_VERSION } from "./protocol.js";
 
 export const NATIVE_HOST_NAME = "dev.4o3f.quartz";
-export const PROTO_VERSION = 1;
 export const INITIAL_BACKOFF_MS = 1_000;
 export const MAX_BACKOFF_MS = 60_000;
 

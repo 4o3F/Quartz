@@ -5,11 +5,13 @@ import {
   buildBrowserState,
   capTitle,
   extractDomain,
+  statesEqual,
+} from "./state.js";
+import {
   INTERNAL_DOMAIN,
   LOCAL_FILE_DOMAIN,
   MAX_TITLE_UTF16_UNITS,
-  statesEqual,
-} from "./state.js";
+} from "./protocol.js";
 
 function assertEqual(actual, expected, label) {
   if (actual !== expected) {

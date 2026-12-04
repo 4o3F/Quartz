@@ -1,4 +1,91 @@
 {
+  "constants": {
+    "max_title_utf16_units": 4096,
+    "internal_domain": "(internal)",
+    "local_file_domain": "(local-file)",
+    "max_domain_len": 253,
+    "max_domain_label_len": 63,
+    "proto_version": 1
+  },
+  "messages": [
+    {
+      "name": "hello-chrome",
+      "id": 1,
+      "op": "browser.hello",
+      "body_json": "{\"profile_instance_id\":\"a286737e-3855-43cb-98ee-c366344372d0\",\"browser\":\"chrome\",\"proto\":{\"min\":1,\"max\":1}}",
+      "json": "{\"t\":\"req\",\"id\":1,\"op\":\"browser.hello\",\"body\":{\"profile_instance_id\":\"a286737e-3855-43cb-98ee-c366344372d0\",\"browser\":\"chrome\",\"proto\":{\"min\":1,\"max\":1}}}"
+    },
+    {
+      "name": "hello-edge",
+      "id": 2,
+      "op": "browser.hello",
+      "body_json": "{\"profile_instance_id\":\"a286737e-3855-43cb-98ee-c366344372d0\",\"browser\":\"edge\",\"proto\":{\"min\":1,\"max\":1}}",
+      "json": "{\"t\":\"req\",\"id\":2,\"op\":\"browser.hello\",\"body\":{\"profile_instance_id\":\"a286737e-3855-43cb-98ee-c366344372d0\",\"browser\":\"edge\",\"proto\":{\"min\":1,\"max\":1}}}"
+    },
+    {
+      "name": "hello-firefox",
+      "id": 3,
+      "op": "browser.hello",
+      "body_json": "{\"profile_instance_id\":\"a286737e-3855-43cb-98ee-c366344372d0\",\"browser\":\"firefox\",\"proto\":{\"min\":1,\"max\":1}}",
+      "json": "{\"t\":\"req\",\"id\":3,\"op\":\"browser.hello\",\"body\":{\"profile_instance_id\":\"a286737e-3855-43cb-98ee-c366344372d0\",\"browser\":\"firefox\",\"proto\":{\"min\":1,\"max\":1}}}"
+    },
+    {
+      "name": "state-plain-domain",
+      "id": 4,
+      "op": "browser.state",
+      "body_json": "{\"focused\":true,\"window\":{\"id\":7,\"state\":\"normal\"},\"tab\":{\"id\":91,\"domain\":\"example.com\",\"title\":\"Example\",\"title_status\":\"ok\",\"audible\":false}}",
+      "json": "{\"t\":\"req\",\"id\":4,\"op\":\"browser.state\",\"body\":{\"focused\":true,\"window\":{\"id\":7,\"state\":\"normal\"},\"tab\":{\"id\":91,\"domain\":\"example.com\",\"title\":\"Example\",\"title_status\":\"ok\",\"audible\":false}}}"
+    },
+    {
+      "name": "state-unicode-idn",
+      "id": 5,
+      "op": "browser.state",
+      "body_json": "{\"focused\":true,\"window\":{\"id\":7,\"state\":\"normal\"},\"tab\":{\"id\":91,\"domain\":\"xn--fsqu00a.xn--0zwm56d\",\"title\":\"例子\",\"title_status\":\"ok\",\"audible\":false}}",
+      "json": "{\"t\":\"req\",\"id\":5,\"op\":\"browser.state\",\"body\":{\"focused\":true,\"window\":{\"id\":7,\"state\":\"normal\"},\"tab\":{\"id\":91,\"domain\":\"xn--fsqu00a.xn--0zwm56d\",\"title\":\"例子\",\"title_status\":\"ok\",\"audible\":false}}}"
+    },
+    {
+      "name": "state-file",
+      "id": 6,
+      "op": "browser.state",
+      "body_json": "{\"focused\":true,\"window\":{\"id\":7,\"state\":\"fullscreen\"},\"tab\":{\"id\":91,\"domain\":\"(local-file)\",\"title\":\"notes.html\",\"title_status\":\"ok\",\"audible\":true}}",
+      "json": "{\"t\":\"req\",\"id\":6,\"op\":\"browser.state\",\"body\":{\"focused\":true,\"window\":{\"id\":7,\"state\":\"fullscreen\"},\"tab\":{\"id\":91,\"domain\":\"(local-file)\",\"title\":\"notes.html\",\"title_status\":\"ok\",\"audible\":true}}}"
+    },
+    {
+      "name": "state-about",
+      "id": 7,
+      "op": "browser.state",
+      "body_json": "{\"focused\":true,\"window\":{\"id\":7,\"state\":\"normal\"},\"tab\":{\"id\":91,\"domain\":\"(internal)\",\"title\":\"\",\"title_status\":\"empty\",\"audible\":false}}",
+      "json": "{\"t\":\"req\",\"id\":7,\"op\":\"browser.state\",\"body\":{\"focused\":true,\"window\":{\"id\":7,\"state\":\"normal\"},\"tab\":{\"id\":91,\"domain\":\"(internal)\",\"title\":\"\",\"title_status\":\"empty\",\"audible\":false}}}"
+    },
+    {
+      "name": "state-chrome-internal",
+      "id": 8,
+      "op": "browser.state",
+      "body_json": "{\"focused\":true,\"window\":{\"id\":7,\"state\":\"maximized\"},\"tab\":{\"id\":91,\"domain\":\"(internal)\",\"title\":\"Example\",\"title_status\":\"ok\",\"audible\":false}}",
+      "json": "{\"t\":\"req\",\"id\":8,\"op\":\"browser.state\",\"body\":{\"focused\":true,\"window\":{\"id\":7,\"state\":\"maximized\"},\"tab\":{\"id\":91,\"domain\":\"(internal)\",\"title\":\"Example\",\"title_status\":\"ok\",\"audible\":false}}}"
+    },
+    {
+      "name": "state-minimized",
+      "id": 9,
+      "op": "browser.state",
+      "body_json": "{\"focused\":false,\"window\":{\"id\":7,\"state\":\"minimized\"},\"tab\":null}",
+      "json": "{\"t\":\"req\",\"id\":9,\"op\":\"browser.state\",\"body\":{\"focused\":false,\"window\":{\"id\":7,\"state\":\"minimized\"},\"tab\":null}}"
+    },
+    {
+      "name": "state-unfocused",
+      "id": 10,
+      "op": "browser.state",
+      "body_json": "{\"focused\":false,\"window\":null,\"tab\":null}",
+      "json": "{\"t\":\"req\",\"id\":10,\"op\":\"browser.state\",\"body\":{\"focused\":false,\"window\":null,\"tab\":null}}"
+    },
+    {
+      "name": "state-no-tab",
+      "id": 11,
+      "op": "browser.state",
+      "body_json": "{\"focused\":true,\"window\":{\"id\":7,\"state\":\"normal\"},\"tab\":null}",
+      "json": "{\"t\":\"req\",\"id\":11,\"op\":\"browser.state\",\"body\":{\"focused\":true,\"window\":{\"id\":7,\"state\":\"normal\"},\"tab\":null}}"
+    }
+  ],
   "cases": [
     {
       "name": "plain-domain",

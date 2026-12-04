@@ -1,9 +1,11 @@
-export const MAX_TITLE_UTF16_UNITS = 4_096;
-export const INTERNAL_DOMAIN = "(internal)";
-export const LOCAL_FILE_DOMAIN = "(local-file)";
+import {
+  INTERNAL_DOMAIN,
+  LOCAL_FILE_DOMAIN,
+  MAX_DOMAIN_LABEL_LEN,
+  MAX_DOMAIN_LEN,
+  MAX_TITLE_UTF16_UNITS,
+} from "./protocol.js";
 
-const MAX_DOMAIN_LEN = 253;
-const MAX_DOMAIN_LABEL_LEN = 63;
 const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const VALID_WINDOW_STATES = new Set([
   "normal",
