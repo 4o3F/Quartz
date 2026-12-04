@@ -41,7 +41,7 @@ impl Sources {
         registry: &mut external::Registry<C>,
         now: i64,
     ) -> Result<Response, wire::ProtocolError> {
-        let source = |conn: &mut storage::SelfregTx<'_>, id: &wire::selfreg::ExternalSourceId| {
+        let source = |conn: &mut storage::SelfregDb<'_>, id: &wire::selfreg::ExternalSourceId| {
             conn.load_external_source(&id.to_string())
                 .map_err(internal)?
                 .filter(|s| s.deleted.is_none())

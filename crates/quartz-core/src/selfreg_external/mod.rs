@@ -199,13 +199,17 @@ impl<C: SecretProvider> Registry<C> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn list(
         &self,
-        connection: &mut storage::SelfregTx<'_>,
+        connection: &mut storage::SelfregDb<'_>,
         request: &wire::selfreg::SignalSourcesListRequest,
     ) -> Result<wire::selfreg::SignalSourcesListResponse, Error> {
         let limit = request.limit.map_or(100, |limit| limit.get().min(1000));
         let after = request.after.as_ref().map(ToString::to_string);
         let sources = connection.list_external_sources(after.as_deref(), limit + 1)?;
-        source_page(sources, version(connection)?, limit)
+        source_page(
+            sources,
+            u64::try_from(connection.last_event_id()?).map_err(|_| Error::InvalidRequest)?,
+            limit,
+        )
     }
     pub fn create(
         &mut self,
@@ -373,8 +377,12 @@ impl<C: SecretProvider> Registry<C> {
         now: AuthTime,
     ) -> Result<wire::selfreg::SelfregReceipt, Error> {
         connection.immediate(|connection| {
-            let verified: VerifiedSignal =
-                self.verify(connection, wire::Op::SignalHeartbeat, envelope, now)?;
+            let verified: VerifiedSignal = self.verify(
+                &mut connection.read(),
+                wire::Op::SignalHeartbeat,
+                envelope,
+                now,
+            )?;
             if let Some(receipt) = verified.previous_receipt(connection)? {
                 return Ok(receipt);
             }

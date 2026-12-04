@@ -254,7 +254,7 @@ impl SelfregRuntime {
             calls::signal::Request::Signal { op, envelope } => {
                 let verified = registry
                     .verify(
-                        &mut database.store.selfreg(),
+                        &mut database.store.selfreg().read(),
                         *op,
                         envelope,
                         crate::selfreg_external::AuthTime {

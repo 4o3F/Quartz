@@ -47,7 +47,7 @@ impl Harness {
                 let verified = self
                     .registry
                     .verify(
-                        &mut self.data.store.selfreg(),
+                        &mut self.data.store.selfreg().read(),
                         *op,
                         envelope,
                         external::AuthTime {
@@ -98,11 +98,10 @@ impl Harness {
 fn port(data: Arc<Mutex<Harness>>) -> SelfregPort {
     let read = data.clone();
     let signal = data.clone();
-    SelfregPort::test_external(
-        move |r| read.lock().expect("data").data.read(r),
-        move |r| signal.lock().expect("data").receive(r),
-        move |r| data.lock().expect("data").focus(r),
-    )
+    SelfregPort::test_builder(move |r| read.lock().expect("data").data.read(r))
+        .external(move |r| signal.lock().expect("data").receive(r))
+        .focus(move |r| data.lock().expect("data").focus(r))
+        .build()
 }
 fn signature(
     source: &serde_json::Value,

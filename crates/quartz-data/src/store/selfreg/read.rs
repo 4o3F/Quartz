@@ -20,9 +20,9 @@ use quartz_domain::selfreg::{
 };
 use std::collections::BTreeMap;
 
-/// Borrows a read-only connection for one response transaction.
+/// Read-only self-regulation operations on a borrowed connection.
 pub struct SelfregRead<'a> {
-    connection: &'a mut SqliteConnection,
+    pub(super) connection: &'a mut SqliteConnection,
 }
 impl std::fmt::Debug for SelfregRead<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -70,6 +70,15 @@ impl super::super::Store {
     }
 }
 impl SelfregRead<'_> {
+    pub fn load_external_source(
+        &mut self,
+        uuid: &str,
+    ) -> Result<Option<ExternalSourceRecord>, Error> {
+        super::load_external_source(self.connection, uuid)
+    }
+    pub fn suspect_target(&mut self, id: i64) -> Result<ctdp::JudgmentTarget, Error> {
+        super::suspect_target(self.connection, id)
+    }
     pub fn last_event_id(&mut self) -> Result<i64, Error> {
         super::last_event_id(self.connection)
     }

@@ -51,7 +51,7 @@ impl SelfregTestSupport for SelfregTx<'_> {
 }
 
 /// Counts rows in a fixture table.
-pub fn count(tx: &mut SelfregTx<'_>, table: &str) -> Result<i64, Error> {
+pub fn count(tx: &mut impl SelfregTestSupport, table: &str) -> Result<i64, Error> {
     tx.test_scalar(&format!("SELECT count(*) AS count FROM {table}"))
 }
 
@@ -91,5 +91,20 @@ impl crate::store::ReadOnlyStore {
                 }
             });
         counter
+    }
+}
+
+impl SelfregTestSupport for SelfregDb<'_> {
+    fn test_execute(&mut self, sql: &str) -> Result<(), Error> {
+        self.access.test_execute(sql)
+    }
+    fn test_scalar(&mut self, sql: &str) -> Result<i64, Error> {
+        self.access.test_scalar(sql)
+    }
+    fn test_texts(&mut self, sql: &str) -> Result<Vec<String>, Error> {
+        self.access.test_texts(sql)
+    }
+    fn test_request_source(&mut self, uuid: &str) -> Result<Option<i64>, Error> {
+        self.access.test_request_source(uuid)
     }
 }

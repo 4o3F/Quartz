@@ -112,27 +112,29 @@ impl Data {
         });
         data.store
             .selfreg()
-            .insert_external_source(&storage::ExternalSourceRecord {
-                id: 0,
-                uuid: id(20).to_string(),
-                name: "Sensor".to_owned(),
-                protected: Some(vec![7; 32]),
-                generation: 1,
-                scopes: storage::encode(&wire::selfreg::ExternalSourceScope {
-                    kinds: vec![wire::selfreg::ExternalSignalKind::Heartbeat],
-                    objects: vec![],
+            .immediate(|tx| {
+                tx.insert_external_source(&storage::ExternalSourceRecord {
+                    id: 0,
+                    uuid: id(20).to_string(),
+                    name: "Sensor".to_owned(),
+                    protected: Some(vec![7; 32]),
+                    generation: 1,
+                    scopes: storage::encode(&wire::selfreg::ExternalSourceScope {
+                        kinds: vec![wire::selfreg::ExternalSignalKind::Heartbeat],
+                        objects: vec![],
+                    })
+                    .expect("scopes"),
+                    rate: storage::encode(&wire::selfreg::ExternalSourceRate {
+                        max_requests: 10.try_into().expect("rate"),
+                        window_seconds: 60.try_into().expect("window"),
+                    })
+                    .expect("rate"),
+                    enabled: true,
+                    created: 0,
+                    rotated: None,
+                    last_seen: None,
+                    deleted: None,
                 })
-                .expect("scopes"),
-                rate: storage::encode(&wire::selfreg::ExternalSourceRate {
-                    max_requests: 10.try_into().expect("rate"),
-                    window_seconds: 60.try_into().expect("window"),
-                })
-                .expect("rate"),
-                enabled: true,
-                created: 0,
-                rotated: None,
-                last_seen: None,
-                deleted: None,
             })
             .expect("source");
         data
@@ -201,7 +203,7 @@ impl Data {
     }
 }
 fn port(data: Arc<Mutex<Data>>) -> SelfregPort {
-    SelfregPort::test_reader(move |request| data.lock().expect("data").read(request))
+    SelfregPort::test_builder(move |request| data.lock().expect("data").read(request)).build()
 }
 fn connection(
     port: SelfregPort,
@@ -620,13 +622,14 @@ async fn publication_busy_retries_the_latest_snapshot_without_disconnecting() {
     let data = Arc::new(Mutex::new(Data::new()));
     let shared = data.clone();
     let mut reads = 0;
-    let port = SelfregPort::test_reader(move |request| {
+    let port = SelfregPort::test_builder(move |request| {
         reads += 1;
         if reads == 2 {
             return Err(error(wire::ErrorKind::Busy));
         }
         shared.lock().expect("data").read(request)
-    });
+    })
+    .build();
     let status = StatusPublisher::new(wire::InstanceId("busy".to_owned()));
     let database = crate::query::dispatch::test_support::TestDatabase::start();
     let mut client =

@@ -76,36 +76,35 @@ fn policy_port(data: Arc<Mutex<Data>>, clock: Arc<AtomicI64>) -> SelfregPort {
     let write_data = data.clone();
     let read_clock = clock.clone();
     let write_clock = clock.clone();
-    SelfregPort::test_policy(
-        move |request| {
-            let mut data = read_data.lock().expect("data");
-            if let ReadRequest::Preview(request) = request {
-                if !data.enabled {
-                    return Err(error(wire::ErrorKind::SelfregDisabled));
-                }
-                return data
-                    .service
-                    .preview_policy(request, &now(read_clock.load(Ordering::Relaxed)))
-                    .map_err(protocol_error)
-                    .map(crate::query::selfreg_reads::ReadResponse::Preview);
+    SelfregPort::test_builder(move |request| {
+        let mut data = read_data.lock().expect("data");
+        if let ReadRequest::Preview(request) = request {
+            if !data.enabled {
+                return Err(error(wire::ErrorKind::SelfregDisabled));
             }
-            data.read(request)
-        },
-        move |request| {
-            write(
-                &mut write_data.lock().expect("data"),
-                request,
-                write_clock.load(Ordering::Relaxed),
-            )
-        },
-        move |request| {
-            evaluate(
-                &mut data.lock().expect("data"),
-                request,
-                clock.load(Ordering::Relaxed),
-            )
-        },
-    )
+            return data
+                .service
+                .preview_policy(request, &now(read_clock.load(Ordering::Relaxed)))
+                .map_err(protocol_error)
+                .map(crate::query::selfreg_reads::ReadResponse::Preview);
+        }
+        data.read(request)
+    })
+    .policy(move |request| {
+        write(
+            &mut write_data.lock().expect("data"),
+            request,
+            write_clock.load(Ordering::Relaxed),
+        )
+    })
+    .policy_evaluate(move |request| {
+        evaluate(
+            &mut data.lock().expect("data"),
+            request,
+            clock.load(Ordering::Relaxed),
+        )
+    })
+    .build()
 }
 fn version(data: &Arc<Mutex<Data>>) -> u64 {
     data.lock()

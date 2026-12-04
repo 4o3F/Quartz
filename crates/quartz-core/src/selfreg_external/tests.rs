@@ -144,7 +144,7 @@ impl Fixture {
         now: AuthTime,
     ) -> Result<VerifiedSignal, Error> {
         self.registry
-            .verify(&mut self.store.selfreg(), op, envelope, now)
+            .verify(&mut self.store.selfreg().read(), op, envelope, now)
     }
     fn heartbeat(
         &mut self,
@@ -372,7 +372,7 @@ fn disabled_deleted_unknown_and_corrupted_credentials_share_the_same_error() {
             .expect("load")
             .expect("source");
         source.protected = Some(vec![1, 2, 3]);
-        conn.update_external_source(&source)
+        conn.immediate(|tx| tx.update_external_source(&source))
             .expect("corrupt ciphertext");
     };
     let message = signed(
@@ -670,7 +670,10 @@ fn authenticated_proofs_cannot_be_used_after_rotation_or_scope_revocation() {
         state_version: wire::selfreg::SelfregVersion(0),
     };
     assert!(matches!(
-        verified.record(&mut fixture.store.selfreg(), &receipt),
+        fixture
+            .store
+            .selfreg()
+            .immediate(|tx| verified.record(tx, &receipt)),
         Err(Error::Rejected)
     ));
     let mut fixture = Fixture::new(100);
@@ -696,7 +699,10 @@ fn authenticated_proofs_cannot_be_used_after_rotation_or_scope_revocation() {
         .rotate(&mut fixture.store.selfreg(), &rotate, 1_001_000)
         .expect("rotate");
     assert!(matches!(
-        verified.record(&mut fixture.store.selfreg(), &receipt),
+        fixture
+            .store
+            .selfreg()
+            .immediate(|tx| verified.record(tx, &receipt)),
         Err(Error::Rejected)
     ));
 }

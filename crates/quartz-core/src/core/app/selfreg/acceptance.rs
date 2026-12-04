@@ -629,7 +629,7 @@ impl External {
         signed: &wire::selfreg::SignedSignal,
     ) -> Result<crate::selfreg_external::VerifiedSignal, crate::selfreg_external::Error> {
         self.registry.verify(
-            &mut h.data.store.selfreg(),
+            &mut h.data.store.selfreg().read(),
             wire::Op::SignalReport,
             signed,
             crate::selfreg_external::AuthTime {

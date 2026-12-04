@@ -213,7 +213,7 @@ impl std::io::Write for FrameBudget {
 impl<C: SecretProvider> Registry<C> {
     pub fn verify(
         &mut self,
-        connection: &mut storage::SelfregTx<'_>,
+        connection: &mut storage::read::SelfregRead<'_>,
         op: wire::Op,
         envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,

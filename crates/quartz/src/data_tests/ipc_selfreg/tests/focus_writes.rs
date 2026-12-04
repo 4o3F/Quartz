@@ -46,23 +46,22 @@ fn focus_port(data: Arc<Mutex<Data>>, clock: Arc<AtomicI64>) -> SelfregPort {
     let read_data = data.clone();
     let write_data = data.clone();
     let write_clock = clock.clone();
-    SelfregPort::test_focus(
-        move |request| read_data.lock().expect("data").read(request),
-        move |request| {
+    SelfregPort::test_builder(move |request| read_data.lock().expect("data").read(request))
+        .focus(move |request| {
             write(
                 &mut write_data.lock().expect("data"),
                 request,
                 write_clock.load(Ordering::Relaxed),
             )
-        },
-        move |request| {
+        })
+        .focus_preview(move |request| {
             preview(
                 &mut data.lock().expect("data"),
                 request,
                 clock.load(Ordering::Relaxed),
             )
-        },
-    )
+        })
+        .build()
 }
 fn version(data: &Arc<Mutex<Data>>) -> u64 {
     data.lock()

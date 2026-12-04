@@ -232,7 +232,7 @@ pub(super) fn active(
     }
 }
 fn target(
-    connection: &mut storage::SelfregTx<'_>,
+    connection: &mut storage::read::SelfregRead<'_>,
     value: &wire::selfreg::FocusSuspectRef,
 ) -> Result<ctdp::JudgmentTarget, Error> {
     let target = connection
@@ -360,7 +360,7 @@ impl Loaded {
             _ => false,
         };
         Self {
-            target: suspect.map(|suspect| target(connection, suspect)),
+            target: suspect.map(|suspect| target(&mut connection.read(), suspect)),
             dependencies: machine.then(|| connection.preview_dependencies()),
             ready,
         }
@@ -588,7 +588,7 @@ impl Selfreg {
                 actual: current.last_event_id,
             });
         }
-        let target = target(&mut store.selfreg(), &request.suspect)?;
+        let target = target(&mut store.selfreg().read(), &request.suspect)?;
         if !current
             .ctdp
             .pending(&target.object)

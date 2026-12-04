@@ -217,11 +217,21 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
         mono: MonoInstant::from_millis(1000),
     };
     registry
-        .verify(&mut store.selfreg(), wire::Op::SignalStart, &envelope, now)
+        .verify(
+            &mut store.selfreg().read(),
+            wire::Op::SignalStart,
+            &envelope,
+            now,
+        )
         .expect("E1 accepts CLI signature");
     envelope.body.push(' ');
     assert!(matches!(
-        registry.verify(&mut store.selfreg(), wire::Op::SignalStart, &envelope, now),
+        registry.verify(
+            &mut store.selfreg().read(),
+            wire::Op::SignalStart,
+            &envelope,
+            now
+        ),
         Err(external::Error::Rejected)
     ));
 }

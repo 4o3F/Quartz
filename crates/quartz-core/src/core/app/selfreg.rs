@@ -1,8 +1,3 @@
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "reserved for C1 selfreg integration")
-)]
-
 use super::deadlines::{DeadlineOccurrence, ProtocolDeadline};
 use crate::{
     rules::{
@@ -54,7 +49,10 @@ pub(crate) mod monitor;
 pub mod policy;
 #[cfg(not(any(test, feature = "test-support")))]
 pub(crate) mod policy;
+pub(in crate::core::app) mod port;
 mod recovery;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod toast;
 pub mod tray;
 
@@ -344,7 +342,7 @@ pub struct Selfreg {
 impl Selfreg {
     pub(super) fn deadlines(
         &self,
-        connection: &mut storage::SelfregTx<'_>,
+        connection: &mut storage::SelfregDb<'_>,
     ) -> Result<Vec<ProtocolDeadline>, Error> {
         let snapshot = self.snapshot()?;
         let mut deadlines = Vec::new();
