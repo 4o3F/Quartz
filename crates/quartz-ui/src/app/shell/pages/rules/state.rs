@@ -17,8 +17,8 @@ use crate::{
     app::shell::{Page, pages::rules::view::RulesMenu, synced_input::SyncedInput},
     model::{
         ClassificationRulePrefill, FlatTreeRow, LeaveDecision, LeaveTarget, MutationActivity,
-        RuleEditor, RuleEditorEffect, RuleImport, RuleTree, RulesEffect, RulesKeyAction, RulesPage,
-        RulesTab, TreeDirection, UnclassifiedEffect, UnclassifiedQueue,
+        RuleEditor, RuleEditorEffect, RuleTree, RulesEffect, RulesKeyAction, RulesPage, RulesTab,
+        TreeDirection, UnclassifiedEffect, UnclassifiedQueue,
     },
 };
 
@@ -37,9 +37,7 @@ pub(in crate::app::shell) struct RulesState {
     pub(super) rule_editor_gutter: Option<GutterDecorationCollection>,
     pub(super) rule_editor_error_background: Option<RangeDecorationCollection>,
     pub(super) rule_editor_validate_task: Option<Task<()>>,
-    pub(super) rule_import: RuleImport,
-    pub(super) rule_import_text_input: SyncedInput<Option<Entity<EditorState>>>,
-    pub(super) rule_import_validate_task: Option<Task<()>>,
+    pub(super) rule_import: super::rule_import::RuleImportPanel,
     pub(super) unclassified: UnclassifiedQueue,
     pub(super) unclassified_search_input: SyncedInput<Option<Entity<InputState>>>,
     pub(super) unclassified_query_task: Option<Task<()>>,
@@ -61,9 +59,7 @@ impl RulesState {
             rule_editor_gutter: None,
             rule_editor_error_background: None,
             rule_editor_validate_task: None,
-            rule_import: RuleImport::new(),
-            rule_import_text_input: Default::default(),
-            rule_import_validate_task: None,
+            rule_import: Default::default(),
             unclassified: UnclassifiedQueue::new(),
             unclassified_search_input: Default::default(),
             unclassified_query_task: None,
@@ -211,21 +207,11 @@ impl RulesState {
     }
 
     pub(in crate::app::shell) fn open_rule_import_now(&mut self) {
-        self.rule_import_validate_task = None;
         self.pending_leave_page = None;
         self.rule_import.open();
-        self.rule_import_text_input.mark_dirty();
     }
 
     pub(in crate::app::shell) fn close_rule_import_silently(&mut self) {
-        if self
-            .rule_import
-            .session()
-            .is_some_and(|session| session.importing == MutationActivity::Busy)
-        {
-            return;
-        }
-        self.rule_import_validate_task = None;
         self.rule_import.close();
     }
 
@@ -317,10 +303,7 @@ impl RulesState {
             session.saving == MutationActivity::Busy
                 || session.dirty == crate::model::rule_editor::DirtyState::Dirty
         });
-        let import_blocks = self
-            .rule_import
-            .session()
-            .is_some_and(|session| session.importing == MutationActivity::Busy);
+        let import_blocks = self.rule_import.busy();
         if editor_blocks || import_blocks {
             LeaveOutcome::BlockAndPrompt
         } else {
@@ -344,11 +327,7 @@ impl RulesState {
             }
         }
         if self.rule_import.is_open() {
-            if self
-                .rule_import
-                .session()
-                .is_some_and(|session| session.importing == MutationActivity::Busy)
-            {
+            if self.rule_import.busy() {
                 return false;
             }
             self.close_rule_import_silently();
@@ -440,7 +419,7 @@ mod tests {
         assert!(page.request_leave_page(Page::Today));
         assert!(!page.rule_editor.is_open());
         page.open_rule_import_now();
-        assert!(page.rule_import_text_input.is_dirty());
+        assert!(page.rule_import.input_is_dirty());
         assert!(page.request_leave_page(Page::SelfReg));
         assert!(!page.rule_import.is_open());
     }
@@ -469,7 +448,7 @@ mod tests {
             }),
         );
         assert!(matches!(
-            page.rule_import.submit_import(None),
+            page.rule_import.begin_import(None),
             RuleImportEffect::Import { .. }
         ));
         assert_eq!(

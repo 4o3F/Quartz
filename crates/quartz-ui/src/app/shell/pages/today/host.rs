@@ -112,7 +112,11 @@ impl Render for TodayLayer {
             let shared_mode = page.context.env.read(cx).mode;
             let shared_text_scale = page.context.env.read(cx).text_scale;
             let shared_placement = page.context.nav.read(cx).placement;
-            page.sync_annotation_inputs_if_needed(window, cx);
+            page.state.annotations.sync_annotation_inputs_if_needed(
+                page.context.env.read(cx).formatter,
+                window,
+                cx,
+            );
             page.sync_selection_inputs(window, cx);
             let tokens = shared_tokens;
             let ui = Widgets::new(&tokens, shared_mode, shared_text_scale);

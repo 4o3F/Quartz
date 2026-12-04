@@ -1,28 +1,31 @@
 use super::*;
 
-impl TodayScreen {
-    pub(in crate::app::shell::pages::today) fn render_annotation_editor_body(
+impl AnnotationPanel {
+    pub(super) fn render_annotation_editor_body(
         &self,
+        view: &AnnotationView<'_>,
         ui: &Widgets<'_>,
         draft: &AnnotationDraft,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Div {
         let space = &ui.metrics.space;
-        let busy = self.state.annotation_editor.mutating() == MutationActivity::Busy;
+        let busy = self.model.mutating() == MutationActivity::Busy;
         let is_dismissed = draft.mode.kind() == wire::annotations::AnnotationKind::DismissedAway;
 
         let mutation_banner = draft
             .mutation_error
             .as_ref()
-            .map(|notice| self.render_annotation_write_notice(ui, notice, cx));
+            .map(|notice| self.render_annotation_write_notice(view, ui, notice, cx));
 
-        let kind_section = self.render_kind_field(ui, draft, busy, cx);
-        let time_section = self.render_time_fields(ui, draft, busy, cx);
+        let kind_section = self.render_kind_field(view, ui, draft, busy, cx);
+        let time_section = self.render_time_fields(view, ui, draft, busy, cx);
 
         let category_section =
-            (!is_dismissed).then(|| self.render_category_picker(ui, draft, busy, cx));
-        let label_section = (!is_dismissed).then(|| self.render_label_field(ui, draft, busy, cx));
-        let note_section = (!is_dismissed).then(|| self.render_note_field(ui, draft, busy, cx));
+            (!is_dismissed).then(|| self.render_category_picker(view, ui, draft, busy, cx));
+        let label_section =
+            (!is_dismissed).then(|| self.render_label_field(view, ui, draft, busy, cx));
+        let note_section =
+            (!is_dismissed).then(|| self.render_note_field(view, ui, draft, busy, cx));
 
         let delete_confirm_banner = matches!(
             draft.mode,
@@ -31,7 +34,7 @@ impl TodayScreen {
                 ..
             }
         )
-        .then(|| self.render_delete_confirm_card(ui, busy, cx));
+        .then(|| self.render_delete_confirm_card(view, ui, busy, cx));
 
         div()
             .flex()
@@ -48,7 +51,7 @@ impl TodayScreen {
                     .map(|error| {
                         ui.field(
                             FieldOptions {
-                                error: Some(&self.format_validation_error(error, cx)),
+                                error: Some(&self.format_validation_error(view, error, cx)),
                                 ..Default::default()
                             },
                             div(),
@@ -63,14 +66,15 @@ impl TodayScreen {
             .children(delete_confirm_banner)
     }
 
-    pub(in crate::app::shell::pages::today) fn render_kind_field(
+    pub(super) fn render_kind_field(
         &self,
+        view: &AnnotationView<'_>,
         ui: &Widgets<'_>,
         draft: &AnnotationDraft,
         busy: bool,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -108,7 +112,7 @@ impl TodayScreen {
                     |next_kind| {
                         cx.listener(move |this, _, _, cx| {
                             if !busy {
-                                this.state.annotation_editor.set_kind(next_kind);
+                                this.state.annotations.set_kind(next_kind);
                                 cx.notify();
                             }
                         })
@@ -159,14 +163,15 @@ impl TodayScreen {
         }
     }
 
-    pub(in crate::app::shell::pages::today) fn render_time_fields(
+    pub(super) fn render_time_fields(
         &self,
+        view: &AnnotationView<'_>,
         ui: &Widgets<'_>,
         draft: &AnnotationDraft,
         busy: bool,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -185,7 +190,7 @@ impl TodayScreen {
                 } else {
                     range.end
                 };
-                render_readonly_endpoint(ui, &self.format_outside_endpoint(value, cx))
+                render_readonly_endpoint(ui, &self.format_outside_endpoint(view, value, cx))
                     .into_any_element()
             } else {
                 let content = annotation_input_content(ui, input, value, busy, true);
@@ -214,14 +219,14 @@ impl TodayScreen {
         };
         let start_control = endpoint(
             "annotation-start",
-            self.state.annotation_inputs.state.start.as_ref(),
+            self.inputs.state.start.as_ref(),
             &draft.start_input,
             draft.start_boundary,
             EndpointRole::Start,
         );
         let end_control = endpoint(
             "annotation-end",
-            self.state.annotation_inputs.state.end.as_ref(),
+            self.inputs.state.end.as_ref(),
             &draft.end_input,
             draft.end_boundary,
             EndpointRole::End,
@@ -229,14 +234,14 @@ impl TodayScreen {
 
         let start_fold = (draft.start_boundary == EndpointBoundary::InDay)
             .then(|| {
-                self.state
-                    .annotation_editor
+                self.model
                     .day_context()
                     .and_then(|ctx| {
                         ctx.fold_offsets_for_input(&draft.start_input, EndpointRole::Start)
                     })
                     .map(|(before, after)| {
                         self.render_fold_selector(
+                            view,
                             ui,
                             "annotation-start-fold",
                             EndpointRole::Start,
@@ -251,12 +256,12 @@ impl TodayScreen {
             .flatten();
         let end_fold = (draft.end_boundary == EndpointBoundary::InDay)
             .then(|| {
-                self.state
-                    .annotation_editor
+                self.model
                     .day_context()
                     .and_then(|ctx| ctx.fold_offsets_for_input(&draft.end_input, EndpointRole::End))
                     .map(|(before, after)| {
                         self.render_fold_selector(
+                            view,
                             ui,
                             "annotation-end-fold",
                             EndpointRole::End,
@@ -270,7 +275,7 @@ impl TodayScreen {
             })
             .flatten();
 
-        let error = time_error.map(|error| self.format_validation_error(error, cx));
+        let error = time_error.map(|error| self.format_validation_error(view, error, cx));
         ui.field(
             FieldOptions {
                 label: Some(&shell_formatter.text(Msg::TodayAnnotationsEditorTimeRange)),
@@ -305,8 +310,9 @@ impl TodayScreen {
         clippy::too_many_arguments,
         reason = "renders a DST fold offset selector from explicit endpoint bounds and offsets"
     )]
-    pub(in crate::app::shell::pages::today) fn render_fold_selector(
+    pub(super) fn render_fold_selector(
         &self,
+        _view: &AnnotationView<'_>,
         ui: &Widgets<'_>,
         id: &'static str,
         role: EndpointRole,
@@ -314,7 +320,7 @@ impl TodayScreen {
         after: jiff::tz::Offset,
         selected: FoldChoice,
         busy: bool,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> crate::app::widgets::ControlDiv {
         let (earlier_id, later_id) = match role {
             EndpointRole::Start => (
@@ -341,7 +347,7 @@ impl TodayScreen {
             |choice| {
                 cx.listener(move |this, _, _, cx| {
                     if !busy {
-                        this.state.annotation_editor.set_fold_choice(role, choice);
+                        this.state.annotations.model.set_fold_choice(role, choice);
                         cx.notify();
                     }
                 })
@@ -349,20 +355,20 @@ impl TodayScreen {
         )
     }
 
-    pub(in crate::app::shell::pages::today) fn render_category_picker(
+    pub(super) fn render_category_picker(
         &self,
+        view: &AnnotationView<'_>,
         ui: &Widgets<'_>,
         draft: &AnnotationDraft,
         busy: bool,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
 
-        let (archived_note, tray) = match self.category_store().read(cx).model().categories_state()
-        {
+        let (archived_note, tray) = match view.categories.read(cx).model().categories_state() {
             LoadState::Loading => (
                 None,
                 div()
@@ -444,7 +450,7 @@ impl TodayScreen {
                     .child(shell_formatter.text(Msg::TodayAnnotationsEditorCategoryNone))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !busy {
-                            this.state.annotation_editor.set_category(None);
+                            this.state.annotations.model.set_category(None);
                             cx.notify();
                         }
                     }));
@@ -468,7 +474,8 @@ impl TodayScreen {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !busy {
                                 this.state
-                                    .annotation_editor
+                                    .annotations
+                                    .model
                                     .set_category(Some(target_uuid.clone()));
                                 cx.notify();
                             }
@@ -488,7 +495,7 @@ impl TodayScreen {
         let error = draft
             .validation_error
             .filter(|error| matches!(error, ValidateAnnotationDraftError::CategoryRequired))
-            .map(|error| self.format_validation_error(error, cx));
+            .map(|error| self.format_validation_error(view, error, cx));
         ui.field(
             FieldOptions {
                 label: Some(&shell_formatter.text(Msg::TodayAnnotationsEditorCategoryLabel)),
@@ -504,14 +511,15 @@ impl TodayScreen {
         )
     }
 
-    pub(in crate::app::shell::pages::today) fn render_label_field(
+    pub(super) fn render_label_field(
         &self,
+        view: &AnnotationView<'_>,
         ui: &Widgets<'_>,
         draft: &AnnotationDraft,
         busy: bool,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.formatter;
 
         let count = draft.label_input.chars().count();
         let counter = shell_formatter.text_with(
@@ -530,7 +538,7 @@ impl TodayScreen {
                         | ValidateAnnotationDraftError::NoteContentRequired
                 )
             })
-            .map(|error| self.format_validation_error(error, cx));
+            .map(|error| self.format_validation_error(view, error, cx));
         ui.field(
             FieldOptions {
                 label: Some(&shell_formatter.text(Msg::TodayAnnotationsEditorLabelField)),
@@ -550,7 +558,7 @@ impl TodayScreen {
                 },
                 annotation_input_content(
                     ui,
-                    self.state.annotation_inputs.state.label.as_ref(),
+                    self.inputs.state.label.as_ref(),
                     &draft.label_input,
                     busy,
                     false,
@@ -566,14 +574,15 @@ impl TodayScreen {
         )
     }
 
-    pub(in crate::app::shell::pages::today) fn render_note_field(
+    pub(super) fn render_note_field(
         &self,
+        view: &AnnotationView<'_>,
         ui: &Widgets<'_>,
         draft: &AnnotationDraft,
         busy: bool,
         cx: &gpui_kit::App,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.formatter;
 
         let count = draft.note_input.chars().count();
         let counter = shell_formatter.text_with(
@@ -583,7 +592,7 @@ impl TodayScreen {
                 Arg::Value.with(&wire::annotations::ANNOTATION_MAX_NOTE_SCALARS.to_string()),
             ],
         );
-        let content = match &self.state.annotation_inputs.state.note {
+        let content = match &self.inputs.state.note {
             Some(state) => Textarea::new(state)
                 .appearance(false)
                 .bordered(false)
@@ -600,7 +609,7 @@ impl TodayScreen {
         let error = draft
             .validation_error
             .filter(|error| matches!(error, ValidateAnnotationDraftError::NoteTooLong))
-            .map(|error| self.format_validation_error(error, cx));
+            .map(|error| self.format_validation_error(view, error, cx));
         ui.field(
             FieldOptions {
                 label: Some(&shell_formatter.text(Msg::TodayAnnotationsEditorNoteField)),
@@ -625,13 +634,14 @@ impl TodayScreen {
         )
     }
 
-    pub(in crate::app::shell::pages::today) fn render_delete_confirm_card(
+    pub(super) fn render_delete_confirm_card(
         &self,
+        view: &AnnotationView<'_>,
         ui: &Widgets<'_>,
         busy: bool,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.formatter;
 
         let space = &ui.metrics.space;
         let colors = ui.info_bar_colors(InfoBarStyle::Critical);
@@ -651,7 +661,7 @@ impl TodayScreen {
                 ButtonContent::Label(cancel_label),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.state.annotation_editor.cancel_delete();
+                this.state.annotations.model.cancel_delete();
                 cx.notify();
             }))
         };
@@ -712,17 +722,18 @@ impl TodayScreen {
             )
     }
 
-    pub(in crate::app::shell::pages::today) fn render_annotation_editor_footer(
+    pub(super) fn render_annotation_editor_footer(
         &self,
+        view: &AnnotationView<'_>,
         ui: &Widgets<'_>,
         draft: &AnnotationDraft,
-        cx: &Context<Self>,
+        cx: &Context<TodayScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.formatter;
 
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let busy = self.state.annotation_editor.mutating() == MutationActivity::Busy;
+        let busy = self.model.mutating() == MutationActivity::Busy;
 
         let save_msg = if busy {
             Msg::TodayAnnotationsEditorActionSaving
@@ -760,7 +771,7 @@ impl TodayScreen {
                 ButtonContent::Label(cancel_label),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.state.annotation_editor.close_draft();
+                this.state.annotations.model.close_draft();
                 cx.notify();
             }))
         };
@@ -781,7 +792,7 @@ impl TodayScreen {
                 )
                 .text_color(palette.status_critical)
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.state.annotation_editor.request_delete();
+                    this.state.annotations.model.request_delete();
                     cx.notify();
                 }))
             }
@@ -801,10 +812,11 @@ impl TodayScreen {
 
     pub(in crate::app::shell::pages::today) fn format_validation_error(
         &self,
+        view: &AnnotationView<'_>,
         error: ValidateAnnotationDraftError,
-        cx: &gpui_kit::App,
+        _cx: &gpui_kit::App,
     ) -> String {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.formatter;
 
         match error {
             ValidateAnnotationDraftError::Time {
@@ -841,12 +853,13 @@ impl TodayScreen {
 
     pub(in crate::app::shell::pages::today) fn format_outside_endpoint(
         &self,
+        view: &AnnotationView<'_>,
         utc_ms: i64,
-        cx: &gpui_kit::App,
+        _cx: &gpui_kit::App,
     ) -> String {
-        let shell_formatter = self.context.env.read(cx).formatter;
+        let shell_formatter = view.formatter;
 
-        let Some(ctx) = self.state.annotation_editor.day_context() else {
+        let Some(ctx) = self.model.day_context() else {
             return String::new();
         };
         match ctx.outside_day_hint(utc_ms) {

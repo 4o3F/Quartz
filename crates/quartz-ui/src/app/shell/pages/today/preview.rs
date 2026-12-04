@@ -128,15 +128,15 @@ impl crate::app::shell::pages::today::TodayScreen {
         let day_start = ctx.bounds.start;
         let _ = self
             .state
-            .annotation_editor
+            .annotations
             .set_day_context(Some(ctx), crate::model::PageVisibility::Hidden);
         let AnnotationEditorEffect::Query {
             date, generation, ..
-        } = self.state.annotation_editor.load_if_needed()
+        } = self.state.annotations.load_if_needed()
         else {
             unreachable!("opening annotations panel emits Query");
         };
-        self.state.annotation_editor.apply_loaded(
+        self.state.annotations.apply_loaded(
             generation,
             date,
             Ok({
@@ -163,7 +163,7 @@ impl crate::app::shell::pages::today::TodayScreen {
         );
 
         if open_create_error {
-            self.state.annotation_editor.open_create(
+            self.state.annotations.open_create(
                 UtcRange {
                     start: day_start + 15 * HOUR_MS + 12 * MINUTE_MS,
                     end: day_start + 15 * HOUR_MS + 32 * MINUTE_MS,
@@ -171,16 +171,14 @@ impl crate::app::shell::pages::today::TodayScreen {
                 Some(parse_uuid(CAT_LEARN_UUID)),
             );
             self.state
-                .annotation_editor
+                .annotations
                 .set_kind(wire::annotations::AnnotationKind::OfflineActivity);
-            self.state.annotation_editor.set_label_input(
+            self.state.annotations.set_label_input(
                 shell_formatter.text(crate::format::preview::Msg::PreviewAnnotationReading.into()),
             );
-            self.state
-                .annotation_editor
-                .set_end_input("15:05".to_owned());
-            let _ = self.state.annotation_editor.submit(|| None);
-            self.state.annotation_inputs.mark_dirty();
+            self.state.annotations.set_end_input("15:05".to_owned());
+            let _ = self.state.annotations.submit(|| None);
+            self.state.annotations.mark_inputs_dirty();
         }
     }
 
@@ -197,7 +195,7 @@ impl crate::app::shell::pages::today::TodayScreen {
             store.load_preview(categories, cx);
             cx.notify();
         });
-        let _ = self.state.annotation_editor.set_day_context(
+        let _ = self.state.annotations.set_day_context(
             self.state.day.live_time_context(),
             crate::model::PageVisibility::Hidden,
         );
@@ -244,7 +242,7 @@ impl TodayScreen {
         selected: wire::topic::LocalDate,
         cx: &mut Context<Self>,
     ) {
-        self.state.calendar = Some(CalendarMonth::new(selected));
+        self.state.calendar.open(selected);
         cx.notify();
     }
 }
@@ -320,7 +318,7 @@ impl TodayScreen {
                 .day
                 .set_preview_overview(overview.summary, overview.categories);
         }
-        if self.state.annotation_editor.list().is_none() {
+        if self.state.annotations.list().is_none() {
             let annotation_date = self.state.day.date();
             let day_start = annotation_date
                 .at(0, 0, 0, 0)
@@ -338,13 +336,13 @@ impl TodayScreen {
             };
             let _ = self
                 .state
-                .annotation_editor
+                .annotations
                 .set_day_context(Some(context), crate::model::PageVisibility::Hidden);
             if let AnnotationEditorEffect::Query {
                 date, generation, ..
-            } = self.state.annotation_editor.load_if_needed()
+            } = self.state.annotations.load_if_needed()
             {
-                self.state.annotation_editor.apply_loaded(
+                self.state.annotations.apply_loaded(
                     generation,
                     date,
                     Ok(fixture_annotations_response(day_start)),

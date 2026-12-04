@@ -18,7 +18,6 @@ pub(super) use crate::app::preview::TodayPreviewState;
 pub(super) use crate::app::shell::AppShell;
 pub(super) use crate::app::shell::OpenDetails;
 pub(super) use crate::app::shell::PanelContent;
-pub(super) use crate::app::shell::calendar::CalendarMonth;
 pub(super) use crate::app::shell::live::LoadPhase;
 pub(super) use crate::app::shell::pages::rules::RulesScreen;
 pub(super) use crate::app::shell::pages::rules::host::RulesEvent;

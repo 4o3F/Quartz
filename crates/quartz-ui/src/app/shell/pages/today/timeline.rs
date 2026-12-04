@@ -579,8 +579,8 @@ impl TodayScreen {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.state.calendar.is_some()
-            || self.state.annotation_editor.draft().is_some()
+        if self.state.calendar.is_open()
+            || self.state.annotations.draft().is_some()
             || !matches!(
                 self.state.day.source(),
                 crate::app::shell::DaySource::Live(_)
@@ -654,18 +654,18 @@ impl TodayScreen {
         ) {
             return;
         }
-        if self.state.annotation_editor.day_context().is_none() {
+        if self.state.annotations.day_context().is_none() {
             let context = self.state.day.live_time_context();
             let _ = self
                 .state
-                .annotation_editor
+                .annotations
                 .set_day_context(context, crate::model::PageVisibility::Hidden);
         }
         self.ensure_categories_loaded_for_annotations(cx);
         self.state.hover = None;
         self.state.pan = None;
         self.state.range_select = None;
-        self.state.calendar = None;
+        self.state.calendar.dismiss();
         self.state.segment_menu = Some(SegmentContextMenu::new(range, position, domain));
         cx.notify();
     }

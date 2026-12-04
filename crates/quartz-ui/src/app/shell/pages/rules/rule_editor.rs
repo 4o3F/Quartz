@@ -345,12 +345,7 @@ impl RulesScreen {
             self.leave_rule_editor_or(LeaveTarget::OpenNewRuleSet, cx);
             return;
         }
-        if self
-            .state
-            .rule_import
-            .session()
-            .is_some_and(|session| session.importing == MutationActivity::Busy)
-        {
+        if self.state.rule_import.busy() {
             return;
         }
         self.state.open_new_rule_set();

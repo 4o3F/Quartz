@@ -1,5 +1,7 @@
 //! Today page entity, including live queries, inputs, focus and local rendering.
 
+use super::annotation_editor::generate_annotation_id;
+
 use crate::{
     app::{
         measure::TextMeasure,
@@ -15,17 +17,24 @@ use crate::{
             },
             side_panel::SidePanel,
         },
-        widgets::Widgets,
+        widgets::{Segment, Widgets},
     },
+    format::Msg,
+    layout::PanelPlacement,
+    link::{LoadDataError, RequestCoreError},
+    model::{AnnotationEditorEffect, DayTimeContext, TodayPanelTab},
     timeline_scale::ScaleFactor,
 };
 #[cfg(feature = "preview")]
 use gpui_kit::ScrollHandle;
 use gpui_kit::{
-    AnyElement, App, Bounds, Canvas, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, Styled as _, Window, canvas,
-    component::ActiveTheme as _, div,
+    AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, component::ActiveTheme as _, div,
 };
+
+use quartz_schema as wire;
+use quartz_schema::topic::LocalDate;
 
 #[derive(Debug)]
 pub(crate) struct TodayScreen {
@@ -85,7 +94,7 @@ impl TodayScreen {
         &mut self,
         cx: &mut Context<Self>,
     ) -> bool {
-        let dismissed = self.state.dismiss_annotation_draft();
+        let dismissed = self.state.annotations.dismiss_draft();
         if dismissed {
             cx.notify();
         }
@@ -93,7 +102,7 @@ impl TodayScreen {
     }
 
     pub(in crate::app::shell) fn leave_panel_page(&mut self, cx: &mut Context<Self>) -> bool {
-        self.state.annotation_editor.close_draft();
+        self.state.annotations.close_draft();
         let had_details = self.state.details.take().is_some();
         cx.notify();
         had_details
@@ -113,7 +122,7 @@ impl TodayScreen {
     }
 
     pub(in crate::app::shell) fn close_annotation_draft(&mut self, cx: &mut Context<Self>) {
-        self.state.annotation_editor.close_draft();
+        self.state.annotations.close_draft();
         cx.notify();
     }
 
@@ -143,7 +152,7 @@ impl TodayScreen {
         if self.dismiss_timeline_transient(cx) {
             return true;
         }
-        if self.state.calendar.take().is_some() {
+        if self.state.calendar.dismiss() {
             cx.notify();
             return true;
         }
@@ -200,7 +209,7 @@ impl TodayScreen {
             }
             TodayPanelAction::Annotations { window } => {
                 self.state.ensure_annotation_day_context();
-                let effect = self.state.annotation_editor.load_if_needed();
+                let effect = self.state.annotations.load_if_needed();
                 self.run_annotation_editor_effect(effect, cx);
                 self.ensure_categories_loaded_for_annotations(cx);
                 if window.is_some() {
@@ -226,9 +235,8 @@ impl TodayScreen {
             TodayPanelAction::Edit(uuid) => {
                 let categories = self.category_store().clone();
                 self.state
-                    .annotation_editor
+                    .annotations
                     .open_edit(&uuid, categories.read(cx).model().categories());
-                self.state.annotation_inputs.mark_dirty();
                 self.ensure_categories_loaded_for_annotations(cx);
             }
         }
@@ -268,7 +276,7 @@ impl TodayScreen {
         let shell_panel = self.context.nav.read(cx).panel;
 
         if shell_panel == Some(SidePanel::Annotation)
-            && self.state.annotation_editor.mutating() == crate::model::MutationActivity::Busy
+            && self.state.annotations.mutating() == crate::model::MutationActivity::Busy
         {
             return;
         }
@@ -445,7 +453,11 @@ impl Render for TodayScreen {
         let shell_arrangement = self.context.nav.read(cx).arrangement;
 
         self.sync_selection_summary();
-        self.sync_annotation_inputs_if_needed(window, cx);
+        self.state.annotations.sync_annotation_inputs_if_needed(
+            self.context.env.read(cx).formatter,
+            window,
+            cx,
+        );
         self.sync_selection_inputs(window, cx);
         let tokens = shell_tokens;
         let ui = Widgets::new(&tokens, shell_mode, shell_text_scale);
@@ -471,5 +483,410 @@ impl TodayScreen {
     ) -> bool {
         self.dismiss_timeline_transient(cx)
             || (panel == Some(SidePanel::Annotation) && self.dismiss_annotation_draft(cx))
+    }
+}
+
+impl TodayScreen {
+    pub(super) fn current_logical_today(&self) -> jiff::civil::Date {
+        self.day_snapshot()
+            .map(|snapshot| snapshot.logical_date)
+            .unwrap_or_else(|| self.state.day.date())
+    }
+
+    /// Uses the core locale for both the calendar and the Week page.
+    pub(super) fn effective_first_weekday(&self) -> Option<jiff::civil::Weekday> {
+        self.day_snapshot()
+            .and_then(|snapshot| snapshot.locale)
+            .map(|locale| crate::model::weekday_from_protocol(locale.first_day_of_week))
+    }
+}
+
+impl TodayScreen {
+    pub(super) fn toggle_calendar(&mut self, cx: &mut Context<Self>) {
+        if self
+            .day_snapshot()
+            .and_then(|snapshot| snapshot.locale)
+            .is_none()
+        {
+            return;
+        }
+        self.state.calendar.toggle(self.state.day.date());
+        self.state.hover = None;
+        cx.notify();
+    }
+
+    pub(super) fn move_calendar_month(
+        &mut self,
+        direction: crate::app::shell::calendar::MonthDirection,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(today) = self.day_snapshot().map(|snapshot| snapshot.logical_date) else {
+            return;
+        };
+        if self.state.calendar.step(direction, today) {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn select_calendar_date(&mut self, date: jiff::civil::Date, cx: &mut Context<Self>) {
+        self.select_date(date, cx);
+        self.state.calendar.dismiss();
+        cx.notify();
+    }
+}
+
+impl TodayScreen {
+    pub(in crate::app::shell) fn toggle_annotations_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shell_panel = self.context.nav.read(cx).panel;
+
+        if shell_panel == Some(crate::app::shell::side_panel::SidePanel::Annotation)
+            && self.state.annotations.draft().is_none()
+        {
+            if self.state.annotations.mutating() == crate::model::MutationActivity::Busy {
+                return;
+            }
+            self.state.annotations.close_draft();
+            self.show_details_tab(cx);
+            if self.state.details.is_none() {
+                window.focus(&self.root_focus, cx);
+            }
+            cx.notify();
+            return;
+        }
+        cx.emit(super::host::TodayEvent::OpenPanel(
+            super::host::TodayPanelAction::Annotations {
+                window: Some(window.window_handle()),
+            },
+        ));
+    }
+
+    pub(in crate::app::shell) fn switch_today_panel_tab(
+        &mut self,
+        tab: TodayPanelTab,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.ensure_annotation_day_context();
+        match tab {
+            TodayPanelTab::Details => {
+                self.show_details_tab(cx);
+            }
+            TodayPanelTab::Annotations => {
+                cx.emit(super::host::TodayEvent::OpenPanel(
+                    super::host::TodayPanelAction::Annotations { window: None },
+                ));
+                return;
+            }
+        }
+        cx.notify();
+    }
+
+    pub(in crate::app::shell) fn ensure_categories_loaded_for_annotations(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_rules_categories(cx);
+    }
+
+    pub(in crate::app::shell) fn on_live_day_context_changed(
+        &mut self,
+        context: Option<DayTimeContext>,
+        cx: &mut Context<Self>,
+    ) {
+        let effect = self
+            .state
+            .annotations
+            .set_day_context(context, self.annotation_visibility(cx));
+        self.run_annotation_editor_effect(effect, cx);
+    }
+
+    pub(in crate::app::shell) fn on_annotations_day_changed(
+        &mut self,
+        date: LocalDate,
+        cx: &mut Context<Self>,
+    ) {
+        let effect = self
+            .state
+            .annotations
+            .on_day_changed(date, self.annotation_visibility(cx));
+        self.run_annotation_editor_effect(effect, cx);
+    }
+
+    pub(in crate::app::shell) fn open_create_annotation_range(
+        &mut self,
+        range: crate::link::UtcRange,
+        category: Option<wire::Uuid>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.annotations.mutating() == crate::model::MutationActivity::Busy {
+            return;
+        }
+        cx.emit(super::host::TodayEvent::OpenPanel(
+            super::host::TodayPanelAction::CreateRange {
+                range,
+                category,
+                window: window.window_handle(),
+            },
+        ));
+    }
+
+    pub(in crate::app::shell) fn quick_classify_range(
+        &mut self,
+        range: crate::link::UtcRange,
+        category: wire::Uuid,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.ensure_annotation_day_context();
+        let rules = self.category_store().clone();
+        let effect = self.state.annotations.quick_classify(
+            range,
+            category,
+            rules.read(cx).model().categories(),
+            generate_annotation_id,
+        );
+        self.run_annotation_editor_effect(effect, cx);
+        cx.notify();
+    }
+
+    pub(super) fn open_create_annotation_default(&mut self, cx: &mut Context<Self>) {
+        if self.state.annotations.mutating() == crate::model::MutationActivity::Busy {
+            return;
+        }
+        cx.emit(super::host::TodayEvent::OpenPanel(
+            super::host::TodayPanelAction::CreateDefault,
+        ));
+    }
+
+    pub(super) fn open_edit_annotation(
+        &mut self,
+        uuid: wire::annotations::AnnotationId,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(super::host::TodayEvent::OpenPanel(
+            super::host::TodayPanelAction::Edit(uuid),
+        ));
+    }
+
+    pub(super) fn retry_annotations_load(&mut self, cx: &mut Context<Self>) {
+        let effect = self.state.annotations.refresh();
+        self.run_annotation_editor_effect(effect, cx);
+        cx.notify();
+    }
+
+    pub(super) fn submit_annotation_draft(&mut self, cx: &mut Context<Self>) {
+        let effect = self.state.annotations.submit(generate_annotation_id);
+        self.run_annotation_editor_effect(effect, cx);
+        cx.notify();
+    }
+
+    pub(super) fn confirm_delete_annotation(&mut self, cx: &mut Context<Self>) {
+        let effect = self.state.annotations.confirm_delete();
+        self.run_annotation_editor_effect(effect, cx);
+        cx.notify();
+    }
+
+    pub(super) fn run_annotation_editor_effect(
+        &mut self,
+        effect: AnnotationEditorEffect,
+        cx: &mut Context<Self>,
+    ) {
+        match effect {
+            AnnotationEditorEffect::None => {}
+            AnnotationEditorEffect::Query {
+                date,
+                range,
+                generation,
+            } => {
+                let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
+                    self.state.annotations.apply_loaded(
+                        generation,
+                        date,
+                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
+                    );
+                    return;
+                };
+                let request = wire::annotations::QueryAnnotationsRequest {
+                    start_utc_ms: range.start,
+                    end_utc_ms: range.end,
+                };
+                cx.spawn(async move |this, cx| {
+                    let result = link.query_annotations(request).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.state
+                            .annotations
+                            .apply_loaded(generation, date, result);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            AnnotationEditorEffect::Create { request, date } => {
+                let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
+                    let _ = self.state.annotations.apply_write_finished(
+                        date,
+                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
+                        crate::model::PageVisibility::Hidden,
+                    );
+                    return;
+                };
+                cx.spawn(async move |this, cx| {
+                    let result = link.create_annotations(request).await.map(|_| ());
+                    let _ = this.update(cx, |this, cx| {
+                        let succeeded = result.is_ok();
+                        let next = this.state.annotations.apply_write_finished(
+                            date,
+                            result,
+                            this.annotation_visibility(cx),
+                        );
+                        this.run_annotation_editor_effect(next, cx);
+                        if succeeded && this.state.day.date() == date {
+                            this.retry_day(cx);
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            AnnotationEditorEffect::Update { request, date } => {
+                let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
+                    let _ = self.state.annotations.apply_write_finished(
+                        date,
+                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
+                        crate::model::PageVisibility::Hidden,
+                    );
+                    return;
+                };
+                cx.spawn(async move |this, cx| {
+                    let result = link.update_annotations(request).await.map(|_| ());
+                    let _ = this.update(cx, |this, cx| {
+                        let succeeded = result.is_ok();
+                        let next = this.state.annotations.apply_write_finished(
+                            date,
+                            result,
+                            this.annotation_visibility(cx),
+                        );
+                        this.run_annotation_editor_effect(next, cx);
+                        if succeeded && this.state.day.date() == date {
+                            this.retry_day(cx);
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            AnnotationEditorEffect::Delete { request, date } => {
+                let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
+                    let _ = self.state.annotations.apply_write_finished(
+                        date,
+                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
+                        crate::model::PageVisibility::Hidden,
+                    );
+                    return;
+                };
+                cx.spawn(async move |this, cx| {
+                    let result = link.delete_annotations(request).await.map(|_| ());
+                    let _ = this.update(cx, |this, cx| {
+                        let succeeded = result.is_ok();
+                        let next = this.state.annotations.apply_write_finished(
+                            date,
+                            result,
+                            this.annotation_visibility(cx),
+                        );
+                        this.run_annotation_editor_effect(next, cx);
+                        if succeeded && this.state.day.date() == date {
+                            this.retry_day(cx);
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    pub(in crate::app::shell) fn render_today_panel_tabs(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let shell_panel = self.context.nav.read(cx).panel;
+        let shell_formatter = self.context.env.read(cx).formatter;
+
+        if self.state.details.is_none()
+            || !matches!(self.state.day.source(), crate::model::DaySource::Live(_))
+        {
+            return None;
+        }
+        let selected = match shell_panel {
+            Some(crate::app::shell::side_panel::SidePanel::Annotation) => {
+                TodayPanelTab::Annotations
+            }
+            _ => TodayPanelTab::Details,
+        };
+        Some(
+            div()
+                .px(ui.metrics.space.l)
+                .pb(ui.metrics.space.s)
+                .border_b_1()
+                .border_color(ui.palette.stroke_divider)
+                .child(ui.segmented(
+                    "today-side-panel-tabs",
+                    [
+                        Segment {
+                            id: "today-panel-tab-details",
+                            label: shell_formatter.text(Msg::TodayAnnotationsTabDetails),
+                            value: TodayPanelTab::Details,
+                        },
+                        Segment {
+                            id: "today-panel-tab-annotations",
+                            label: shell_formatter.text(Msg::TodayAnnotationsTabAnnotations),
+                            value: TodayPanelTab::Annotations,
+                        },
+                    ],
+                    selected,
+                    |tab| {
+                        cx.listener(move |this, _, _, cx| {
+                            this.switch_today_panel_tab(tab, cx);
+                        })
+                    },
+                )),
+        )
+    }
+
+    pub(in crate::app::shell) fn render_annotations_panel(
+        &self,
+        ui: &Widgets<'_>,
+        placement: PanelPlacement,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let clock = |utc| self.clock_utc(utc, cx);
+        let view = super::annotation_editor::AnnotationView {
+            formatter: self.context.env.read(cx).formatter,
+            day: &self.state.day,
+            categories: self.category_store(),
+            clock_utc: &clock,
+        };
+        let (header, body, footer) = self.state.annotations.render_parts(&view, ui, cx);
+
+        ui.panel(
+            "annotations-panel",
+            placement,
+            header,
+            ui.panel_content("annotations-scroll")
+                .track_scroll(&self.state.details_scroll)
+                .child(body),
+            Some(footer.into_any_element()),
+        )
+        .track_focus(&self.panel_focus)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            if event.keystroke.key == "escape" {
+                this.handle_side_panel_escape(window, cx);
+                cx.stop_propagation();
+            }
+        }))
     }
 }

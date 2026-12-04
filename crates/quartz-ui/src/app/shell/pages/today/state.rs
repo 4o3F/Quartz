@@ -6,20 +6,17 @@ use quartz_schema as wire;
 use crate::{
     app::shell::{
         Hover, HoverTarget, LaneMode, OpenDetails, PanelContent, RangeChoice,
-        calendar::CalendarMonth,
         pages::today::{
-            annotation_editor::AnnotationInputs,
             details_more::DeleteRelated,
             live_details::{DetailPhase, DetailUpdate, LivePanel, PanelHeading},
             timeline::{PanGesture, SegmentContextMenu, SelectionInputs, TimelineDragMode},
             view::TodayMenu,
         },
-        synced_input::SyncedInput,
     },
     link::{DetailData, DetailGeneration, DetailRequest, LoadDataError, UtcRange},
     model::{
-        AnnotationEditor, Day, DetailsSubject, Lane, LoadProgress, QueryProgress, RankLabel,
-        RankRow, RankingKind, unclassified::real_domain,
+        Day, DetailsSubject, Lane, LoadProgress, QueryProgress, RankLabel, RankRow, RankingKind,
+        unclassified::real_domain,
     },
 };
 
@@ -32,14 +29,13 @@ pub(super) struct SelectionSummary {
 /// Today data and interaction state, independent of the page entity.
 #[derive(Debug)]
 pub(in crate::app::shell) struct TodayState {
-    pub(super) calendar: Option<CalendarMonth>,
+    pub(super) calendar: super::calendar::TodayCalendar,
     pub(super) day: Day,
     pub(super) details: Option<OpenDetails>,
     pub(super) detail_generation: DetailGeneration,
     /// Scroll position of the details panel, kept across beside and overlay placement.
     pub(super) details_scroll: ScrollHandle,
-    pub(super) annotation_editor: AnnotationEditor,
-    pub(super) annotation_inputs: SyncedInput<AnnotationInputs>,
+    pub(super) annotations: super::annotation_editor::AnnotationPanel,
     pub(super) ranking: RankingKind,
     pub(super) lanes: LaneMode,
     pub(super) range: RangeChoice,
@@ -69,13 +65,12 @@ impl TodayState {
         #[cfg(any(test, feature = "preview"))]
         let details = _details.and_then(|subject| crate::app::shell::open_details(&day, subject));
         Self {
-            calendar: None,
+            calendar: Default::default(),
             day,
             details,
             detail_generation: Default::default(),
             details_scroll: ScrollHandle::new(),
-            annotation_editor: AnnotationEditor::new(),
-            annotation_inputs: Default::default(),
+            annotations: Default::default(),
             ranking: RankingKind::default(),
             lanes: LaneMode::Swimlanes,
             range,
@@ -97,7 +92,7 @@ impl TodayState {
 
     /// Discard overlays and pointer gestures when leaving the current page or day.
     pub(in crate::app::shell) fn reset_navigation(&mut self) {
-        self.calendar = None;
+        self.calendar.dismiss();
         self.selection_summary = None;
         self.hover = None;
         self.pan = None;
@@ -136,9 +131,7 @@ impl TodayState {
     }
 
     pub(in crate::app::shell) fn today_annotation_count(&self) -> usize {
-        self.annotation_editor
-            .list()
-            .map_or(0, |list| list.items.len())
+        self.annotations.list().map_or(0, |list| list.items.len())
     }
 
     pub(in crate::app::shell) fn open_live_details(
@@ -266,10 +259,10 @@ impl TodayState {
     }
 
     pub(in crate::app::shell) fn ensure_annotation_day_context(&mut self) {
-        if self.annotation_editor.day_context().is_none() {
+        if self.annotations.day_context().is_none() {
             let context = self.day.live_time_context();
             let _ = self
-                .annotation_editor
+                .annotations
                 .set_day_context(context, crate::model::PageVisibility::Hidden);
         }
     }
@@ -280,14 +273,12 @@ impl TodayState {
         category: Option<wire::Uuid>,
     ) {
         self.ensure_annotation_day_context();
-        self.annotation_editor.open_create(range, category);
-        self.annotation_inputs.mark_dirty();
+        self.annotations.open_create(range, category);
     }
 
     pub(in crate::app::shell) fn open_create_annotation_default(&mut self) {
         self.ensure_annotation_day_context();
-        self.annotation_editor.open_create_default();
-        self.annotation_inputs.mark_dirty();
+        self.annotations.open_create_default();
     }
 
     pub(in crate::app::shell) fn set_hover(
@@ -361,32 +352,14 @@ impl TodayState {
             return true;
         }
         if current == Some(SidePanel::Annotation)
-            && self.annotation_editor.mutating() == crate::model::MutationActivity::Busy
+            && self.annotations.mutating() == crate::model::MutationActivity::Busy
         {
             return false;
         }
         if matches!(current, Some(SidePanel::Details | SidePanel::Annotation)) {
             self.segment_menu = None;
             self.details = None;
-            self.annotation_editor.close_draft();
-        }
-        true
-    }
-    pub(in crate::app::shell) fn dismiss_annotation_draft(&mut self) -> bool {
-        use crate::model::{AnnotationEditorMode, DeleteConfirmState};
-        let Some(draft) = self.annotation_editor.draft() else {
-            return false;
-        };
-        if matches!(
-            draft.mode,
-            AnnotationEditorMode::Edit {
-                delete_confirm: DeleteConfirmState::Confirming,
-                ..
-            }
-        ) {
-            self.annotation_editor.cancel_delete();
-        } else {
-            self.annotation_editor.close_draft();
+            self.annotations.close_draft();
         }
         true
     }
@@ -431,15 +404,15 @@ mod tests {
             zone: jiff::tz::TimeZone::UTC,
         };
         let _ = page
-            .annotation_editor
+            .annotations
             .set_day_context(Some(context), PageVisibility::Hidden);
         let AnnotationEditorEffect::Query {
             date, generation, ..
-        } = page.annotation_editor.load_if_needed()
+        } = page.annotations.load_if_needed()
         else {
             panic!("unloaded annotation list emits query");
         };
-        page.annotation_editor.apply_loaded(
+        page.annotations.apply_loaded(
             generation,
             date,
             Ok(wire::annotations::QueryAnnotationsResponse {
@@ -479,7 +452,7 @@ mod tests {
             },
         ] {
             page.today_menu = Some(menu);
-            page.calendar = Some(CalendarMonth::new(page.day.date()));
+            page.calendar.open(page.day.date());
             page.hover = Some(Hover {
                 target: HoverTarget::Segment(SegmentId::new(1)),
                 position,
@@ -497,7 +470,7 @@ mod tests {
             page.reset_navigation();
 
             assert!(page.today_menu.is_none());
-            assert!(page.calendar.is_none());
+            assert!(!page.calendar.is_open());
             assert!(page.hover.is_none());
             assert!(page.pan.is_none());
             assert!(page.range_select.is_none());
@@ -513,7 +486,7 @@ mod tests {
         let subject = DetailsSubject::Segment(SegmentId::new(1));
         page.details = crate::app::shell::open_details(&page.day, subject);
         assert!(page.details.is_some());
-        page.annotation_editor.open_create(
+        page.annotations.open_create(
             UtcRange {
                 start: 0,
                 end: 60_000,
@@ -522,12 +495,12 @@ mod tests {
         );
         assert!(page.cancel_panel(Some(SidePanel::Details), Some(SidePanel::Annotation)));
         assert_eq!(page.details_subject(), Some(subject));
-        assert!(page.annotation_editor.draft().is_some());
+        assert!(page.annotations.draft().is_some());
         assert!(page.cancel_panel(Some(SidePanel::Annotation), Some(SidePanel::Details)));
-        assert!(page.annotation_editor.draft().is_some());
+        assert!(page.annotations.draft().is_some());
         assert!(page.cancel_panel(Some(SidePanel::Details), None));
         assert!(page.details.is_none());
-        assert!(page.annotation_editor.draft().is_none());
+        assert!(page.annotations.draft().is_none());
     }
 
     #[test]
@@ -549,20 +522,20 @@ mod tests {
             zone: jiff::tz::TimeZone::UTC,
         };
         let _ = page
-            .annotation_editor
+            .annotations
             .set_day_context(Some(context), PageVisibility::Hidden);
-        page.annotation_editor.open_create(
+        page.annotations.open_create(
             UtcRange {
                 start,
                 end: start + 60_000,
             },
             None,
         );
-        page.annotation_editor
+        page.annotations
             .set_kind(wire::annotations::AnnotationKind::Note);
-        page.annotation_editor.set_label_input("Note".into());
+        page.annotations.set_label_input("Note".into());
         assert!(matches!(
-            page.annotation_editor
+            page.annotations
                 .submit(|| Some(wire::annotations::AnnotationId(
                     "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
                         .parse()
@@ -570,17 +543,17 @@ mod tests {
                 ))),
             AnnotationEditorEffect::Create { .. }
         ));
-        assert_eq!(page.annotation_editor.mutating(), MutationActivity::Busy);
+        assert_eq!(page.annotations.mutating(), MutationActivity::Busy);
         for next in [
             None,
             Some(SidePanel::Adjudication),
             Some(SidePanel::CategoryEditor),
         ] {
             assert!(!page.cancel_panel(Some(SidePanel::Annotation), next));
-            assert!(page.annotation_editor.draft().is_some());
+            assert!(page.annotations.draft().is_some());
         }
         assert!(page.cancel_panel(Some(SidePanel::Annotation), Some(SidePanel::Details)));
-        assert!(page.annotation_editor.draft().is_some());
+        assert!(page.annotations.draft().is_some());
     }
 
     #[test]

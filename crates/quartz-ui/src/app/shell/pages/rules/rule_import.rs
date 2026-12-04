@@ -2,9 +2,10 @@
 //! text, derived create-vs-replace target summary, debounced validation with shared H4
 //! diagnostics, 7-day `RulePreviewMutation::Import` preview, stale reload, and `rules_text.import`.
 
+use crate::model::rule_import::ImportGeneration;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement,
-    ParentElement as _, Styled as _, Window,
+    AnyElement, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Styled as _, Task, Window,
     assets::IconName,
     component::input::{Editor, EditorState, InputEvent},
     div,
@@ -12,7 +13,8 @@ use gpui_kit::{
     px,
 };
 use quartz_protocol::ErrorKind;
-use quartz_schema::rules::RuleSetIdentityField;
+use quartz_schema as wire;
+use quartz_schema::{rules::RuleSetIdentityField, topic::LocalDate};
 
 use crate::{
     app::{
@@ -22,28 +24,156 @@ use crate::{
     },
     format::{Arg, Msg},
     layout::ChartArrangement,
-    link::{LoadDataError, LoadDataErrorCode, RequestCoreError},
+    link::{LoadDataError, LoadDataErrorCode},
     model::{
-        ExtractImportKeyError, ImportAction, ImportOutcome, ImportTarget, LeaveTarget,
-        MutationActivity, PreviewState, ProgressUpdate, RuleImportEffect, RuleImportSession,
-        StaleNotice, VALIDATE_DEBOUNCE_DELAY,
+        ExtractImportKeyError, ImportAction, ImportOutcome, ImportTarget, MutationActivity,
+        PreviewState, ProgressUpdate, RuleImport, RuleImportEffect, RuleImportSession, RuleTree,
+        StaleNotice,
     },
 };
 
-impl RulesScreen {
-    /// Synchronizes the paste-import GPUI multi-line editor entity with programmatic model updates
-    /// during render where `Window` is available.
-    pub(in crate::app::shell) fn sync_rule_import_input_if_needed(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let shell_formatter = self.context.env.read(cx).formatter;
+/// Owns the paste buffer, its input entity and the pending validation timer.
+#[derive(Debug)]
+pub(super) struct RuleImportPanel {
+    model: RuleImport,
+    text_input: crate::app::shell::synced_input::SyncedInput<Option<Entity<EditorState>>>,
+    validation_task: Option<Task<()>>,
+}
 
-        if !self.state.rule_import_text_input.take_dirty() {
+impl Default for RuleImportPanel {
+    fn default() -> Self {
+        Self {
+            model: RuleImport::new(),
+            text_input: Default::default(),
+            validation_task: None,
+        }
+    }
+}
+
+impl RuleImportPanel {
+    pub(super) fn open(&mut self) {
+        self.cancel_validation();
+        self.model.open();
+        self.text_input.mark_dirty();
+    }
+
+    pub(super) fn close(&mut self) {
+        if self.busy() {
             return;
         }
-        let Some(session) = self.state.rule_import.session() else {
+        self.cancel_validation();
+        self.model.close();
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.model
+            .session()
+            .is_some_and(|session| session.importing == MutationActivity::Busy)
+    }
+
+    pub(super) fn cancel_validation(&mut self) {
+        self.validation_task = None;
+    }
+    pub(super) fn set_validation_task(&mut self, task: Task<()>) {
+        self.validation_task = Some(task);
+    }
+
+    pub(super) fn submit(
+        &mut self,
+        tree: Option<&RuleTree>,
+        cx: &gpui_kit::App,
+    ) -> RuleImportEffect {
+        if let Some(input) = &self.text_input.state {
+            let _ = self
+                .model
+                .set_text(input.read(cx).value().to_string(), tree);
+        }
+        self.begin_import(tree)
+    }
+
+    #[cfg(test)]
+    pub(super) fn input_is_dirty(&self) -> bool {
+        self.text_input.is_dirty()
+    }
+
+    pub(super) fn session(&self) -> Option<&RuleImportSession> {
+        self.model.session()
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.model.is_open()
+    }
+
+    pub(super) fn set_text(&mut self, text: String, tree: Option<&RuleTree>) -> RuleImportEffect {
+        self.model.set_text(text, tree)
+    }
+
+    pub(super) fn sync_tree(&mut self, tree: Option<&RuleTree>) -> RuleImportEffect {
+        self.model.sync_tree(tree)
+    }
+
+    pub(super) fn trigger_validate(&mut self, generation: ImportGeneration) -> RuleImportEffect {
+        self.model.trigger_validate(generation)
+    }
+
+    pub(super) fn request_preview(&mut self, today: LocalDate) -> RuleImportEffect {
+        self.model.request_preview(today)
+    }
+
+    pub(super) fn begin_import(&mut self, tree: Option<&RuleTree>) -> RuleImportEffect {
+        self.model.submit_import(tree)
+    }
+
+    pub(super) fn apply_validation_finished(
+        &mut self,
+        generation: ImportGeneration,
+        result: Result<wire::rules::RulesTextValidateResponse, LoadDataError>,
+    ) {
+        self.model.apply_validation_finished(generation, result);
+    }
+
+    pub(super) fn apply_preview_progress(
+        &mut self,
+        buffer_generation: ImportGeneration,
+        preview_generation: ImportGeneration,
+        progress: crate::model::QueryProgress,
+    ) -> ProgressUpdate {
+        self.model
+            .apply_preview_progress(buffer_generation, preview_generation, progress)
+    }
+
+    pub(super) fn apply_preview_finished(
+        &mut self,
+        buffer_generation: ImportGeneration,
+        preview_generation: ImportGeneration,
+        result: Result<wire::rules::RulesPreviewResponse, LoadDataError>,
+    ) {
+        self.model
+            .apply_preview_finished(buffer_generation, preview_generation, result);
+    }
+
+    pub(super) fn apply_import_finished(
+        &mut self,
+        generation: ImportGeneration,
+        result: Result<wire::rules::RuleSetsWriteResponse, LoadDataError>,
+    ) -> ImportOutcome {
+        let outcome = self.model.apply_import_finished(generation, result);
+        if matches!(outcome, ImportOutcome::Imported { .. }) {
+            self.cancel_validation();
+        }
+        outcome
+    }
+
+    pub(in crate::app::shell) fn sync_rule_import_input_if_needed(
+        &mut self,
+        shell_formatter: crate::format::Formatter,
+        window: &mut Window,
+        cx: &mut Context<RulesScreen>,
+    ) {
+        if !self.text_input.take_dirty() {
+            return;
+        }
+        let Some(session) = self.model.session() else {
             return;
         };
         let initial = session.text().to_owned();
@@ -51,14 +181,14 @@ impl RulesScreen {
         self.sync_rule_import_text_input(&initial, placeholder, window, cx);
     }
 
-    pub(super) fn sync_rule_import_text_input(
+    fn sync_rule_import_text_input(
         &mut self,
         initial: &str,
         placeholder: String,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<RulesScreen>,
     ) {
-        if let Some(editor) = self.state.rule_import_text_input.state.clone() {
+        if let Some(editor) = self.text_input.state.clone() {
             editor.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 state.set_value(initial.to_owned(), window, cx);
@@ -78,230 +208,21 @@ impl RulesScreen {
         cx.subscribe(&editor, |this, state, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
-                let effect = this
-                    .state
-                    .rule_import
-                    .set_text(value, this.state.rules.tree());
-                this.run_rule_import_effect(effect, cx);
-                cx.notify();
+                this.set_rule_import_text(value, cx);
             }
         })
         .detach();
-        self.state.rule_import_text_input.state = Some(editor);
+        self.text_input.state = Some(editor);
     }
 
-    /// Opens the paste-import pane, prompting inline unsaved-change confirmation if the H4 rule
-    /// editor currently has unsaved edits.
-    pub(in crate::app::shell) fn open_rule_import(&mut self, cx: &mut Context<Self>) {
-        if self.state.rule_import.is_open() {
-            return;
-        }
-        if self.state.rule_editor.is_open() {
-            self.leave_rule_editor_or(LeaveTarget::OpenImport, cx);
-            return;
-        }
-        self.open_rule_import_now(cx);
-    }
-
-    /// Opens a fresh paste-import pane immediately.
-    pub(in crate::app::shell) fn open_rule_import_now(&mut self, cx: &mut Context<Self>) {
-        self.state.open_rule_import_now();
-        cx.notify();
-    }
-
-    /// Closes the paste-import pane unless an import write is currently in flight.
-    pub(in crate::app::shell) fn close_rule_import(&mut self, cx: &mut Context<Self>) {
-        if self
-            .state
-            .rule_import
-            .session()
-            .is_some_and(|session| session.importing == MutationActivity::Busy)
-        {
-            return;
-        }
-        self.state.close_rule_import_silently();
-        cx.notify();
-    }
-
-    /// Recomputes create-vs-replace and `base_version` for an open import pane after the tree
-    /// finishes loading (for example after clicking Reload on a stale notice).
-    pub(in crate::app::shell) fn sync_rule_import_with_tree(&mut self, cx: &mut Context<Self>) {
-        if !self.state.rule_import.is_open() {
-            return;
-        }
-        let effect = self.state.rule_import.sync_tree(self.state.rules.tree());
-        self.run_rule_import_effect(effect, cx);
-    }
-
-    pub(super) fn reload_rule_import_stale(&mut self, cx: &mut Context<Self>) {
-        self.state.rule_import_validate_task = None;
-        let tree_effect = self.state.rules.reload_tree();
-        self.run_rules_effect(tree_effect, cx);
-        cx.notify();
-    }
-
-    pub(super) fn preview_rule_import(&mut self, cx: &mut Context<Self>) {
-        let shell_today = self.context.env.read(cx).today;
-
-        let today = shell_today;
-        let effect = self.state.rule_import.request_preview(today);
-        self.run_rule_import_effect(effect, cx);
-        cx.notify();
-    }
-
-    pub(super) fn submit_rule_import(&mut self, cx: &mut Context<Self>) {
-        if let Some(text_input) = self.state.rule_import_text_input.state.as_ref() {
-            let value = text_input.read(cx).value().to_string();
-            let _ = self
-                .state
-                .rule_import
-                .set_text(value, self.state.rules.tree());
-        }
-        let effect = self
-            .state
-            .rule_import
-            .submit_import(self.state.rules.tree());
-        self.run_rule_import_effect(effect, cx);
-        cx.notify();
-    }
-
-    pub(super) fn run_rule_import_effect(
-        &mut self,
-        effect: RuleImportEffect,
-        cx: &mut Context<Self>,
-    ) {
-        let shell_link = self.context.env.read(cx).link.clone();
-
-        match effect {
-            RuleImportEffect::None => {}
-            RuleImportEffect::ScheduleValidate { generation } => {
-                let delay = cx.background_executor().timer(VALIDATE_DEBOUNCE_DELAY);
-                self.state.rule_import_validate_task = Some(cx.spawn(async move |this, cx| {
-                    delay.await;
-                    let _ = this.update(cx, |this, cx| {
-                        let next = this.state.rule_import.trigger_validate(generation);
-                        this.run_rule_import_effect(next, cx);
-                        cx.notify();
-                    });
-                }));
-            }
-            RuleImportEffect::Validate {
-                request,
-                generation,
-            } => {
-                let Some(link) = shell_link.clone() else {
-                    self.state.rule_import.apply_validation_finished(
-                        generation,
-                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                    );
-                    return;
-                };
-                cx.spawn(async move |this, cx| {
-                    let result = link.validate_rule_set_text(request).await;
-                    let _ = this.update(cx, |this, cx| {
-                        this.state
-                            .rule_import
-                            .apply_validation_finished(generation, result);
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-            RuleImportEffect::Preview {
-                request,
-                buffer_generation,
-                preview_generation,
-            } => {
-                let Some(link) = shell_link.clone() else {
-                    self.state.rule_import.apply_preview_finished(
-                        buffer_generation,
-                        preview_generation,
-                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                    );
-                    return;
-                };
-                let (progress_tx, mut progress_rx) = tokio::sync::watch::channel(None);
-                cx.spawn(async move |this, cx| {
-                    while progress_rx.changed().await.is_ok() {
-                        let Some(progress) = *progress_rx.borrow_and_update() else {
-                            continue;
-                        };
-                        let keep_listening = this
-                            .update(cx, |this, cx| {
-                                if this.state.rule_import.apply_preview_progress(
-                                    buffer_generation,
-                                    preview_generation,
-                                    progress,
-                                ) == ProgressUpdate::Applied
-                                {
-                                    cx.notify();
-                                    true
-                                } else {
-                                    false
-                                }
-                            })
-                            .unwrap_or(false);
-                        if !keep_listening {
-                            break;
-                        }
-                    }
-                })
-                .detach();
-                cx.spawn(async move |this, cx| {
-                    let result = link.preview_rules(request, progress_tx).await;
-                    let _ = this.update(cx, |this, cx| {
-                        this.state.rule_import.apply_preview_finished(
-                            buffer_generation,
-                            preview_generation,
-                            result,
-                        );
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-            RuleImportEffect::Import {
-                request,
-                generation,
-            } => {
-                let Some(link) = shell_link.clone() else {
-                    let _ = self.state.rule_import.apply_import_finished(
-                        generation,
-                        Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                    );
-                    return;
-                };
-                cx.spawn(async move |this, cx| {
-                    let result = link.import_rule_set_text(request).await;
-                    let _ = this.update(cx, |this, cx| {
-                        match this
-                            .state
-                            .rule_import
-                            .apply_import_finished(generation, result)
-                        {
-                            ImportOutcome::Imported { key } => {
-                                this.state.rule_import_validate_task = None;
-                                let next = this.state.rules.reload_tree_selecting(key);
-                                this.run_rules_effect(next, cx);
-                                this.on_rules_mutated(cx);
-                            }
-                            ImportOutcome::Ignored | ImportOutcome::Failed => {}
-                        }
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-        }
-    }
-
-    /// Renders the paste-import pane: header, target create/replace summary, error and stale
-    /// notices, multi-line editor, shared validation diagnostics, action bar, and 7-day preview.
     pub(in crate::app::shell) fn render_rule_import_pane(
         &self,
+        shell_formatter: crate::format::Formatter,
         ui: &Widgets<'_>,
         arrangement: ChartArrangement,
-        cx: &Context<Self>,
+        validation_section: Div,
+        preview_section: Option<Div>,
+        cx: &Context<RulesScreen>,
     ) -> AnyElement {
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -317,16 +238,16 @@ impl RulesScreen {
                 ChartArrangement::Stacked => card.w_full(),
             });
 
-        let Some(session) = self.state.rule_import.session() else {
+        let Some(session) = self.model.session() else {
             return card.into_any_element();
         };
 
         let busy = session.importing == MutationActivity::Busy;
-        let header = self.render_import_header(ui, busy, cx);
-        let notices = self.render_import_notices(ui, session, cx);
-        let target_banner = self.render_import_target_banner(ui, &session.target, cx);
+        let header = self.render_import_header(shell_formatter, ui, busy, cx);
+        let notices = self.render_import_notices(shell_formatter, ui, session, cx);
+        let target_banner = self.render_import_target_banner(shell_formatter, ui, &session.target);
 
-        let text_control = match &self.state.rule_import_text_input.state {
+        let text_control = match &self.text_input.state {
             Some(editor_state) => Editor::new(editor_state)
                 .px(px(0.))
                 .py(space.xs)
@@ -350,10 +271,7 @@ impl RulesScreen {
                 .into_any_element(),
         };
 
-        let validation_section = self.render_validation_state(ui, &session.validation, cx);
-        let action_bar = self.render_import_action_bar(ui, session, cx);
-        let preview_section =
-            self.render_preview_state(ui, &session.preview, session.preview_range, cx);
+        let action_bar = self.render_import_action_bar(shell_formatter, ui, session, cx);
 
         card.child(header)
             .children(notices)
@@ -382,14 +300,13 @@ impl RulesScreen {
             .into_any_element()
     }
 
-    pub(super) fn render_import_header(
+    fn render_import_header(
         &self,
+        shell_formatter: crate::format::Formatter,
         ui: &Widgets<'_>,
         busy: bool,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
-
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let close_content = ButtonContent::Icon(IconName::ArrowLeft);
@@ -427,14 +344,12 @@ impl RulesScreen {
             )
     }
 
-    pub(super) fn render_import_target_banner(
+    fn render_import_target_banner(
         &self,
+        shell_formatter: crate::format::Formatter,
         ui: &Widgets<'_>,
         target: &ImportTarget,
-        cx: &gpui_kit::App,
     ) -> Option<AnyElement> {
-        let shell_formatter = self.context.env.read(cx).formatter;
-
         let space = &ui.metrics.space;
         match target {
             ImportTarget::Empty => None,
@@ -503,14 +418,13 @@ impl RulesScreen {
         }
     }
 
-    pub(super) fn render_import_notices(
+    fn render_import_notices(
         &self,
+        shell_formatter: crate::format::Formatter,
         ui: &Widgets<'_>,
         session: &RuleImportSession,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Vec<AnyElement> {
-        let shell_formatter = self.context.env.read(cx).formatter;
-
         let space = &ui.metrics.space;
         let mut notices = Vec::new();
 
@@ -620,18 +534,17 @@ impl RulesScreen {
         notices
     }
 
-    pub(super) fn render_import_action_bar(
+    fn render_import_action_bar(
         &self,
+        shell_formatter: crate::format::Formatter,
         ui: &Widgets<'_>,
         session: &RuleImportSession,
-        cx: &Context<Self>,
+        cx: &Context<RulesScreen>,
     ) -> Div {
-        let shell_formatter = self.context.env.read(cx).formatter;
-
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let can_preview = self.state.rule_import.can_preview();
-        let can_import = self.state.rule_import.can_import();
+        let can_preview = self.model.can_preview();
+        let can_import = self.model.can_import();
         let importing = session.importing == MutationActivity::Busy;
 
         let import_label = if importing {
@@ -704,5 +617,49 @@ impl RulesScreen {
                     .child(import_btn),
             )
             .children(preview_hint)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::ValidationState;
+
+    #[test]
+    fn reopening_resets_the_buffer_and_requests_input_synchronization() {
+        let mut panel = RuleImportPanel::default();
+        panel.open();
+        assert!(panel.text_input.take_dirty());
+        let _ = panel.set_text("private pasted text".into(), None);
+        assert!(!format!("{panel:?}").contains("private pasted text"));
+        panel.close();
+        panel.open();
+        assert!(panel.text_input.take_dirty());
+        assert_eq!(panel.session().expect("open session").text(), "");
+    }
+
+    #[test]
+    fn reopening_ignores_the_previous_validation_response() {
+        let mut panel = RuleImportPanel::default();
+        panel.open();
+        let RuleImportEffect::ScheduleValidate { generation } =
+            panel.set_text("[set]\nkey = \"user.example\"\n".into(), None)
+        else {
+            panic!("valid key schedules validation");
+        };
+        panel.close();
+        panel.open();
+        panel.apply_validation_finished(
+            generation,
+            Ok(wire::rules::RulesTextValidateResponse {
+                valid: true,
+                diagnostics: Vec::new(),
+                truncated: false,
+            }),
+        );
+        assert!(matches!(
+            panel.session().expect("open session").validation,
+            ValidationState::Idle
+        ));
     }
 }

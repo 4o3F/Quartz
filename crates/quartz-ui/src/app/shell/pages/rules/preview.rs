@@ -245,7 +245,6 @@ impl RulesScreen {
                 truncated: false,
             }),
         );
-        self.state.rule_import_text_input.mark_dirty();
     }
 
     pub(in crate::app::shell) fn configure_unclassified_preview(

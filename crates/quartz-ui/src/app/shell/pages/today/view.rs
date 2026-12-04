@@ -249,7 +249,18 @@ impl TodayScreen {
         let banners: Vec<_> = [
             self.stop_bar(ui, cx),
             self.action_notice(ui, cx),
-            self.render_quick_annotation_notice(ui, cx)
+            self.state
+                .annotations
+                .render_quick_annotation_notice(
+                    &super::annotation_editor::AnnotationView {
+                        formatter: self.context.env.read(cx).formatter,
+                        day: &self.state.day,
+                        categories: self.category_store(),
+                        clock_utc: &|utc| self.clock_utc(utc, cx),
+                    },
+                    ui,
+                    cx,
+                )
                 .map(IntoElement::into_any_element),
         ]
         .into_iter()
@@ -468,7 +479,13 @@ impl TodayScreen {
                             .child(shell_formatter.text(Msg::LocaleUnavailable))
                     }),
             )
-            .children(self.render_calendar(ui, cx))
+            .children(self.state.calendar.render(
+                ui,
+                self.context.env.read(cx).formatter,
+                self.state.day.date(),
+                self.day_snapshot(),
+                cx,
+            ))
     }
 
     /// The cells in equal columns: the largest of 6, 3, 2 or 1 columns in which the widest cell

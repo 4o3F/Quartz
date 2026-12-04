@@ -115,12 +115,7 @@ impl RulesScreen {
             return;
         }
         if self.state.rule_import.is_open() {
-            if self
-                .state
-                .rule_import
-                .session()
-                .is_some_and(|session| session.importing == MutationActivity::Busy)
-            {
+            if self.state.rule_import.busy() {
                 return;
             }
             self.state.close_rule_import_silently();
@@ -159,12 +154,7 @@ impl RulesScreen {
             return;
         }
         if self.state.rule_import.is_open() {
-            if self
-                .state
-                .rule_import
-                .session()
-                .is_some_and(|session| session.importing == MutationActivity::Busy)
-            {
+            if self.state.rule_import.busy() {
                 return;
             }
             self.state.close_rule_import_silently();
@@ -483,8 +473,18 @@ impl RulesScreen {
                 let tree_pane = self.render_rules_tree_pane(ui, arrangement, cx);
                 let right_pane = if self.state.rule_editor.is_open() {
                     self.render_rule_editor_pane(ui, arrangement, cx)
-                } else if self.state.rule_import.is_open() {
-                    self.render_rule_import_pane(ui, arrangement, cx)
+                } else if let Some(session) = self.state.rule_import.session() {
+                    let validation = self.render_validation_state(ui, &session.validation, cx);
+                    let preview =
+                        self.render_preview_state(ui, &session.preview, session.preview_range, cx);
+                    self.state.rule_import.render_rule_import_pane(
+                        self.context.env.read(cx).formatter,
+                        ui,
+                        arrangement,
+                        validation,
+                        preview,
+                        cx,
+                    )
                 } else {
                     self.render_rules_detail_pane(ui, arrangement, cx)
                 };

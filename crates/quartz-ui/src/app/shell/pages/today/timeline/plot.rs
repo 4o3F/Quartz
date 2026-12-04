@@ -549,7 +549,7 @@ impl TodayScreen {
         let menu = self.state.segment_menu.as_ref()?;
         let palette = ui.palette;
         let space = &ui.metrics.space;
-        let busy = self.state.annotation_editor.mutating() == MutationActivity::Busy;
+        let busy = self.state.annotations.mutating() == MutationActivity::Busy;
         let range = menu.range;
         let current_category = self.state.day.span_for_utc(range).and_then(|span| {
             self.state
