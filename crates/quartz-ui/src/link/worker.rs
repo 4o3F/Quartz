@@ -7,15 +7,15 @@ use super::{
 use crate::failure::Failure;
 use quartz_pipe::{AsyncCoreClient, CallCoreError, IncomingFrame, PipeClient, RESPONSE_TIMEOUT};
 use quartz_protocol::{
-    ControlBody, HelloRole, JsonValue, Op, RequestId, Response, ResponseOutcome,
-    client_request::CoreRequest,
+    ControlBody, HelloRole, JsonValue, MAX_IN_FLIGHT_REQUESTS, Op, RequestId, Response,
+    ResponseOutcome, client_request::CoreRequest,
 };
 use quartz_schema::{
     UiHello, UiState,
     status::{UiFirstFrameRequest, UiHiddenRequest},
     topic::{Subscribe, Topic, Unsubscribe},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use tokio::{
     net::windows::named_pipe::NamedPipeClient,
     sync::{mpsc, oneshot},
@@ -25,6 +25,11 @@ use tokio::{
 type Client = AsyncCoreClient<NamedPipeClient>;
 struct Pending {
     deadline: Instant,
+    completion: Completion,
+}
+struct Submission {
+    op: Op,
+    body: JsonValue,
     completion: Completion,
 }
 enum Completion {
@@ -60,12 +65,56 @@ impl Completion {
                 }
             }
             Self::Request { reply: None, .. } => {}
-            Self::DaySubscribed { .. } | Self::ReconcileDays | Self::SelfregRefresh { .. } => {
+            Self::DaySubscribed { .. } | Self::ReconcileDays => {
                 tracing::warn!(%error, "could not reconcile day subscriptions")
+            }
+            Self::SelfregRefresh { .. } => {
+                tracing::warn!(%error, "could not refresh self-regulation subscription")
             }
             Self::Hidden => tracing::warn!(%error, "could not notify core that UI is hidden"),
             Self::FirstFrame => tracing::warn!(%error, "could not acknowledge the UI frame"),
         }
+    }
+}
+enum SelfregRefresh {
+    Idle,
+    Ready { change: TopicChange, rearm: bool },
+    InFlight { rearm: bool },
+}
+impl SelfregRefresh {
+    fn request(&mut self) {
+        match self {
+            Self::Idle => {
+                *self = Self::Ready {
+                    change: TopicChange::Unsubscribe,
+                    rearm: false,
+                };
+            }
+            Self::Ready { rearm, .. } | Self::InFlight { rearm } => *rearm = true,
+        }
+    }
+    fn start(&mut self) -> Option<TopicChange> {
+        let Self::Ready { change, rearm } = *self else {
+            return None;
+        };
+        *self = Self::InFlight { rearm };
+        Some(change)
+    }
+    fn finish(&mut self, change: TopicChange) {
+        let Self::InFlight { rearm } = *self else {
+            return;
+        };
+        *self = match change {
+            TopicChange::Unsubscribe => Self::Ready {
+                change: TopicChange::Subscribe,
+                rearm,
+            },
+            TopicChange::Subscribe if rearm => Self::Ready {
+                change: TopicChange::Unsubscribe,
+                rearm: false,
+            },
+            TopicChange::Subscribe => Self::Idle,
+        };
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +152,8 @@ pub(super) struct Worker {
     hidden_notice: HiddenNotice,
     query_visibility: QueryVisibility,
     pending: BTreeMap<RequestId, Pending>,
-    selfreg_refresh: Option<TopicChange>,
+    waiting: VecDeque<Submission>,
+    selfreg_refresh: SelfregRefresh,
     day: Option<super::day::DayLoader>,
     day_intent: Option<DayIntent>,
     day_subscription: Option<super::DayGeneration>,
@@ -134,7 +184,8 @@ impl Worker {
             hidden_notice: HiddenNotice::Idle,
             query_visibility: QueryVisibility::Visible,
             pending: BTreeMap::new(),
-            selfreg_refresh: None,
+            waiting: VecDeque::new(),
+            selfreg_refresh: SelfregRefresh::Idle,
             day: None,
             day_intent: None,
             day_subscription: None,
@@ -378,8 +429,20 @@ impl Worker {
     }
     async fn connected(&mut self, client: &mut Client) -> Result<(), CallCoreError> {
         loop {
-            if self.occupied_slots() < BRIDGE_CAPACITY
-                && let Some(change) = self.selfreg_refresh.take()
+            while self.has_wire_capacity() {
+                let Some(submission) = self.waiting.pop_front() else {
+                    break;
+                };
+                self.submit(
+                    client,
+                    submission.op,
+                    submission.body,
+                    submission.completion,
+                )
+                .await?;
+            }
+            if self.can_admit()
+                && let Some(change) = self.selfreg_refresh.start()
             {
                 let topics = vec![Topic::Selfreg];
                 let (op, body) = match change {
@@ -390,9 +453,7 @@ impl Worker {
                 self.submit(client, op, body, Completion::SelfregRefresh { change })
                     .await?;
             }
-            if self.hidden_notice == HiddenNotice::Pending
-                && self.occupied_slots() < BRIDGE_CAPACITY
-            {
+            if self.hidden_notice == HiddenNotice::Pending && self.can_admit() {
                 let body = (UiHiddenRequest {})
                     .body()
                     .map_err(|source| CallCoreError::EncodeBody { source })?;
@@ -402,18 +463,26 @@ impl Worker {
             }
             let deadline = self.pending.values().map(|pending| pending.deadline).min();
             tokio::select! {
-                command = self.commands.recv(), if self.occupied_slots() < BRIDGE_CAPACITY => {
+                command = self.commands.recv(), if self.can_admit() => {
                     let Some(command) = command else { return Ok(()); };
                     self.handle_command(client, command).await?;
                 }
-                request = self.loader_requests.recv(), if self.occupied_slots() < BRIDGE_CAPACITY => {
+                request = self.loader_requests.recv(), if self.can_admit() => {
                     if let Some(request) = request { self.handle_command(client, request).await?; }
                 }
-                () = Self::wait_cancellation(&mut self.pending) => self.release_cancelled(client),
+                () = Self::wait_cancellation(&mut self.pending) => self.release_cancelled(),
                 incoming = client.receive() => self.handle_frame(incoming).await?,
                 () = Self::wait_deadline(deadline) => self.expire_requests(client).await?,
             }
         }
+    }
+    fn has_wire_capacity(&self) -> bool {
+        self.pending.len() < MAX_IN_FLIGHT_REQUESTS
+    }
+    fn can_admit(&self) -> bool {
+        self.waiting.is_empty()
+            && self.has_wire_capacity()
+            && self.occupied_slots() < BRIDGE_CAPACITY
     }
     fn occupied_slots(&self) -> usize {
         self.pending
@@ -438,26 +507,17 @@ impl Worker {
         })
         .await
     }
-    fn release_cancelled(&mut self, client: &mut Client) {
-        self.pending.retain(|id, pending| {
-            let Completion::Request {
-                reply,
-                progress,
-                invalidates_day,
+    fn release_cancelled(&mut self) {
+        for pending in self.pending.values_mut() {
+            if let Completion::Request {
+                reply, progress, ..
             } = &mut pending.completion
-            else {
-                return true;
-            };
-            if reply.as_ref().is_some_and(oneshot::Sender::is_closed) {
+                && reply.as_ref().is_some_and(oneshot::Sender::is_closed)
+            {
                 *reply = None;
                 *progress = None;
-                if !*invalidates_day {
-                    client.retire_request(*id);
-                    return false;
-                }
             }
-            true
-        });
+        }
     }
     async fn handle_command(
         &mut self,
@@ -790,8 +850,11 @@ impl Worker {
                 reply,
                 ..
             } => {
+                if reply.is_none() && !invalidates_day {
+                    return Ok(());
+                }
                 if result.as_ref().is_err_and(Self::is_version_conflict) {
-                    self.selfreg_refresh = Some(TopicChange::Unsubscribe);
+                    self.selfreg_refresh.request();
                     let _ = self.emit(LinkEvent::SelfregConflict).await;
                 }
                 if result.is_ok()
@@ -838,9 +901,10 @@ impl Worker {
                 if result.is_ok() {
                     self.update_topics(change, vec![Topic::Selfreg]);
                 }
-                if matches!(change, TopicChange::Unsubscribe) {
-                    self.selfreg_refresh = Some(TopicChange::Subscribe);
+                if let Err(error) = result {
+                    Completion::SelfregRefresh { change }.fail(error);
                 }
+                self.selfreg_refresh.finish(change);
             }
             Completion::ReconcileDays => {
                 if let Err(error) = result {
@@ -893,9 +957,12 @@ impl Worker {
         body: JsonValue,
         completion: Completion,
     ) -> Result<(), CallCoreError> {
-        if self.occupied_slots() == BRIDGE_CAPACITY {
-            self.complete(completion, Err(RequestCoreError::Busy))
-                .await?;
+        if !self.has_wire_capacity() {
+            self.waiting.push_back(Submission {
+                op,
+                body,
+                completion,
+            });
             return Ok(());
         }
         match client.send_request(op, body).await {
@@ -953,7 +1020,10 @@ impl Worker {
         }
     }
     fn fail_pending(&mut self) {
-        self.selfreg_refresh = None;
+        self.selfreg_refresh = SelfregRefresh::Idle;
+        for submission in self.waiting.drain(..) {
+            submission.completion.fail(RequestCoreError::Disconnected);
+        }
         for pending in std::mem::take(&mut self.pending).into_values() {
             pending.completion.fail(RequestCoreError::Disconnected);
         }
@@ -979,6 +1049,37 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancellation_releases_caller_slots_but_retains_bounded_wire_requests() {
+        for invalidates_day in [false, true] {
+            let (_commands, receive) = mpsc::channel(BRIDGE_CAPACITY);
+            let (send, _events) = mpsc::channel(BRIDGE_CAPACITY);
+            let mut worker = Worker::new(receive, send, InitialConnection::AwaitAction);
+            for id in 1..=MAX_IN_FLIGHT_REQUESTS {
+                let (reply, receive) = oneshot::channel();
+                drop(receive);
+                worker.pending.insert(
+                    RequestId(u64::try_from(id).expect("request identity")),
+                    Pending {
+                        deadline: Instant::now() + RESPONSE_TIMEOUT,
+                        completion: Completion::Request {
+                            invalidates_day,
+                            reply: Some(reply),
+                            progress: None,
+                        },
+                    },
+                );
+            }
+            assert_eq!(worker.occupied_slots(), BRIDGE_CAPACITY);
+            for _ in 0..BRIDGE_CAPACITY {
+                worker.release_cancelled();
+                assert_eq!(worker.occupied_slots(), 0);
+                assert_eq!(worker.pending.len(), MAX_IN_FLIGHT_REQUESTS);
+                assert!(!worker.can_admit());
+            }
+        }
+    }
 
     #[tokio::test]
     async fn day_loader_makes_progress_while_the_ui_command_queue_is_full() {

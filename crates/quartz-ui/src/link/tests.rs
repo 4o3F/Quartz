@@ -858,8 +858,95 @@ mod pipe {
         }
     }
     #[tokio::test]
-    async fn cancelled_requests_release_full_bridge_capacity_before_reply() {
-        for mutation in [false, true] {
+    async fn back_to_back_conflicts_serialize_and_rearm_one_full_selfreg_refresh() {
+        for during_subscribe in [false, true] {
+            for refresh_fails in [false, true] {
+                let listener = TestPipeServer::bind().expect("isolated pipe");
+                let mut ui = Harness::start(listener.name().clone());
+                ui.connecting().await;
+                let mut core = Core::accept(listener).await;
+                core.handshake().await;
+                ui.connected().await;
+                let mut calls = Vec::new();
+                let mut requests = Vec::new();
+                for _ in 0..3 {
+                    let link = ui.link.clone();
+                    calls.push(tokio::spawn(async move {
+                        link.focus_chains(quartz_schema::selfreg::FocusChainsRequest {
+                            archived: None,
+                            after: None,
+                            limit: None,
+                        })
+                        .await
+                    }));
+                    requests.push(core.request(Op::FocusChains).await);
+                }
+                core.reject(
+                    requests.remove(0),
+                    quartz_protocol::ErrorKind::VersionConflict {
+                        expected_version: quartz_schema::selfreg::SelfregVersion(1),
+                        current_version: quartz_schema::selfreg::SelfregVersion(2),
+                    },
+                )
+                .await;
+                assert!(matches!(
+                    ui.events.recv().await,
+                    Some(LinkEvent::SelfregConflict)
+                ));
+                let mut refresh = core.request(Op::Unsubscribe).await;
+                if during_subscribe {
+                    core.ok(refresh, serde_json::json!({})).await;
+                    refresh = core.request(Op::Subscribe).await;
+                }
+                for request in requests {
+                    core.reject(
+                        request,
+                        quartz_protocol::ErrorKind::SelfregStale {
+                            current_version: quartz_schema::selfreg::SelfregVersion(2),
+                        },
+                    )
+                    .await;
+                    assert!(matches!(
+                        ui.events.recv().await,
+                        Some(LinkEvent::SelfregConflict)
+                    ));
+                }
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(25), core.peer.receive())
+                        .await
+                        .is_err(),
+                    "conflicts cannot start overlapping refresh frames"
+                );
+                if refresh_fails {
+                    core.reject(refresh, quartz_protocol::ErrorKind::Busy).await;
+                } else {
+                    core.ok(refresh, serde_json::json!({})).await;
+                }
+                if !during_subscribe {
+                    core.subscribe(vec![Topic::Selfreg]).await;
+                }
+                let unsubscribe = core.request(Op::Unsubscribe).await;
+                assert_eq!(unsubscribe.body, serde_json::json!({"topics":["selfreg"]}));
+                core.ok(unsubscribe, serde_json::json!({})).await;
+                core.subscribe(vec![Topic::Selfreg]).await;
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(25), core.peer.receive())
+                        .await
+                        .is_err(),
+                    "multiple conflicts rearm exactly one additional full cycle"
+                );
+                for call in calls {
+                    call.await.expect("request task").expect_err("conflict");
+                }
+                ui.stop().await;
+            }
+        }
+    }
+    #[tokio::test]
+    async fn cancelled_requests_wait_for_wire_capacity_before_replacement() {
+        for (mutation, release_on_timeout) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
             let listener = TestPipeServer::bind().expect("isolated pipe");
             let mut ui = Harness::start(listener.name().clone());
             ui.connecting().await;
@@ -902,10 +989,25 @@ mod pipe {
                 link.request(quartz_schema::status::UiOpenRequest::default())
                     .await
             });
-            let request = tokio::time::timeout(Duration::from_secs(2), core.request(Op::UiOpen))
-                .await
-                .expect("cancellation releases a slot without a reply or timeout");
-            core.ok(requests.remove(0), serde_json::json!({})).await;
+            assert!(
+                tokio::time::timeout(Duration::from_millis(25), core.peer.receive())
+                    .await
+                    .is_err(),
+                "cancellation keeps the wire slot until a response or timeout"
+            );
+            assert!(!replacement.is_finished(), "replacement waits without Busy");
+            if !release_on_timeout {
+                core.ok(requests.remove(0), serde_json::json!({})).await;
+            }
+            let request = tokio::time::timeout(
+                RESPONSE_TIMEOUT + Duration::from_secs(1),
+                core.request(Op::UiOpen),
+            )
+            .await
+            .expect("response or timeout releases wire capacity");
+            if release_on_timeout {
+                core.ok(requests.remove(0), serde_json::json!({})).await;
+            }
             core.ok(request, serde_json::json!({"accepted":true})).await;
             replacement
                 .await

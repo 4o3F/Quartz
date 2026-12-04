@@ -695,3 +695,44 @@ async fn followup_successful_local_annotation_refreshes_without_a_day_event() {
     harness.loaded().await.expect("mutation refresh");
     harness.ui.stop().await;
 }
+
+#[tokio::test]
+async fn date_switch_waits_between_subscription_frames_at_wire_capacity() {
+    let mut harness = DayHarness::start().await;
+    let generation = DayGeneration::default().next();
+    let first = harness.start_load(generation).await;
+    harness.finish(first).await;
+    harness.loaded().await.expect("initial day");
+    let mut calls = Vec::new();
+    for _ in 0..quartz_protocol::MAX_IN_FLIGHT_REQUESTS - 1 {
+        let link = harness.ui.link.clone();
+        calls.push(tokio::spawn(async move {
+            link.request(quartz_schema::status::UiOpenRequest::default())
+                .await
+        }));
+        harness.core.request(Op::UiOpen).await;
+    }
+    let mut request = harness.request();
+    request.date = "1970-01-02".parse().expect("next date");
+    harness
+        .ui
+        .link
+        .load_day(request, generation.next(), DayLoad::Immediate)
+        .await
+        .expect("switch date");
+    let remove = harness.core.request(Op::Unsubscribe).await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(25), harness.core.peer.receive())
+            .await
+            .is_err(),
+        "subscribe waits for a wire slot"
+    );
+    harness.core.ok(remove, serde_json::json!({})).await;
+    harness.core.subscribe(vec![Topic::Day(request.date)]).await;
+    harness.core.request(Op::QueryDay).await;
+    for call in calls {
+        call.abort();
+        let _ = call.await;
+    }
+    harness.ui.stop().await;
+}
