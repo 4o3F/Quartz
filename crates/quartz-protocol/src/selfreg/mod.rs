@@ -9,6 +9,8 @@ mod page;
 mod policy;
 mod signal;
 
+pub use quartz_types::ChainId;
+
 pub use common::{
     ChainGeneration, ExternalSourceGeneration, ExternalSourceId, IncompleteHistoryChoice,
     PrecedentId, ProtocolObjectId, SELFREG_CREATE_VERSION, SelfregCondition, SelfregEventId,

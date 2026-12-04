@@ -5,6 +5,7 @@ use diesel::{
     sql_types::BigInt,
 };
 use quartz_domain::rules::registry::{RegistryCommand, RuleRegistry};
+use quartz_protocol::selfreg::ChainId;
 use std::sync::Arc;
 
 fn now() -> UtcInstant {
@@ -76,7 +77,7 @@ impl Fixture {
     fn append(&mut self, generation: i64, id: &str) -> PrecedentRuleRef {
         let prepared = self
             .shell
-            .append_precedent_rule(1, generation, machine_rule(id))
+            .append_precedent_rule(ChainId(1), generation, machine_rule(id))
             .expect("prepare append");
         let reference = prepared.reference().clone();
         let executed = self
@@ -96,7 +97,7 @@ fn precedent_and_adjudication_commit_together_before_publication() {
     let initial = count(&mut fixture.connection, "rule_set_versions");
     let prepared = fixture
         .shell
-        .append_precedent_rule(1, 0, machine_rule("first"))
+        .append_precedent_rule(ChainId(1), 0, machine_rule("first"))
         .expect("pure preparation");
     let reference = prepared.reference().clone();
     assert_eq!(reference.version.get(), 1);
@@ -124,7 +125,7 @@ fn precedent_and_adjudication_commit_together_before_publication() {
     let entry = &stored.sets[reference.target.set_key()];
     assert_eq!(
         entry.current.set.header.precedent,
-        Some(PrecedentBinding::new(1, 0).expect("binding"))
+        Some(PrecedentBinding::new(ChainId(1), 0).expect("binding"))
     );
     assert_eq!(entry.versions[&1].created_utc_ms, Some(42));
     assert_eq!(
@@ -141,7 +142,7 @@ fn outer_rollback_removes_rule_event_and_receipt_without_publication() {
     let initial = count(&mut fixture.connection, "rule_set_versions");
     let prepared = fixture
         .shell
-        .append_precedent_rule(1, 0, machine_rule("first"))
+        .append_precedent_rule(ChainId(1), 0, machine_rule("first"))
         .expect("prepare");
     let result: Result<ExecutedRules<'_>, ExecutePrecedentWritesError> =
         fixture.connection.transaction(|connection| {
@@ -169,7 +170,7 @@ fn execution_failure_rolls_back_prior_adjudication_and_keeps_the_old_snapshot() 
     fixture.connection.batch_execute("CREATE TRIGGER fail_precedent_revision BEFORE INSERT ON rule_set_versions WHEN NEW.set_id IN (SELECT id FROM rule_sets WHERE kind=4) BEGIN SELECT RAISE(ABORT,'injected append failure'); END;").expect("failure injection");
     let prepared = fixture
         .shell
-        .append_precedent_rule(1, 0, machine_rule("second"))
+        .append_precedent_rule(ChainId(1), 0, machine_rule("second"))
         .expect("prepare successor");
     let result = fixture
         .connection
@@ -199,7 +200,7 @@ fn commit_failure_discards_the_executed_plan_without_publication() {
     let initial = count(&mut fixture.connection, "rule_set_versions");
     let prepared = fixture
         .shell
-        .append_precedent_rule(1, 0, machine_rule("first"))
+        .append_precedent_rule(ChainId(1), 0, machine_rule("first"))
         .expect("prepare");
     let result = fixture
         .connection
@@ -238,7 +239,7 @@ fn generations_create_distinct_sets_and_append_preserves_history() {
             .set
             .header
             .precedent,
-        Some(PrecedentBinding::new(1, 1).expect("binding"))
+        Some(PrecedentBinding::new(ChainId(1), 1).expect("binding"))
     );
 }
 
@@ -280,7 +281,7 @@ fn invalid_inputs_and_generic_kind_four_writes_are_rejected_without_changes() {
     assert!(matches!(
         fixture
             .shell
-            .append_precedent_rule(0, 0, machine_rule("one")),
+            .append_precedent_rule(ChainId(0), 0, machine_rule("one")),
         Err(PreparePrecedentError::Binding { .. })
     ));
     let mut wrong = machine_rule("one");
@@ -289,13 +290,13 @@ fn invalid_inputs_and_generic_kind_four_writes_are_rejected_without_changes() {
         pattern: "test".into(),
     };
     assert!(matches!(
-        fixture.shell.append_precedent_rule(1, 0, wrong),
+        fixture.shell.append_precedent_rule(ChainId(1), 0, wrong),
         Err(PreparePrecedentError::RuleKind)
     ));
     let mut invalid = machine_rule("one");
     invalid.priority = 1001;
     assert!(matches!(
-        fixture.shell.append_precedent_rule(1, 0, invalid),
+        fixture.shell.append_precedent_rule(ChainId(1), 0, invalid),
         Err(PreparePrecedentError::Parse { .. })
     ));
     let error = fixture
@@ -314,7 +315,7 @@ fn invalid_inputs_and_generic_kind_four_writes_are_rejected_without_changes() {
     assert!(matches!(
         fixture
             .shell
-            .append_precedent_rule(1, 0, machine_rule("first")),
+            .append_precedent_rule(ChainId(1), 0, machine_rule("first")),
         Err(PreparePrecedentError::Parse { .. })
     ));
 }

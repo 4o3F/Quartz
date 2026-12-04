@@ -1,5 +1,6 @@
 use super::*;
 use crate::ipc::selfreg::focus::{WriteRequest, protocol_error};
+use quartz_protocol::selfreg::ChainId;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 fn write(
@@ -416,7 +417,8 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
     )
     .parse()
     .expect("identity");
-    let binding = quartz_domain::rules::registry::PrecedentBinding::new(1, 0).expect("binding");
+    let binding =
+        quartz_domain::rules::registry::PrecedentBinding::new(ChainId(1), 0).expect("binding");
     let rule = snapshot
         .precedents(binding)
         .expect("precedents")

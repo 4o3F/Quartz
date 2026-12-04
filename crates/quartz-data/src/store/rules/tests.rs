@@ -7,6 +7,7 @@ use crate::{
 use diesel::connection::SimpleConnection;
 use quartz_domain::rules::registry::{RegistryCommand, RuleRegistry, RuleWarning};
 use quartz_domain::rules::{ParseContext, RuleBody};
+use quartz_protocol::selfreg::ChainId;
 use std::{fs, sync::Arc};
 
 fn source(key: &str, label: &str) -> String {
@@ -653,7 +654,7 @@ fn protocol_families_persist_reload_and_preserve_generation_bindings() {
     assert_eq!(old.current.version, 2);
     assert_eq!(
         old.current.set.header.precedent,
-        Some(PrecedentBinding::new(1, 0).expect("binding"))
+        Some(PrecedentBinding::new(ChainId(1), 0).expect("binding"))
     );
     assert_eq!(old.versions[&1].content.rule.len(), 1);
     assert_eq!(old.versions[&2].content.rule.len(), 2);
@@ -663,10 +664,10 @@ fn protocol_families_persist_reload_and_preserve_generation_bindings() {
         rebuilt
             .snapshots()
             .load()
-            .precedent_hash(PrecedentBinding::new(1, 0).expect("binding")),
+            .precedent_hash(PrecedentBinding::new(ChainId(1), 0).expect("binding")),
         core.snapshots()
             .load()
-            .precedent_hash(PrecedentBinding::new(1, 0).expect("binding"))
+            .precedent_hash(PrecedentBinding::new(ChainId(1), 0).expect("binding"))
     );
     assert_eq!(
         rebuilt

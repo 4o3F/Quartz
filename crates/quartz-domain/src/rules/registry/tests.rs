@@ -4,6 +4,7 @@ use crate::rules::{
     ReferenceCatalog, RuleBody, RuleKind, WebAction,
 };
 use crate::text::NfcText;
+use quartz_types::ChainId;
 use std::sync::Arc;
 
 fn source(key: &str, label: &str, parent: Option<&str>) -> String {
@@ -680,8 +681,8 @@ fn precedent_snapshots_isolate_chains_and_generations_and_preserve_capture_hashe
     let snapshot = core.snapshots().load();
     let mut fields = FieldSnapshot::default();
     fields.text.insert(Field::ExeName, NfcText::new("old.exe"));
-    let old = PrecedentBinding::new(1, 0).expect("binding");
-    let new = PrecedentBinding::new(1, 1).expect("binding");
+    let old = PrecedentBinding::new(ChainId(1), 0).expect("binding");
+    let new = PrecedentBinding::new(ChainId(1), 1).expect("binding");
     assert!(
         snapshot
             .precedents(old)
@@ -700,7 +701,7 @@ fn precedent_snapshots_isolate_chains_and_generations_and_preserve_capture_hashe
     );
     assert!(
         snapshot
-            .precedents(PrecedentBinding::new(3, 0).expect("binding"))
+            .precedents(PrecedentBinding::new(ChainId(3), 0).expect("binding"))
             .is_none()
     );
     assert_ne!(snapshot.precedent_hash(old), snapshot.precedent_hash(new));

@@ -24,6 +24,7 @@ use quartz_domain::selfreg::{
     signal::{ObjectId, RequestId, SignalSource, UtcMillis},
 };
 use quartz_domain::{capture::UtcInstant, rules::Rule};
+use quartz_protocol::selfreg::ChainId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use snafu::Snafu;
@@ -358,7 +359,7 @@ impl Selfreg {
             };
             if let Some(at) = session.deadline {
                 deadlines.push(ProtocolDeadline::new(
-                    connection.object_id(id)?,
+                    connection.chain_id(id)?,
                     id.clone(),
                     chain.generation,
                     at,
@@ -383,7 +384,7 @@ impl Selfreg {
                 });
                 if !expired {
                     deadlines.push(ProtocolDeadline::new(
-                        connection.object_id(id)?,
+                        connection.chain_id(id)?,
                         id.clone(),
                         active.generation,
                         at,
@@ -542,7 +543,7 @@ impl Selfreg {
                         ..
                     },
                 ..
-            } => Some(connection.object_id(&target.object)),
+            } => Some(connection.chain_id(&target.object)),
             Command::Focus(request) => match request.as_ref() {
                 calls::focus::WriteRequest::JudgeAllow(r)
                     if matches!(
@@ -553,7 +554,7 @@ impl Selfreg {
                         }
                     ) =>
                 {
-                    Some(connection.object_id(&r.suspect.object.0.clone().into()))
+                    Some(connection.chain_id(&r.suspect.object.0.clone().into()))
                 }
                 _ => None,
             },
@@ -813,7 +814,7 @@ struct LoadedState {
     redactions: Vec<QueryRange>,
     focus: Option<focus::Loaded>,
     monitor_evidence: Option<Result<Option<Evidence>, storage::Error>>,
-    rule_object: Option<Result<i64, storage::Error>>,
+    rule_object: Option<Result<ChainId, storage::Error>>,
     external_source: Option<i64>,
 }
 
@@ -826,7 +827,7 @@ struct PendingRule {
     state: DecisionState,
     command: ctdp::UserCommand,
     rule: Box<Rule>,
-    object: i64,
+    object: ChainId,
     generation: i64,
 }
 struct DecisionState {

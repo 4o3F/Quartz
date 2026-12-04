@@ -9,6 +9,7 @@ use quartz_domain::{
         SetHeader, SourceLocation, registry::PrecedentBinding,
     },
 };
+use quartz_protocol::selfreg::ChainId;
 use snafu::{ResultExt, Snafu};
 use std::collections::BTreeMap;
 
@@ -61,7 +62,7 @@ impl<'registry> PreparedPrecedent<'registry> {
 impl RegistryShell {
     pub fn append_precedent_rule(
         &mut self,
-        chain_id: i64,
+        chain_id: ChainId,
         chain_generation: i64,
         rule: Rule,
     ) -> Result<PreparedPrecedent<'_>, PreparePrecedentError> {

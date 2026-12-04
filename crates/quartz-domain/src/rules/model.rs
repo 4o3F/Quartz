@@ -1,4 +1,5 @@
 use super::{ContentHash, SourceLocation};
+use quartz_types::ChainId;
 pub use quartz_types::{RuleField as Field, RuleOperator as Operator};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -422,13 +423,13 @@ pub(super) const REGEX_SIZE_LIMIT: usize = 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "RawPrecedentBinding", into = "RawPrecedentBinding")]
 pub struct PrecedentBinding {
-    chain_id: i64,
+    chain_id: ChainId,
     chain_generation: i64,
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawPrecedentBinding {
-    chain_id: i64,
+    chain_id: ChainId,
     chain_generation: i64,
 }
 impl PrecedentBinding {
@@ -436,8 +437,8 @@ impl PrecedentBinding {
     ///
     /// # Errors
     /// Returns an invalid-binding error for zero or negative identifiers or negative generations.
-    pub fn new(chain_id: i64, chain_generation: i64) -> Result<Self, ProtocolRuleError> {
-        if chain_id <= 0 || chain_generation < 0 {
+    pub fn new(chain_id: ChainId, chain_generation: i64) -> Result<Self, ProtocolRuleError> {
+        if chain_id <= ChainId(0) || chain_generation < 0 {
             return Err(ProtocolRuleError::InvalidBinding);
         }
         Ok(Self {
@@ -446,7 +447,7 @@ impl PrecedentBinding {
         })
     }
     /// Returns the immutable chain row identity.
-    pub fn chain_id(self) -> i64 {
+    pub fn chain_id(self) -> ChainId {
         self.chain_id
     }
     /// Returns the generation to which these precedents belong.

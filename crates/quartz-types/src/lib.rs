@@ -1,9 +1,11 @@
 //! Shared leaf vocabulary, fact identities, validated palette values, and UUID identity.
 
+mod chain;
 mod fact;
 mod rules;
 mod uuid;
 mod vocabulary;
+pub use chain::ChainId;
 pub use fact::FactId;
 pub use rules::{RuleField, RuleOperator};
 pub use uuid::{GenerateUuidError, ParseUuidError, Uuid};

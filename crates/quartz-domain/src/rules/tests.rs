@@ -1,3 +1,4 @@
+use super::registry::PrecedentBinding;
 use super::*;
 use crate::{domain_name::DomainName, text::NfcText};
 use std::collections::BTreeMap;
@@ -1576,6 +1577,27 @@ fn protocol_families_round_trip_text_json_and_compiled_conditions() {
             assert!(result.selected.is_none());
             assert_eq!(result.rules[0].status, RuleStatus::AwaitingPolicyEvaluation);
         }
+    }
+}
+
+#[test]
+fn precedent_binding_preserves_integer_json_and_validation() {
+    let json = r#"{"chain_id":9223372036854775807,"chain_generation":7}"#;
+    let binding: PrecedentBinding = serde_json::from_str(json).expect("valid chain binding");
+    assert_eq!(
+        serde_json::to_string(&binding).expect("encode binding"),
+        json
+    );
+    for json in [
+        r#"{"chain_id":0,"chain_generation":0}"#,
+        r#"{"chain_id":-1,"chain_generation":0}"#,
+        r#"{"chain_id":9223372036854775808,"chain_generation":0}"#,
+        r#"{"chain_id":1,"chain_generation":-1}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<PrecedentBinding>(json).is_err(),
+            "{json}"
+        );
     }
 }
 

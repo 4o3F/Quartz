@@ -583,3 +583,21 @@ fn selfreg_payload_accessors_preserve_wire_data_and_handle_unknown_values() {
         assert_eq!(payload.policy_result(), expected);
     }
 }
+
+#[test]
+fn chain_ids_preserve_signed_integer_json() {
+    for value in [i64::MIN, -1, 0, 1, i64::MAX] {
+        let json = value.to_string();
+        let id: ChainId = serde_json::from_str(&json).expect("integer chain ID");
+        assert_eq!(id, ChainId(value));
+        assert_eq!(serde_json::to_string(&id).expect("encode chain ID"), json);
+    }
+    for json in [
+        "9223372036854775808",
+        "-9223372036854775809",
+        "1.0",
+        "\"1\"",
+    ] {
+        assert!(serde_json::from_str::<ChainId>(json).is_err(), "{json}");
+    }
+}

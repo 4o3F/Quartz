@@ -470,7 +470,7 @@ mod monitors {
         };
         let ticket = |due: selfreg::monitor::Due| {
             ProtocolDeadline::new(
-                1,
+                quartz_protocol::selfreg::ChainId(1),
                 object.clone(),
                 0,
                 UtcMillis::new(0),

@@ -13,6 +13,7 @@ use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{ObjectId, RequestId, SignalSource, UtcMillis},
 };
+use quartz_protocol::selfreg::ChainId;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use snafu::Snafu;
@@ -130,12 +131,12 @@ impl SelfregTx<'_> {
     /// Finds the latest suspected violation after a session started.
     pub fn last_suspected_report(
         &mut self,
-        object: i64,
+        object: ChainId,
         session: &RequestId,
     ) -> Result<Option<RequestId>, Error> {
         let connection = &mut *self.connection;
         let start = protocol_events::table
-            .filter(protocol_events::object_id.eq(object))
+            .filter(protocol_events::object_id.eq(object.0))
             .filter(protocol_events::request_uuid.eq(session.as_str()))
             .filter(protocol_events::kind.eq(ProtocolEventKind::SessionStarted))
             .select(protocol_events::id.assume_not_null())
@@ -145,7 +146,7 @@ impl SelfregTx<'_> {
             return Ok(None);
         };
         let report = protocol_events::table
-            .filter(protocol_events::object_id.eq(object))
+            .filter(protocol_events::object_id.eq(object.0))
             .filter(protocol_events::id.gt(start))
             .filter(protocol_events::kind.eq(ProtocolEventKind::ViolationSuspected))
             .order(protocol_events::id.desc())
@@ -182,9 +183,9 @@ impl SelfregTx<'_> {
         last_event_id(self.connection)
     }
 
-    /// Resolves an object UUID to its storage identifier.
-    pub fn object_id(&mut self, uuid: &ObjectId) -> Result<i64, Error> {
-        object_id(self.connection, uuid)
+    /// Resolves a focus chain or reservation UUID to its integer identity.
+    pub fn chain_id(&mut self, uuid: &ObjectId) -> Result<ChainId, Error> {
+        object_id(self.connection, uuid).map(ChainId)
     }
 
     /// Resolves an external signal source to its storage identifier.

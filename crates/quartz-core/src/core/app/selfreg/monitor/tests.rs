@@ -149,7 +149,7 @@ fn plan() -> Plan {
         )]),
         tasks: vec![Task {
             scope: scope.clone(),
-            object_id: 1,
+            object_id: ChainId(1),
             settings: ctdp::MonitorSettings::default(),
             started: UtcMillis::new(0),
         }],

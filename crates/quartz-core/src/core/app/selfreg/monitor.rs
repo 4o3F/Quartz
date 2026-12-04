@@ -2,7 +2,7 @@ use super::{CaptureBarrier, CaptureFactKind, Error, MonitorTaskRef, Snapshot};
 use crate::{
     core::app::deadlines::{
         AppDeadlines, DeadlineGeneration, DeadlineKey, DeadlineOccurrence, ProtocolDeadline,
-        ProtocolObjectId, SelfregPurpose,
+        SelfregPurpose,
     },
     store::Store,
 };
@@ -22,6 +22,7 @@ use quartz_domain::{
     },
     text::NfcText,
 };
+use quartz_protocol::selfreg::ChainId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -39,7 +40,7 @@ pub struct Scope {
 #[derive(Debug, Clone)]
 struct Task {
     scope: Scope,
-    object_id: i64,
+    object_id: ChainId,
     settings: ctdp::MonitorSettings,
     started: UtcMillis,
 }
@@ -90,7 +91,7 @@ impl Plan {
                 ctdp::ChainPhase::AwaitingJudgment(session) => (session, false),
                 ctdp::ChainPhase::Ready => continue,
             };
-            let object_id = store.selfreg().object_id(object)?;
+            let object_id = store.selfreg().chain_id(object)?;
             let report = store
                 .selfreg()
                 .last_suspected_report(object_id, &session.request_uuid)?;
@@ -470,7 +471,7 @@ fn monitoring_fields(foreground: &MonitoringForeground) -> FieldSnapshot {
 
 fn key(task: &Task) -> DeadlineKey {
     DeadlineKey::Selfreg {
-        object: ProtocolObjectId::from_persisted(task.object_id),
+        object: task.object_id,
         purpose: SelfregPurpose::MonitorGrace,
         generation: DeadlineGeneration::new(task.scope.generation),
     }

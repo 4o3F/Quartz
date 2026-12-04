@@ -19,6 +19,7 @@ use quartz_domain::rules::{
     self, Content, ContentHash, Enablement, InstalledSet, ReferenceCatalog, RuleKind, RuleOrigin,
     RuleSet, RuleSetKey, SetHeader, SourceLocation,
 };
+use quartz_protocol::selfreg::ChainId;
 use serde::Serialize;
 use snafu::{ResultExt, Snafu};
 use std::collections::BTreeMap;
@@ -240,7 +241,7 @@ impl<'connection> RuleSets<'connection> {
                 .clone();
             let precedent = match (row.kind, row.chain_id, stored.chain_generation) {
                 (RuleSetKind::Precedent, Some(chain), Some(generation)) => {
-                    Some(PrecedentBinding::new(chain, generation).context(ProtocolSnafu)?)
+                    Some(PrecedentBinding::new(ChainId(chain), generation).context(ProtocolSnafu)?)
                 }
                 (RuleSetKind::Precedent, _, _) => {
                     return Err(LoadRulesError::Protocol {
@@ -389,7 +390,11 @@ impl<'connection> RuleSetTransaction<'connection> {
     ) -> Result<(), ExecuteRuleWritesError> {
         for write in writes {
             let update = write.update();
-            let chain_id = update.set.header.precedent.map(PrecedentBinding::chain_id);
+            let chain_id = update
+                .set
+                .header
+                .precedent
+                .map(|binding| binding.chain_id().0);
             let chain_generation = update
                 .set
                 .header

@@ -10,6 +10,7 @@ use quartz_domain::selfreg::{
     signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource},
 };
 use quartz_protocol as wire;
+use quartz_protocol::selfreg::ChainId;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -294,7 +295,7 @@ pub(crate) fn machine(
             description: None,
             precedent: Some(
                 rules::registry::PrecedentBinding::new(
-                    1,
+                    ChainId(1),
                     generation.try_into().map_err(|_| reject())?,
                 )
                 .map_err(|_| reject())?,

@@ -12,20 +12,10 @@ use quartz_domain::selfreg::{
     ctdp,
     signal::{ObjectId, RequestId, UtcMillis},
 };
+use quartz_protocol::selfreg::ChainId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub(super) struct ProtocolObjectId(i64);
-impl ProtocolObjectId {
-    pub(super) fn from_persisted(value: i64) -> Self {
-        Self(value)
-    }
-    pub(super) fn get(self) -> i64 {
-        self.0
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(super) struct DeadlineGeneration(u64);
@@ -55,7 +45,7 @@ pub enum DeadlineOccurrence {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProtocolDeadline {
-    object: ProtocolObjectId,
+    object: ChainId,
     pub uuid: ObjectId,
     pub(super) purpose: SelfregPurpose,
     generation: DeadlineGeneration,
@@ -64,7 +54,7 @@ pub struct ProtocolDeadline {
 }
 impl ProtocolDeadline {
     pub(super) fn new(
-        object: i64,
+        object: ChainId,
         uuid: ObjectId,
         generation: u64,
         at: UtcMillis,
@@ -76,7 +66,7 @@ impl ProtocolDeadline {
             DeadlineOccurrence::Reservation { .. } => SelfregPurpose::ReservationStage,
         };
         Self {
-            object: ProtocolObjectId::from_persisted(object),
+            object,
             uuid,
             purpose,
             generation: DeadlineGeneration::new(generation),
@@ -197,7 +187,7 @@ impl DeadlinePublisher {
 pub(super) enum DeadlineKey {
     CaptureWake,
     Selfreg {
-        object: ProtocolObjectId,
+        object: ChainId,
         purpose: SelfregPurpose,
         generation: DeadlineGeneration,
     },
@@ -205,7 +195,7 @@ pub(super) enum DeadlineKey {
 impl DeadlineKey {
     fn is_current(
         self,
-        mut current: impl FnMut(ProtocolObjectId, SelfregPurpose) -> Option<DeadlineGeneration>,
+        mut current: impl FnMut(ChainId, SelfregPurpose) -> Option<DeadlineGeneration>,
     ) -> bool {
         match self {
             Self::CaptureWake => true,
@@ -221,7 +211,7 @@ impl DeadlineKey {
 pub(super) trait DeadlineDispatch {
     fn current_generation(
         &self,
-        object: ProtocolObjectId,
+        object: ChainId,
         purpose: SelfregPurpose,
     ) -> Option<DeadlineGeneration>;
     fn deadline_due(&mut self, key: DeadlineKey);
@@ -278,7 +268,7 @@ impl AppDeadlines {
     pub(super) fn take_due(
         &mut self,
         now: Timestamp,
-        mut current: impl FnMut(ProtocolObjectId, SelfregPurpose) -> Option<DeadlineGeneration>,
+        mut current: impl FnMut(ChainId, SelfregPurpose) -> Option<DeadlineGeneration>,
     ) -> Vec<DeadlineKey> {
         let due = self.scheduler.take_due(now);
         for key in &due {
@@ -312,7 +302,7 @@ mod tests {
     }
     fn key(object: i64, purpose: SelfregPurpose, generation: u64) -> DeadlineKey {
         DeadlineKey::Selfreg {
-            object: ProtocolObjectId::from_persisted(object),
+            object: ChainId(object),
             purpose,
             generation: DeadlineGeneration::new(generation),
         }
@@ -323,7 +313,7 @@ mod tests {
 
     fn ticket(id: i64, at: i64) -> ProtocolDeadline {
         ProtocolDeadline::new(
-            id,
+            ChainId(id),
             format!("00000000-0000-0000-0000-{id:012x}")
                 .parse()
                 .expect("object"),
@@ -335,6 +325,19 @@ mod tests {
                     .expect("request"),
             },
         )
+    }
+
+    #[test]
+    fn typed_chain_id_preserves_deadline_bytes_and_request_identity() {
+        let deadline = ticket(1, 10);
+        assert_eq!(
+            serde_json::to_string(&deadline).expect("encode deadline"),
+            r#"{"object":1,"uuid":"00000000-0000-0000-0000-000000000001","purpose":"TaskCompletion","generation":0,"at":10,"occurrence":{"Task":{"started_by":"00000000-0000-0000-0001-000000000001"}}}"#,
+        );
+        assert_eq!(
+            deadline.request_uuid().as_str(),
+            "d4bb1a47-d154-2205-f631-d329b8947ceb"
+        );
     }
 
     #[test]
@@ -489,7 +492,7 @@ mod tests {
         deadlines.register(deleted, mono(10));
         deadlines.register(DeadlineKey::CaptureWake, mono(10));
         let generation =
-            |object: ProtocolObjectId, _| (object.get() == 1).then_some(DeadlineGeneration::new(2));
+            |object: ChainId, _| (object == ChainId(1)).then_some(DeadlineGeneration::new(2));
         assert_eq!(
             deadlines.take_due(at(10, 10), generation),
             vec![DeadlineKey::CaptureWake]
@@ -507,13 +510,13 @@ mod tests {
 
     #[derive(Default)]
     struct Target {
-        generations: BTreeMap<(ProtocolObjectId, SelfregPurpose), DeadlineGeneration>,
+        generations: BTreeMap<(ChainId, SelfregPurpose), DeadlineGeneration>,
         delivered: Vec<DeadlineKey>,
     }
     impl DeadlineDispatch for Target {
         fn current_generation(
             &self,
-            object: ProtocolObjectId,
+            object: ChainId,
             purpose: SelfregPurpose,
         ) -> Option<DeadlineGeneration> {
             self.generations.get(&(object, purpose)).copied()
@@ -541,10 +544,9 @@ mod tests {
         let grace = key(1, SelfregPurpose::MonitorGrace, 1);
         let mut target = Target::default();
         for purpose in [SelfregPurpose::TaskCompletion, SelfregPurpose::MonitorGrace] {
-            target.generations.insert(
-                (ProtocolObjectId::from_persisted(1), purpose),
-                DeadlineGeneration::new(1),
-            );
+            target
+                .generations
+                .insert((ChainId(1), purpose), DeadlineGeneration::new(1));
         }
         for owner in [grace, completion, DeadlineKey::CaptureWake] {
             deadlines.register(owner, mono(10));
