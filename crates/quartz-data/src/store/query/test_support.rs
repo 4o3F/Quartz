@@ -327,7 +327,7 @@ impl QueryFixture {
             availability_intervals::table
                 .filter(availability_intervals::start_utc_ms.eq(self.start + start)),
         )
-        .set(availability_intervals::reason.eq(enums::AvailabilityReason::Locked))
+        .set(availability_intervals::reason.eq(enums::AvailabilityReason::Locked.code()))
         .execute(&mut self.store.writer)
         .expect("locked mask");
     }
@@ -398,7 +398,7 @@ impl QueryFixture {
     #[cfg(test)]
     pub(crate) fn redact_titles(&mut self, level: enums::CaptureLevel) {
         diesel::update(intervals::table)
-            .set(intervals::capture_level.eq(level))
+            .set(intervals::capture_level.eq(crate::store::enums::SqlCode(level)))
             .execute(&mut self.store.writer)
             .expect("fixture capture level");
     }

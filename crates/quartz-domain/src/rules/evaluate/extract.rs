@@ -33,18 +33,8 @@ pub struct ExtractedTitle {
     /// Defining extraction rule, absent when the generic fallback supplies the fields.
     pub extractor_rule: Option<String>,
 }
-/// Whether an extractor matched, used the generic suffix fallback, or lacked input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExtractionStatus {
-    /// An application predicate and extraction pattern matched the title.
-    Extracted,
-    /// No extraction rule matched, so the generic application-suffix fallback supplied a title.
-    Fallback,
-    /// The fallback produced an empty title.
-    Empty,
-    /// No raw title was available for extraction or fallback.
-    Unknown,
-}
+pub use quartz_types::ExtractionStatus;
+
 impl Extraction {
     pub(super) fn capture(pattern: &Regex, title: &str) -> Option<Self> {
         pattern

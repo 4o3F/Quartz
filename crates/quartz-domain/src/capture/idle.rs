@@ -4,16 +4,8 @@ use std::time::Duration;
 
 use super::{AdvanceTimeError, MonoInstant, Timestamp, UtcInstant, limits};
 
-/// Why an idle interval ended early.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IdleException {
-    /// A temporary keep-timing grant suppresses idle.
-    KeepTiming,
-    /// The current application has a bounded idle exemption.
-    AppExempt,
-    /// The foreground browser tab has a bounded audible exemption.
-    Audible,
-}
+pub use quartz_types::IdleException;
+
 /// A currently applicable exception; application and audible grants expire within two hours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExceptionGrant {

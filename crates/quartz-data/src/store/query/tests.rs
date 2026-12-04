@@ -1683,7 +1683,7 @@ fn document_entity_each_day_matches_that_days_ranking() {
     clock.start_utc_ms = origin;
     clock.end_mono_ms = Some((DAYS_BEFORE + 1) * UTC_DAY_MS);
     diesel::update(clock_segments::table)
-        .set(&clock)
+        .set(clock.clone())
         .execute(&mut fixture.store.writer)
         .expect("clock origin");
     for id in 1..=2_i64 {
@@ -1702,7 +1702,7 @@ fn document_entity_each_day_matches_that_days_ranking() {
             row.end_mono_ms = Some(2000);
         }
         diesel::update(intervals::table.filter(intervals::id.eq(Some(id))))
-            .set(&row)
+            .set(row.clone())
             .execute(&mut fixture.store.writer)
             .expect("fact boundaries");
     }
@@ -1884,11 +1884,11 @@ fn unclassified_privacy_hides_stored_titles_and_excluded_apps_from_search_and_gr
     use quartz_schema::query::{UnclassifiedGroupBy, WorkEntity};
     let mut fixture = QueryFixture::new(3);
     diesel::update(intervals::table.filter(intervals::id.eq(Some(1_i64))))
-        .set(intervals::capture_level.eq(enums::CaptureLevel::Excluded))
+        .set(intervals::capture_level.eq(enums::CaptureLevel::Excluded.code()))
         .execute(&mut fixture.store.writer)
         .expect("excluded");
     diesel::update(intervals::table.filter(intervals::id.eq(Some(2_i64))))
-        .set(intervals::capture_level.eq(enums::CaptureLevel::TitleHidden))
+        .set(intervals::capture_level.eq(enums::CaptureLevel::TitleHidden.code()))
         .execute(&mut fixture.store.writer)
         .expect("hidden title");
     fixture.replace_document_title(3, "");
@@ -1998,7 +1998,7 @@ fn unclassified_folds_multiple_days_and_binds_the_entire_request_range() {
     row.end_mono_ms = Some(UTC_DAY_MS + 1000);
     row.app_id = Some(1);
     diesel::update(intervals::table.filter(intervals::id.eq(Some(2_i64))))
-        .set(&row)
+        .set(row.clone())
         .execute(&mut fixture.store.writer)
         .expect("next-day fact");
     let mut request = fixture.unclassified_request(UnclassifiedGroupBy::Document);
@@ -2389,7 +2389,7 @@ fn range_every_dimension_equals_sum_of_days_across_clock_changes_and_day_offsets
     clock.end_utc_ms = Some(clock.start_utc_ms + 1000);
     clock.end_mono_ms = Some(clock.start_mono_ms + 2000);
     diesel::insert_into(clock_segments::table)
-        .values(&clock)
+        .values(clock.clone())
         .execute(&mut fixture.store.writer)
         .expect("repeated UTC clock");
     diesel::update(intervals::table.filter(intervals::id.eq(Some(8_i64))))
@@ -2704,7 +2704,7 @@ fn range_dst_day_buckets_equal_day_queries_with_a_four_hour_start_offset() {
             fact.end_mono_ms = Some(next - start);
             fact.duration_ms = Some(next - at);
             diesel::insert_into(intervals::table)
-                .values(&fact)
+                .values(fact.clone())
                 .execute(&mut fixture.store.writer)
                 .expect("bounded fact");
             at = next;

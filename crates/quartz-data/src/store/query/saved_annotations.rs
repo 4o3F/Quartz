@@ -91,11 +91,11 @@ impl ReadSnapshot {
                     .parse()
                     .map_err(|source| ReadQueryError::AnnotationIdentity { source })?,
             ),
-            kind: row.kind.into(),
+            kind: row.kind,
             start_utc_ms: row.start_utc_ms,
             end_utc_ms: row.end_utc_ms,
             category,
-            label_preset: row.label_preset.map(Into::into),
+            label_preset: row.label_preset,
             label: row.label,
             note: row.note,
             created_utc_ms: row.created_utc_ms,

@@ -858,7 +858,7 @@ fn availability_bulk_split_preserves_idle_evidence_and_exception() {
         && row.end_reason == Some(quartz_data::store::AvailabilityEndReason::MidnightSplit)));
     assert_eq!(
         rows.get(100).expect("fixture element 100").exception,
-        Some(quartz_data::store::IdleException::KeepAlive)
+        Some(quartz_data::store::IdleException::KeepTiming)
     );
     assert_eq!(
         rows.get(100).expect("fixture element 100").end_reason,

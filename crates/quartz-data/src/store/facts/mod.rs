@@ -55,34 +55,17 @@ impl From<diesel::result::Error> for ReadFactsError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-pub enum FactKind {
-    Run,
-    ClockSegment,
-    Foreground,
-    NoForeground,
-    Availability,
-    CaptureGap,
-    TimedPolicy,
-}
-impl FactKind {
-    fn start_mono_column(self) -> Result<ColumnName, ReadFactsError> {
-        match self {
-            Self::ClockSegment => Ok(ColumnName::of(clock_segments::start_mono_ms)),
-            Self::Foreground | Self::NoForeground => Ok(ColumnName::of(intervals::start_mono_ms)),
-            Self::Availability => Ok(ColumnName::of(availability_intervals::start_mono_ms)),
-            Self::CaptureGap => Ok(ColumnName::of(capture_gaps::start_mono_ms)),
-            Self::Run | Self::TimedPolicy => Err(ReadFactsError::InvalidCoverage { kind: self }),
+pub use quartz_schema::facts::FactKind;
+
+fn start_mono_column(kind: FactKind) -> Result<ColumnName, ReadFactsError> {
+    match kind {
+        FactKind::ClockSegment => Ok(ColumnName::of(clock_segments::start_mono_ms)),
+        FactKind::Foreground | FactKind::NoForeground => {
+            Ok(ColumnName::of(intervals::start_mono_ms))
         }
-    }
-    pub(crate) fn label(self) -> &'static str {
-        self.into()
-    }
-}
-impl std::fmt::Display for FactKind {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.label())
+        FactKind::Availability => Ok(ColumnName::of(availability_intervals::start_mono_ms)),
+        FactKind::CaptureGap => Ok(ColumnName::of(capture_gaps::start_mono_ms)),
+        FactKind::Run | FactKind::TimedPolicy => Err(ReadFactsError::InvalidCoverage { kind }),
     }
 }
 
@@ -242,7 +225,7 @@ impl Fact {
         let start = self.start_mono_ms.ok_or(ReadFactsError::MissingColumn {
             kind: self.kind,
             id: self.id,
-            column: self.kind.start_mono_column()?,
+            column: start_mono_column(self.kind)?,
         })?;
         let end = match (self.end, self.end_mono_ms, self.confirmed_mono_ms) {
             (FactEnd::Closed(_), Some(end), None) => end,

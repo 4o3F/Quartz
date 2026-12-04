@@ -18,12 +18,7 @@ pub enum SettlementResult {
     Pending,
 }
 
-/// 用户确认未满足后选择保留或熄灭。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnmetAction {
-    Keep,
-    Extinguish,
-}
+pub use quartz_types::PolicyUnmetAction as UnmetAction;
 
 /// 只有未满足确认可以附带熄灭选择。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

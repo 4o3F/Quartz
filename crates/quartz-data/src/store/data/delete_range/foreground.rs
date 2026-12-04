@@ -225,7 +225,7 @@ fn clip_closed_row(
             right_row.confirmed_mono_ms = None;
             right_row.duration_ms = Some(old_end_mono - right_start_mono);
             let right_id = diesel::insert_into(intervals::table)
-                .values(&right_row)
+                .values(right_row)
                 .returning(intervals::id.assume_not_null())
                 .get_result::<i64>(tx.connection)?;
             diesel::update(
@@ -308,7 +308,7 @@ fn clip_open_row(
             left_row.duration_ms = Some(chunk_end_mono - chunk_start_mono);
             left_row.end_reason = Some(end_reason);
             let left_id = diesel::insert_into(intervals::table)
-                .values(&left_row)
+                .values(left_row)
                 .returning(intervals::id.assume_not_null())
                 .get_result::<i64>(tx.connection)?;
             if index == 0 {

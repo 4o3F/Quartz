@@ -1,5 +1,6 @@
 use super::*;
 use crate::data_directory::DataDirectory;
+use crate::store::enums::IntegerCode as _;
 
 #[test]
 fn seeding_is_idempotent_preserves_edits_and_bumps_metadata_only_on_insert() {
@@ -18,7 +19,7 @@ fn seeding_is_idempotent_preserves_edits_and_bumps_metadata_only_on_insert() {
         .set((
             categories::name.eq("My work"),
             categories::color.eq("cat.2"),
-            categories::tendency.eq(enums::CategoryTendency::Neutral),
+            categories::tendency.eq(enums::CategoryTendency::Neutral.code()),
             categories::sort_order.eq(42_i64),
             categories::archived.eq(1),
         ))

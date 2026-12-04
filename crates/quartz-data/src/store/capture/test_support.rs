@@ -2,6 +2,7 @@
 pub use super::recovery::{LoadCaptureStartupError, LoadRecoverableRunError};
 
 use super::*;
+use crate::store::enums::IntegerCode as _;
 use crate::store::{
     enums,
     rows::{CaptureRunsRow, WebIntervalsRow},
@@ -124,14 +125,14 @@ impl Inspection {
     }
     pub fn overload_gap_count(&mut self) -> i64 {
         capture_gaps::table
-            .filter(capture_gaps::reason.eq(enums::GapReason::EventOverload))
+            .filter(capture_gaps::reason.eq(enums::GapReason::EventOverload.code()))
             .count()
             .get_result(&mut self.connection)
             .expect("overload gap count")
     }
     pub fn policy_boundary_count(&mut self) -> i64 {
         intervals::table
-            .filter(intervals::end_reason.eq(enums::IntervalEndReason::PolicyChanged))
+            .filter(intervals::end_reason.eq(enums::IntervalEndReason::PolicyChanged.code()))
             .count()
             .get_result(&mut self.connection)
             .expect("policy boundary count")
@@ -144,14 +145,14 @@ impl Inspection {
     }
     fn availability_count(&mut self, reason: enums::AvailabilityReason) -> i64 {
         availability_intervals::table
-            .filter(availability_intervals::reason.eq(reason))
+            .filter(availability_intervals::reason.eq(crate::store::enums::SqlCode(reason)))
             .count()
             .get_result(&mut self.connection)
             .expect("availability count")
     }
     pub fn keep_timing(&mut self) -> Option<TimedInspection> {
         timed_policies::table
-            .find(enums::TimedPolicyKind::KeepTiming)
+            .find(enums::TimedPolicyKind::KeepTiming.code())
             .select(crate::store::rows::TimedPoliciesRow::as_select())
             .first::<crate::store::rows::TimedPoliciesRow>(&mut self.connection)
             .optional()

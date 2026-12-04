@@ -339,9 +339,7 @@ impl Capture<'_> {
         let context = RowContext::new(row.id);
         match row.kind {
             IntervalKind::NoForeground => Ok(domain::IntervalFact::NoForeground(
-                context
-                    .required(row.no_foreground_reason, intervals::no_foreground_reason)?
-                    .into(),
+                context.required(row.no_foreground_reason, intervals::no_foreground_reason)?,
             )),
             IntervalKind::Window => {
                 let instance = row
@@ -463,7 +461,7 @@ impl IntervalsRow {
                     .or_else(|| self.privacy_label.map(domain::PrivacyLabel::Text)),
             });
         Ok(domain::CapturedFields {
-            level: self.capture_level.into(),
+            level: self.capture_level,
             title,
             title_status,
             privacy,

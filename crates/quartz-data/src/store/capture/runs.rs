@@ -30,7 +30,7 @@ impl Capture<'_> {
             end_reason: None,
         };
         diesel::insert_into(capture_runs::table)
-            .values(&row)
+            .values(row)
             .execute(self.connection)?;
         Ok(())
     }
@@ -50,7 +50,7 @@ impl Capture<'_> {
             capture_runs::ended_utc_ms
                 .eq(id.context().field(capture_runs::ended_utc_ms).utc(at.utc)?),
             capture_runs::confirmed_utc_ms.eq(None::<i64>),
-            capture_runs::end_reason.eq(enums::RunEndReason::from(reason)),
+            capture_runs::end_reason.eq(enums::SqlCode(reason)),
         ))
         .execute(self.connection)?;
         id.require_open(capture_runs::table, count)
@@ -76,7 +76,7 @@ impl Capture<'_> {
         };
         let replacement = DbRowId::new(
             diesel::insert_into(clock_segments::table)
-                .values(&row)
+                .values(row)
                 .returning(clock_segments::id.assume_not_null())
                 .get_result(self.connection)?,
         );
@@ -123,7 +123,7 @@ impl Capture<'_> {
                 .eq(context.field(clock_segments::end_mono_ms).mono(at.mono)?),
             clock_segments::confirmed_utc_ms.eq(None::<i64>),
             clock_segments::confirmed_mono_ms.eq(None::<i64>),
-            clock_segments::end_reason.eq(enums::ClockEndReason::from(reason)),
+            clock_segments::end_reason.eq(enums::SqlCode(reason)),
         ))
         .execute(self.connection)?;
         id.require_open(clock_segments::table, count)?;

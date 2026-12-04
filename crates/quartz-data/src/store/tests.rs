@@ -142,6 +142,7 @@ fn unknown_sql_code_returns_decode_enum_error() {
     #[derive(Debug, QueryableByName)]
     struct Unknown {
         #[diesel(sql_type = Integer)]
+        #[diesel(deserialize_as = crate::store::enums::SqlCode<enums::TitleStatus>)]
         _value: enums::TitleStatus,
     }
     for code in [i32::MIN, -1, 0, 999, i32::MAX] {
@@ -1525,4 +1526,73 @@ fn selfreg_unknown_enum_codes_fail_through_sql_decoding() {
     assert_eq!(object.value, enums::ProtocolObjectKind::Chain);
     assert_eq!(event.value, enums::ProtocolEventKind::PolicyLit);
     assert_eq!(source.value, enums::ProtocolEventSource::External);
+}
+
+#[test]
+fn leaf_sql_codes_match_original_schema_codes() {
+    use super::enums::{IntegerCode, SqlCode, SqlOptionalCode};
+    macro_rules! check {
+        ($name:ident { $($variant:ident = $code:literal),+ $(,)? }) => {{
+            use super::enums::$name;
+            use strum::VariantArray;
+            #[derive(Debug, diesel::QueryableByName)]
+            struct Required {
+                #[diesel(sql_type = diesel::sql_types::Integer)]
+                value: SqlCode<$name>,
+            }
+            #[derive(Debug, diesel::QueryableByName)]
+            struct Optional {
+                #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Integer>)]
+                value: SqlOptionalCode<$name>,
+            }
+            let mut conn = empty();
+            let cases = [$(($name::$variant, $code)),+];
+            assert_eq!(cases.len(), $name::VARIANTS.len());
+            for (value, old_code) in cases {
+                assert_eq!(value.code(), old_code, "{value:?}");
+                assert_eq!(
+                    serde_json::to_value(value).expect("serialize leaf label"),
+                    serde_json::Value::String(value.label().to_owned()),
+                );
+                let encoded: i32 = diesel::select(
+                    diesel::expression::AsExpression::<Integer>::as_expression(SqlCode(value)),
+                )
+                .get_result(&mut conn)
+                .expect("encode leaf code");
+                assert_eq!(encoded, old_code);
+                let decoded = diesel::sql_query("SELECT ? AS value")
+                    .bind::<Integer, _>(old_code)
+                    .get_result::<Required>(&mut conn)
+                    .expect("decode leaf code");
+                assert_eq!(decoded.value.0, value);
+                let optional = diesel::sql_query("SELECT ? AS value")
+                    .bind::<diesel::sql_types::Nullable<Integer>, _>(SqlOptionalCode(Some(value)))
+                    .get_result::<Optional>(&mut conn)
+                    .expect("optional leaf code");
+                assert_eq!(optional.value.0, Some(value));
+            }
+            let absent = diesel::sql_query("SELECT ? AS value")
+                .bind::<diesel::sql_types::Nullable<Integer>, _>(SqlOptionalCode::<$name>(None))
+                .get_result::<Optional>(&mut conn)
+                .expect("nullable leaf code");
+            assert_eq!(absent.value.0, None);
+        }};
+    }
+    check!(RunEndReason { Shutdown = 1, UserExit = 2, CrashRecovered = 3, Update = 4 });
+    check!(ClockEndReason { TimeChange = 1, Resume = 2, Drift = 3, RunEnd = 4, CrashRecovered = 5 });
+    check!(NoForegroundReason { Empty = 1, UnknownDesktop = 2 });
+    check!(TitleStatus { Ok = 1, Empty = 2, Unreadable = 3, Truncated = 4, Redacted = 5, Purged = 6 });
+    check!(CaptureLevel { Full = 1, TitleHidden = 2, Excluded = 3 });
+    check!(IntervalEndReason { Switch = 1, Title = 2, NoForeground = 3, Locked = 4, Suspended = 5, Paused = 6, Disconnected = 7, Shutdown = 8, CrashRecovered = 9, ClockJump = 10, MidnightSplit = 11, PolicyChanged = 12, CaptureGap = 13 });
+    check!(AvailabilityReason { Idle = 1, Locked = 2, Disconnected = 3, Suspended = 4, Paused = 5 });
+    check!(AvailabilityEndReason { Resumed = 1, Shutdown = 2, CrashRecovered = 3, ClockJump = 4, MidnightSplit = 5, PolicyChanged = 6 });
+    check!(IdleException { KeepTiming = 1, AppExempt = 2, Audible = 3 });
+    check!(CategoryTendency { Focus = 1, Neutral = 2, Distraction = 3 });
+    check!(AnnotationKind { CategoryOverride = 1, OfflineActivity = 2, ActiveOverride = 3, DismissedAway = 4, Note = 5 });
+    check!(AnnotationLabelPreset { Rest = 1 });
+    check!(GapReason { EventOverload = 1, WriteQueueOverload = 2, DatabaseError = 3 });
+    check!(TimedPolicyKind { Pause = 1, Privacy = 2, KeepTiming = 3, AppExemption = 4, Audible = 5 });
+    check!(PrivacyMode { Normal = 1, Private = 2, NoTitles = 3 });
+    check!(RuleSetKind { Classification = 1, Extraction = 2, Privacy = 3, Precedent = 4, PolicyCheck = 5 });
+    check!(RuleSetSource { Builtin = 1, User = 2 });
 }

@@ -93,7 +93,7 @@ pub(super) fn delete_annotations(
                 right_row.created_utc_ms = now_ms;
                 right_row.updated_utc_ms = now_ms;
                 diesel::insert_into(annotations::table)
-                    .values(&right_row)
+                    .values(right_row)
                     .execute(tx.connection)?;
             }
         }

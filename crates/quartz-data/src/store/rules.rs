@@ -1,7 +1,7 @@
 //! Rule-row conversion and execution of domain writes inside the caller's transaction.
 
 use super::{
-    enums::{RuleSetKind, RuleSetSource},
+    enums::RuleSetKind,
     rows::{RuleSetVersionsRow, RuleSetsRow},
     schema::{categories, rule_set_versions, rule_sets},
 };
@@ -257,7 +257,7 @@ impl<'connection> RuleSets<'connection> {
             };
             let legacy_header = SetHeader {
                 key: row.key,
-                kind: row.kind.domain_kind(),
+                kind: row.kind,
                 name: row.name,
                 parent,
                 description: None,
@@ -290,10 +290,7 @@ impl<'connection> RuleSets<'connection> {
                         enabled: enablement.domain(),
                         sibling_order: row.sibling_order,
                     },
-                    origin: match row.source {
-                        RuleSetSource::Builtin => RuleOrigin::Builtin,
-                        RuleSetSource::User => RuleOrigin::User,
-                    },
+                    origin: row.source,
                     builtin_revision: row
                         .builtin_revision
                         .map(u32::try_from)
@@ -414,11 +411,8 @@ impl<'connection> RuleSetTransaction<'connection> {
                         .ok_or(ExecuteRuleWritesError::MissingId)
                 })
                 .transpose()?;
-            let kind = RuleSetKind::from_domain(update.set.header.kind);
-            let source = match update.origin {
-                RuleOrigin::Builtin => RuleSetSource::Builtin,
-                RuleOrigin::User => RuleSetSource::User,
-            };
+            let kind = update.set.header.kind;
+            let source = update.origin;
             let builtin_revision = update.builtin_revision.map(i64::from);
             let enabled = match update.enabled {
                 Enablement::Enabled => 1,
@@ -432,7 +426,7 @@ impl<'connection> RuleSetTransaction<'connection> {
             let id = match update.expected {
                 ExpectedRuleVersion::Absent => diesel::insert_into(rule_sets::table)
                     .values((
-                        &RuleSetsRow {
+                        RuleSetsRow {
                             id: None,
                             key: update.key.to_string(),
                             kind,
@@ -457,9 +451,9 @@ impl<'connection> RuleSetTransaction<'connection> {
                     rule_sets::table
                         .filter(rule_sets::key.eq(update.key.as_str()))
                         .filter(rule_sets::current_version.eq(i64::from(expected)))
-                        .filter(rule_sets::kind.eq(kind))
+                        .filter(rule_sets::kind.eq(super::enums::SqlCode(kind)))
                         .filter(rule_sets::parent_id.is(parent_id))
-                        .filter(rule_sets::source.eq(source))
+                        .filter(rule_sets::source.eq(super::enums::SqlCode(source)))
                         .filter(rule_sets::chain_id.is(chain_id))
                         .filter(rule_sets::chain_generation.is(chain_generation)),
                 )
@@ -502,26 +496,7 @@ impl<'connection> RuleSetTransaction<'connection> {
         Ok(())
     }
 }
-impl RuleSetKind {
-    fn domain_kind(self) -> RuleKind {
-        match self {
-            Self::Classification => RuleKind::Classification,
-            Self::Extraction => RuleKind::Extraction,
-            Self::Privacy => RuleKind::Privacy,
-            Self::Precedent => RuleKind::Precedent,
-            Self::PolicyCheck => RuleKind::PolicyCheck,
-        }
-    }
-    fn from_domain(kind: RuleKind) -> Self {
-        match kind {
-            RuleKind::Classification => Self::Classification,
-            RuleKind::Extraction => Self::Extraction,
-            RuleKind::Privacy => Self::Privacy,
-            RuleKind::Precedent => Self::Precedent,
-            RuleKind::PolicyCheck => Self::PolicyCheck,
-        }
-    }
-}
+
 #[derive(Serialize)]
 struct StoredRevisionContent {
     #[serde(skip_serializing_if = "Option::is_none")]

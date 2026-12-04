@@ -4,36 +4,8 @@ pub use quartz_types::{RuleField as Field, RuleOperator as Operator};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-macro_rules! text_enum {
-    ($(#[$meta:meta])* pub enum $name:ident { $($(#[$variant_meta:meta])* $variant:ident => $text:literal),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-        pub enum $name { $($(#[$variant_meta])* #[serde(rename = $text)] $variant),+ }
-        impl $name {
-            /// Every value in the rule format's fixed vocabulary.
-            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
-            /// Parses a value from the rule format's fixed vocabulary.
-            pub fn parse(value: &str) -> Option<Self> { match value { $($text => Some(Self::$variant),)+ _ => None } }
-            /// Returns the spelling used in rule files.
-            pub const fn as_str(self) -> &'static str { match self { $(Self::$variant => $text),+ } }
-        }
-    };
-}
-text_enum! {
-    /// Supported rule family.
-    pub enum RuleKind {
-        /// Selects the category of the first matching rule.
-        Classification => "classification",
-        /// Extracts document, project, profile, and modification information from a title.
-        Extraction => "extraction",
-        /// Combines all matching rules using the strictest retention for each field.
-        Privacy => "privacy",
-        /// Matches a machine precedent belonging to one chain generation.
-        Precedent => "precedent",
-        /// Describes a daily policy predicate and its activity conditions.
-        PolicyCheck => "policy_check",
-    }
-}
+pub use quartz_types::RuleKind;
+
 pub(super) const fn field_is_app(field: Field) -> bool {
     matches!(
         field,
@@ -92,35 +64,11 @@ pub(super) fn normalize_domain_value(
         Operator::Regex => Ok(value.to_owned()),
     }
 }
-text_enum! {
-    /// How a rule combines its conditions.
-    pub enum MatchMode {
-        /// Requires every condition to match.
-        All => "all",
-        /// Requires at least one condition to match.
-        Any => "any",
-    }
-}
-text_enum! {
-    /// Application and title retention, ordered from least to most restrictive.
-    pub enum Action {
-        /// Retains the field unless another rule requires removal.
-        Keep => "keep",
-        /// Removes the field before persistence and publication.
-        Drop => "drop",
-    }
-}
-text_enum! {
-    /// Web retention, ordered from least to most restrictive.
-    pub enum WebAction {
-        /// Retains both domain and tab title.
-        Full => "full",
-        /// Retains the domain and removes tab and associated window titles.
-        DomainOnly => "domain_only",
-        /// Removes all web information.
-        None => "none",
-    }
-}
+pub use quartz_types::MatchMode;
+
+pub use quartz_types::Action;
+
+pub use quartz_types::WebAction;
 
 /// Whether literal comparisons use NFC or compatibility and case folding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,14 +78,8 @@ pub enum CaseSensitivity {
     /// Compares compatibility-normalized text using Unicode full case folding.
     Folded,
 }
-/// Distinguishes embedded data from user imports without trusting their key prefix.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuleOrigin {
-    /// Trusted data embedded in the executable, permitted to use builtin-only keys.
-    Builtin,
-    /// User-supplied data subject to reserved-key and metadata restrictions.
-    User,
-}
+pub use quartz_types::RuleSetSource as RuleOrigin;
+
 /// Stable category UUID resolved from a name or builtin key at import time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CategoryReference {

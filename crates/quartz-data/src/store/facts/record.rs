@@ -46,9 +46,9 @@ impl TryFrom<&Fact> for wire::FactRecord {
                 };
                 let window = value.window.as_ref();
                 let interval = wire::FactInterval {
-                    no_foreground_reason: value.no_foreground_reason.map(Into::into),
-                    capture_level: value.capture_level.ok_or_else(invalid)?.into(),
-                    title_status: value.title_status.ok_or_else(invalid)?.into(),
+                    no_foreground_reason: value.no_foreground_reason,
+                    capture_level: value.capture_level.ok_or_else(invalid)?,
+                    title_status: value.title_status.ok_or_else(invalid)?,
                     sequence: *sequence,
                     session_key: wire::FactSessionKey(*session_key),
                     app_id: app_id.map(ApplicationId),
@@ -85,8 +85,8 @@ impl TryFrom<&Fact> for wire::FactRecord {
                     return Err(invalid());
                 };
                 wire::FactFields::Availability {
-                    reason: reason.into(),
-                    exception: value.exception.map(Into::into),
+                    reason,
+                    exception: value.exception,
                     last_input_utc_ms: *last_input_utc_ms,
                     detected_utc_ms: *detected_utc_ms,
                     threshold_ms: *threshold_ms,
@@ -97,13 +97,11 @@ impl TryFrom<&Fact> for wire::FactRecord {
                 let Some(FactReason::Gap(reason)) = value.reason else {
                     return Err(invalid());
                 };
-                wire::FactFields::CaptureGap {
-                    reason: reason.into(),
-                }
+                wire::FactFields::CaptureGap { reason }
             }
             FactKind::TimedPolicy => wire::FactFields::TimedPolicy {
-                policy_kind: value.policy_kind.ok_or_else(invalid)?.into(),
-                privacy_mode: value.privacy_mode.map(Into::into),
+                policy_kind: value.policy_kind.ok_or_else(invalid)?,
+                privacy_mode: value.privacy_mode,
                 application_id: match &value.details {
                     Some(FactDetails::TimedPolicy { application_id }) => {
                         application_id.map(ApplicationId)
@@ -171,92 +169,6 @@ impl From<FactEndReason> for wire::FactEndReason {
             FactEndReason::Availability(enums::AvailabilityEndReason::PolicyChanged) => {
                 Self::PolicyChanged
             }
-        }
-    }
-}
-
-impl From<enums::AvailabilityReason> for wire::FactAvailabilityReason {
-    fn from(value: enums::AvailabilityReason) -> Self {
-        match value {
-            enums::AvailabilityReason::Idle => Self::Idle,
-            enums::AvailabilityReason::Locked => Self::Locked,
-            enums::AvailabilityReason::Disconnected => Self::Disconnected,
-            enums::AvailabilityReason::Suspended => Self::Suspended,
-            enums::AvailabilityReason::Paused => Self::Paused,
-        }
-    }
-}
-
-impl From<enums::GapReason> for wire::FactGapReason {
-    fn from(value: enums::GapReason) -> Self {
-        match value {
-            enums::GapReason::EventOverload => Self::EventOverload,
-            enums::GapReason::WriteQueueOverload => Self::WriteQueueOverload,
-            enums::GapReason::DatabaseError => Self::DatabaseError,
-        }
-    }
-}
-
-impl From<enums::NoForegroundReason> for wire::FactNoForegroundReason {
-    fn from(value: enums::NoForegroundReason) -> Self {
-        match value {
-            enums::NoForegroundReason::Empty => Self::Empty,
-            enums::NoForegroundReason::UnknownDesktop => Self::UnknownDesktop,
-        }
-    }
-}
-
-impl From<enums::CaptureLevel> for wire::FactCaptureLevel {
-    fn from(value: enums::CaptureLevel) -> Self {
-        match value {
-            enums::CaptureLevel::Full => Self::Full,
-            enums::CaptureLevel::TitleHidden => Self::TitleHidden,
-            enums::CaptureLevel::Excluded => Self::Excluded,
-        }
-    }
-}
-
-impl From<enums::TitleStatus> for wire::FactTitleStatus {
-    fn from(value: enums::TitleStatus) -> Self {
-        match value {
-            enums::TitleStatus::Ok => Self::Ok,
-            enums::TitleStatus::Empty => Self::Empty,
-            enums::TitleStatus::Unreadable => Self::Unreadable,
-            enums::TitleStatus::Truncated => Self::Truncated,
-            enums::TitleStatus::Redacted => Self::Redacted,
-            enums::TitleStatus::Purged => Self::Purged,
-        }
-    }
-}
-
-impl From<enums::IdleException> for wire::FactIdleException {
-    fn from(value: enums::IdleException) -> Self {
-        match value {
-            enums::IdleException::KeepAlive => Self::KeepAlive,
-            enums::IdleException::AppExempt => Self::AppExempt,
-            enums::IdleException::Audible => Self::Audible,
-        }
-    }
-}
-
-impl From<enums::TimedPolicyKind> for wire::FactTimedPolicyKind {
-    fn from(value: enums::TimedPolicyKind) -> Self {
-        match value {
-            enums::TimedPolicyKind::Pause => Self::Pause,
-            enums::TimedPolicyKind::Privacy => Self::Privacy,
-            enums::TimedPolicyKind::KeepTiming => Self::KeepTiming,
-            enums::TimedPolicyKind::AppExemption => Self::AppExemption,
-            enums::TimedPolicyKind::Audible => Self::Audible,
-        }
-    }
-}
-
-impl From<enums::PrivacyMode> for wire::FactPrivacyMode {
-    fn from(value: enums::PrivacyMode) -> Self {
-        match value {
-            enums::PrivacyMode::Normal => Self::Normal,
-            enums::PrivacyMode::Private => Self::Private,
-            enums::PrivacyMode::NoTitles => Self::NoTitles,
         }
     }
 }

@@ -349,7 +349,7 @@ fn direct_records_match_json_for_every_kind_and_endpoint() {
                     policy_version: 4,
                 });
                 fact.reason = Some(FactReason::Availability(enums::AvailabilityReason::Idle));
-                fact.exception = Some(enums::IdleException::KeepAlive);
+                fact.exception = Some(enums::IdleException::KeepTiming);
                 fact.end_reason = Some(FactEndReason::Availability(
                     enums::AvailabilityEndReason::Resumed,
                 ));
@@ -445,64 +445,8 @@ fn direct_records_reject_the_same_missing_required_fields_as_json() {
 }
 
 #[test]
-fn direct_fact_enum_conversions_preserve_every_stored_label() {
+fn fact_end_reason_conversions_preserve_every_stored_label() {
     use strum::VariantArray;
-    for value in enums::AvailabilityReason::VARIANTS {
-        let actual: quartz_schema::facts::FactAvailabilityReason = (*value).into();
-        let expected: quartz_schema::facts::FactAvailabilityReason =
-            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
-                .expect("wire enum");
-        assert_eq!(actual, expected);
-    }
-    for value in enums::GapReason::VARIANTS {
-        let actual: quartz_schema::facts::FactGapReason = (*value).into();
-        let expected: quartz_schema::facts::FactGapReason =
-            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
-                .expect("wire enum");
-        assert_eq!(actual, expected);
-    }
-    for value in enums::NoForegroundReason::VARIANTS {
-        let actual: quartz_schema::facts::FactNoForegroundReason = (*value).into();
-        let expected: quartz_schema::facts::FactNoForegroundReason =
-            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
-                .expect("wire enum");
-        assert_eq!(actual, expected);
-    }
-    for value in enums::CaptureLevel::VARIANTS {
-        let actual: quartz_schema::facts::FactCaptureLevel = (*value).into();
-        let expected: quartz_schema::facts::FactCaptureLevel =
-            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
-                .expect("wire enum");
-        assert_eq!(actual, expected);
-    }
-    for value in enums::TitleStatus::VARIANTS {
-        let actual: quartz_schema::facts::FactTitleStatus = (*value).into();
-        let expected: quartz_schema::facts::FactTitleStatus =
-            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
-                .expect("wire enum");
-        assert_eq!(actual, expected);
-    }
-    for value in enums::IdleException::VARIANTS {
-        let actual: quartz_schema::facts::FactIdleException = (*value).into();
-        let expected: quartz_schema::facts::FactIdleException =
-            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
-                .expect("wire enum");
-        assert_eq!(actual, expected);
-    }
-    for value in enums::TimedPolicyKind::VARIANTS {
-        let actual: quartz_schema::facts::FactTimedPolicyKind = (*value).into();
-        let expected: quartz_schema::facts::FactTimedPolicyKind =
-            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
-                .expect("wire enum");
-        assert_eq!(actual, expected);
-    }
-    for value in enums::PrivacyMode::VARIANTS {
-        let actual: quartz_schema::facts::FactPrivacyMode = (*value).into();
-        let expected: quartz_schema::facts::FactPrivacyMode =
-            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
-                .expect("wire enum");
-        assert_eq!(actual, expected);
-    }
     for value in enums::RunEndReason::VARIANTS {
         let actual: quartz_schema::facts::FactEndReason = FactEndReason::Run(*value).into();
         let expected: quartz_schema::facts::FactEndReason =

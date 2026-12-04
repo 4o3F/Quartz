@@ -24,11 +24,11 @@ impl Capture<'_> {
             _ => None,
         };
         let privacy_mode = match state.policy {
-            TimedPolicy::Privacy(mode) => Some(enums::PrivacyMode::from(mode)),
+            TimedPolicy::Privacy(mode) => Some(mode),
             _ => None,
         };
         let row = TimedPoliciesRow {
-            kind: state.owner().into(),
+            kind: state.owner(),
             privacy_mode,
             application_id,
             started_utc_ms: CaptureColumn::new(timed_policies::started_utc_ms)
@@ -36,10 +36,10 @@ impl Capture<'_> {
             until_utc_ms: CaptureColumn::new(timed_policies::until_utc_ms).utc(state.until)?,
         };
         diesel::insert_into(timed_policies::table)
-            .values(&row)
+            .values(row.clone())
             .on_conflict(timed_policies::kind)
             .do_update()
-            .set(&row)
+            .set(row)
             .execute(self.connection)?;
         Ok(())
     }
@@ -47,7 +47,7 @@ impl Capture<'_> {
         &mut self,
         kind: TimedPolicyKind,
     ) -> Result<(), ExecuteCaptureBatchError> {
-        diesel::delete(timed_policies::table.find(enums::TimedPolicyKind::from(kind)))
+        diesel::delete(timed_policies::table.find(enums::SqlCode(kind)))
             .execute(self.connection)?;
         Ok(())
     }
@@ -85,9 +85,7 @@ impl Capture<'_> {
         let policy = match row.kind {
             enums::TimedPolicyKind::Pause => TimedPolicy::Pause,
             enums::TimedPolicyKind::Privacy => TimedPolicy::Privacy(
-                context
-                    .required(row.privacy_mode, timed_policies::privacy_mode)?
-                    .into(),
+                context.required(row.privacy_mode, timed_policies::privacy_mode)?,
             ),
             enums::TimedPolicyKind::KeepTiming => TimedPolicy::KeepTiming,
             enums::TimedPolicyKind::AppExemption => {

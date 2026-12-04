@@ -13,6 +13,7 @@ use super::super::{
         data_day_versions, domains, intervals, timed_policies, titles, window_instances,
     },
 };
+use crate::store::enums::IntegerCode as _;
 use diesel::{connection::SimpleConnection, prelude::*};
 
 /// Advances each durable confirmation independently of the persistence queue.
@@ -279,7 +280,7 @@ pub fn first_segment(store: &mut Store) -> Result<ClockSegmentsRow, ExecuteCaptu
 /// Counts stored idle interval.
 pub fn idle_interval_count(store: &mut Store) -> Result<i64, ExecuteCaptureBatchError> {
     Ok(availability_intervals::table
-        .filter(availability_intervals::reason.eq(enums::AvailabilityReason::Idle))
+        .filter(availability_intervals::reason.eq(enums::AvailabilityReason::Idle.code()))
         .count()
         .get_result::<i64>(&mut store.writer)?)
 }
@@ -289,7 +290,7 @@ pub fn timed_policies_count_by_kind_keep_timing(
     store: &mut Store,
 ) -> Result<i64, ExecuteCaptureBatchError> {
     Ok(timed_policies::table
-        .filter(timed_policies::kind.eq(enums::TimedPolicyKind::KeepTiming))
+        .filter(timed_policies::kind.eq(enums::TimedPolicyKind::KeepTiming.code()))
         .count()
         .get_result::<i64>(&mut store.writer)?)
 }
@@ -299,7 +300,7 @@ pub fn first_idle_interval(
     store: &mut Store,
 ) -> Result<AvailabilityIntervalsRow, ExecuteCaptureBatchError> {
     Ok(availability_intervals::table
-        .filter(availability_intervals::reason.eq(enums::AvailabilityReason::Idle))
+        .filter(availability_intervals::reason.eq(enums::AvailabilityReason::Idle.code()))
         .select(AvailabilityIntervalsRow::as_select())
         .first::<AvailabilityIntervalsRow>(&mut store.writer)?)
 }
@@ -309,7 +310,7 @@ pub fn timed_policies_count_by_kind_privacy(
     store: &mut Store,
 ) -> Result<i64, ExecuteCaptureBatchError> {
     Ok(timed_policies::table
-        .filter(timed_policies::kind.eq(enums::TimedPolicyKind::Privacy))
+        .filter(timed_policies::kind.eq(enums::TimedPolicyKind::Privacy.code()))
         .count()
         .get_result::<i64>(&mut store.writer)?)
 }
@@ -319,7 +320,7 @@ pub fn timed_policies_count_by_kind_pause(
     store: &mut Store,
 ) -> Result<i64, ExecuteCaptureBatchError> {
     Ok(timed_policies::table
-        .filter(timed_policies::kind.eq(enums::TimedPolicyKind::Pause))
+        .filter(timed_policies::kind.eq(enums::TimedPolicyKind::Pause.code()))
         .count()
         .get_result::<i64>(&mut store.writer)?)
 }
@@ -340,7 +341,7 @@ pub fn timed_policies_application_id_first_app_exemption(
     store: &mut Store,
 ) -> Result<Option<i64>, ExecuteCaptureBatchError> {
     Ok(timed_policies::table
-        .find(enums::TimedPolicyKind::AppExemption)
+        .find(enums::TimedPolicyKind::AppExemption.code())
         .select(timed_policies::application_id)
         .first::<Option<i64>>(&mut store.writer)?)
 }
@@ -376,7 +377,7 @@ pub fn handle_two_count(store: &mut Store) -> Result<i64, ExecuteCaptureBatchErr
 /// Counts stored database error gap.
 pub fn database_error_gap_count(store: &mut Store) -> Result<i64, ExecuteCaptureBatchError> {
     Ok(capture_gaps::table
-        .filter(capture_gaps::reason.eq(enums::GapReason::DatabaseError))
+        .filter(capture_gaps::reason.eq(enums::GapReason::DatabaseError.code()))
         .count()
         .get_result::<i64>(&mut store.writer)?)
 }

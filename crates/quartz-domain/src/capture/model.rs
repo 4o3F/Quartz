@@ -48,14 +48,8 @@ pub enum SessionStatus {
     /// Remain stopped and ask the shell to retry registration and querying.
     Unavailable,
 }
-/// Reason for an explicit no-foreground fact.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoForegroundReason {
-    /// The foreground window is absent.
-    Empty,
-    /// The desktop cannot currently be observed.
-    UnknownDesktop,
-}
+pub use quartz_types::NoForegroundReason;
+
 /// Resolved foreground observation; unknown desktop is a fact rather than an error.
 #[derive(Debug, Clone)]
 pub enum Foreground {
@@ -77,36 +71,8 @@ pub enum ObservationSource {
     /// A freshly queried foreground snapshot.
     Review,
 }
-/// Exact interval-end ontology from capture design section 4.2.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IntervalEndReason {
-    /// The foreground window instance changed.
-    Switch,
-    /// The capped foreground title changed.
-    Title,
-    /// No observable foreground window remains.
-    NoForeground,
-    /// The operating-system session is locked.
-    Locked,
-    /// The computer is suspended.
-    Suspended,
-    /// The user paused foreground capture.
-    Paused,
-    /// The operating-system session is disconnected.
-    Disconnected,
-    /// The core is shutting down normally.
-    Shutdown,
-    /// Recovery settled the row at its durable confirmation.
-    CrashRecovered,
-    /// The UTC-to-monotonic mapping changed.
-    ClockJump,
-    /// A UTC midnight divides the row into storage pieces.
-    MidnightSplit,
-    /// The effective capture policy changed.
-    PolicyChanged,
-    /// Capture stopped producing trustworthy foreground facts.
-    CaptureGap,
-}
+pub use quartz_types::IntervalEndReason;
+
 /// Why a linked web interval ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WebEndReason {
@@ -152,32 +118,10 @@ pub enum ClockChange {
     /// The shell observed resume from suspension.
     Resume,
 }
-/// Why the enclosing capture run ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunEndReason {
-    /// The core is shutting down normally.
-    Shutdown,
-    /// The user explicitly exited the core.
-    UserExit,
-    /// Recovery settled the row at its durable confirmation.
-    CrashRecovered,
-    /// The core exited for an application update.
-    Update,
-}
-/// Clock-segment boundary trigger.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClockEndReason {
-    /// The shell received an explicit system time-change notification.
-    TimeChange,
-    /// The shell observed resume from suspension.
-    Resume,
-    /// A review exceeded the configured clock-drift tolerance.
-    Drift,
-    /// The enclosing capture run ended.
-    RunEnd,
-    /// Recovery settled the row at its durable confirmation.
-    CrashRecovered,
-}
+pub use quartz_types::RunEndReason;
+
+pub use quartz_types::ClockEndReason;
+
 /// Availability reason, including idle as an independent mask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AvailabilityReason {
@@ -204,16 +148,8 @@ pub enum AvailabilityEndReason {
     /// An idle exception ended the idle mask.
     Exception(IdleException),
 }
-/// Unknown coverage never carries app, window, title or domain fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GapReason {
-    /// The observation queue or foreground review lost trustworthy coverage.
-    EventOverload,
-    /// The write-command queue exceeded its bounded policy.
-    WriteQueueOverload,
-    /// Database failure exhausted the retained write buffer.
-    DatabaseError,
-}
+pub use quartz_types::GapReason;
+
 /// Segment-local coverage carried by an atomic transaction, including clock-boundary transactions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SegmentRange {
@@ -742,4 +678,47 @@ pub enum PolicyObservation {
     Refresh,
     /// Evaluate a fresh shell observation.
     Observed(Foreground),
+}
+
+impl From<quartz_types::AvailabilityReason> for AvailabilityReason {
+    fn from(value: quartz_types::AvailabilityReason) -> Self {
+        match value {
+            quartz_types::AvailabilityReason::Idle => Self::Idle,
+            quartz_types::AvailabilityReason::Locked => Self::Stopped(StopReason::Locked),
+            quartz_types::AvailabilityReason::Disconnected => {
+                Self::Stopped(StopReason::Disconnected)
+            }
+            quartz_types::AvailabilityReason::Suspended => Self::Stopped(StopReason::Suspended),
+            quartz_types::AvailabilityReason::Paused => Self::Stopped(StopReason::Paused),
+        }
+    }
+}
+
+impl From<AvailabilityEndReason> for quartz_types::AvailabilityEndReason {
+    fn from(value: AvailabilityEndReason) -> Self {
+        use AvailabilityEndReason as Reason;
+        match value {
+            Reason::Resumed | Reason::Exception(_) => Self::Resumed,
+            Reason::Shutdown => Self::Shutdown,
+            Reason::CrashRecovered => Self::CrashRecovered,
+            Reason::ClockJump => Self::ClockJump,
+            Reason::MidnightSplit => Self::MidnightSplit,
+            Reason::PolicyChanged => Self::PolicyChanged,
+        }
+    }
+}
+
+impl From<AvailabilityReason> for quartz_types::AvailabilityReason {
+    fn from(value: AvailabilityReason) -> Self {
+        use AvailabilityReason as Reason;
+        match value {
+            Reason::Idle => Self::Idle,
+            Reason::Stopped(reason) => match reason {
+                StopReason::Locked => Self::Locked,
+                StopReason::Disconnected => Self::Disconnected,
+                StopReason::Suspended => Self::Suspended,
+                StopReason::Paused => Self::Paused,
+            },
+        }
+    }
 }

@@ -71,7 +71,7 @@ impl Capture<'_> {
         let row = WebIntervalsRow::opened(interval, open, domain_id, tab_title_id)?;
         let replacement = DbRowId::new(
             diesel::insert_into(web_intervals::table)
-                .values(&row)
+                .values(row)
                 .returning(web_intervals::id.assume_not_null())
                 .get_result(self.connection)?,
         );

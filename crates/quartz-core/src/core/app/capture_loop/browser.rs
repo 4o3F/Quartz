@@ -2,8 +2,7 @@
 
 use crate::core::app::{ObservedEvent, browser_input::BrowserInput};
 use quartz_domain::capture::{
-    BrowserAudible, BrowserFamily, BrowserFocus, BrowserSnapshot, BrowserStreamKey,
-    BrowserStreamRef, BrowserTab, BrowserWindowState, CaptureEvent, Title,
+    BrowserSnapshot, BrowserStreamKey, BrowserStreamRef, BrowserTab, CaptureEvent, Title,
 };
 
 pub(super) fn browser_observation(input: BrowserInput) -> ObservedEvent {
@@ -35,42 +34,23 @@ fn browser_stream_ref(
 ) -> BrowserStreamRef {
     BrowserStreamRef {
         id: BrowserStreamKey::new(stream_id.get()),
-        family: browser_family(kind),
-    }
-}
-
-const fn browser_family(kind: quartz_schema::browser::BrowserKind) -> BrowserFamily {
-    match kind {
-        quartz_schema::browser::BrowserKind::Chrome => BrowserFamily::Chrome,
-        quartz_schema::browser::BrowserKind::Edge => BrowserFamily::Edge,
-        quartz_schema::browser::BrowserKind::Firefox => BrowserFamily::Firefox,
+        family: kind,
     }
 }
 
 pub(super) fn browser_snapshot(
     state: quartz_schema::browser::BrowserStateRequest,
 ) -> BrowserSnapshot {
-    let focus = match state.focused {
-        quartz_schema::browser::BrowserFocus::Focused => BrowserFocus::Focused,
-        quartz_schema::browser::BrowserFocus::Unfocused => BrowserFocus::Unfocused,
-    };
+    let focus = state.focused;
     let window_id = state.window.map(|window| window.id);
-    let window_state = state.window.map(|window| match window.state {
-        quartz_schema::browser::BrowserWindowState::Normal => BrowserWindowState::Normal,
-        quartz_schema::browser::BrowserWindowState::Maximized => BrowserWindowState::Maximized,
-        quartz_schema::browser::BrowserWindowState::Minimized => BrowserWindowState::Minimized,
-        quartz_schema::browser::BrowserWindowState::Fullscreen => BrowserWindowState::Fullscreen,
-    });
+    let window_state = state.window.map(|window| window.state);
     let tab = state.tab.map(|tab| {
         let title = match tab.title_status {
             quartz_schema::browser::BrowserTitleStatus::Truncated => Title::truncated(&tab.title),
             quartz_schema::browser::BrowserTitleStatus::Ok
             | quartz_schema::browser::BrowserTitleStatus::Empty => Title::readable(&tab.title),
         };
-        let audible = match tab.audible {
-            quartz_schema::browser::BrowserAudible::Audible => BrowserAudible::Audible,
-            quartz_schema::browser::BrowserAudible::Silent => BrowserAudible::Silent,
-        };
+        let audible = tab.audible;
         BrowserTab {
             id: tab.id,
             domain: tab.domain,
@@ -90,6 +70,7 @@ pub(super) fn browser_snapshot(
 mod tests {
     use super::*;
     use quartz_domain::capture::TitleStatus;
+    use quartz_domain::capture::{BrowserAudible, BrowserFocus, BrowserWindowState};
 
     #[test]
     fn browser_wire_snapshots_preserve_shared_extension_contract_in_capture() {

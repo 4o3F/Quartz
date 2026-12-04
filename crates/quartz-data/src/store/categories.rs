@@ -165,12 +165,12 @@ impl Store {
                 builtin_key: None,
                 name: command.values.name.map(String::from),
                 color: command.values.color.into(),
-                tendency: command.values.tendency.into(),
+                tendency: command.values.tendency,
                 sort_order: tree.append_order(parent_id)?,
                 archived: 0,
             };
             let row = diesel::insert_into(categories::table)
-                .values(&row)
+                .values(row)
                 .returning(CategoriesRow::as_returning())
                 .get_result(tx.connection)?;
             let entity = tree.entity(&row)?;
@@ -205,7 +205,7 @@ impl Store {
                 parent_id,
                 name: command.values.name.map(String::from),
                 color: command.values.color.into(),
-                tendency: command.values.tendency.into(),
+                tendency: command.values.tendency,
                 sort_order,
                 ..before.clone()
             };
@@ -304,6 +304,7 @@ struct CategoryChanges<'row> {
     parent_id: Option<i64>,
     name: Option<&'row str>,
     color: &'row str,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<enums::CategoryTendency>, serialize_as = crate::store::enums::SqlCode<enums::CategoryTendency>)]
     tendency: enums::CategoryTendency,
     sort_order: i64,
 }
@@ -475,15 +476,6 @@ impl CategoriesRow {
                 _ => return Err(invalid()),
             },
         })
-    }
-}
-impl From<CategoryTendency> for enums::CategoryTendency {
-    fn from(value: CategoryTendency) -> Self {
-        match value {
-            CategoryTendency::Focus => Self::Focus,
-            CategoryTendency::Neutral => Self::Neutral,
-            CategoryTendency::Distraction => Self::Distraction,
-        }
     }
 }
 

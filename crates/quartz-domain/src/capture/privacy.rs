@@ -57,27 +57,10 @@ pub struct PrivacyContext {
     /// Browser context used by web-dependent privacy rules.
     pub browser: BrowserContext,
 }
-/// User-selected field retention mode.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum PrivacyMode {
-    #[default]
-    /// Use the configured rule-driven retention policy.
-    Normal,
-    /// Drop foreground titles and all correlated web content.
-    Private,
-    /// Drop titles and retain web domains at most.
-    NoTitles,
-}
-/// Foreground-field retention summary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum CaptureLevel {
-    /// Retain all allowed foreground fields.
-    Full,
-    /// Retain application identity while dropping its title.
-    TitleHidden,
-    /// Retain only time boundaries and privacy explanation.
-    Excluded,
-}
+pub use quartz_types::PrivacyMode;
+
+pub use quartz_types::CaptureLevel;
+
 /// Historical explanation saved on a downgraded row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivacyExplanation {

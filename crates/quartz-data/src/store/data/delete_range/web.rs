@@ -79,7 +79,7 @@ pub(super) fn delete_web_intervals(
                 right_row.end_utc_ms = Some(right.end);
                 right_row.confirmed_utc_ms = None;
                 diesel::insert_into(web_intervals::table)
-                    .values(&right_row)
+                    .values(right_row)
                     .execute(tx.connection)?;
             }
         }
@@ -127,7 +127,7 @@ pub(super) fn delete_web_intervals(
                 quartz_domain::capture::WebEndReason::PolicyChanged,
             ));
             diesel::insert_into(web_intervals::table)
-                .values(&left_row)
+                .values(left_row)
                 .execute(tx.connection)?;
         }
         diesel::update(web_intervals::table.filter(web_intervals::id.eq(row_id)))

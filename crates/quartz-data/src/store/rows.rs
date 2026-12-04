@@ -14,6 +14,7 @@ use super::{
     },
 };
 use diesel::{
+    ExpressionMethods,
     prelude::{AsChangeset, Insertable, Queryable, Selectable},
     sqlite::Sqlite,
 };
@@ -24,6 +25,7 @@ use diesel::{
 pub(super) struct AnnotationsRow {
     pub id: Option<i64>,
     pub uuid: String,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<AnnotationKind>, serialize_as = crate::store::enums::SqlCode<AnnotationKind>)]
     pub kind: AnnotationKind,
     pub start_utc_ms: i64,
     pub end_utc_ms: i64,
@@ -32,6 +34,7 @@ pub(super) struct AnnotationsRow {
     pub note: Option<String>,
     pub created_utc_ms: i64,
     pub updated_utc_ms: i64,
+    #[diesel(deserialize_as = crate::store::enums::SqlOptionalCode<AnnotationLabelPreset>, serialize_as = crate::store::enums::SqlOptionalCode<AnnotationLabelPreset>)]
     pub label_preset: Option<AnnotationLabelPreset>,
 }
 
@@ -56,6 +59,7 @@ pub struct AvailabilityIntervalsRow {
     pub id: Option<i64>,
     pub run_id: i64,
     pub clock_segment_id: i64,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<AvailabilityReason>, serialize_as = crate::store::enums::SqlCode<AvailabilityReason>)]
     pub reason: AvailabilityReason,
     pub start_utc_ms: i64,
     pub start_mono_ms: i64,
@@ -63,10 +67,12 @@ pub struct AvailabilityIntervalsRow {
     pub end_mono_ms: Option<i64>,
     pub confirmed_utc_ms: Option<i64>,
     pub confirmed_mono_ms: Option<i64>,
+    #[diesel(deserialize_as = crate::store::enums::SqlOptionalCode<AvailabilityEndReason>, serialize_as = crate::store::enums::SqlOptionalCode<AvailabilityEndReason>)]
     pub end_reason: Option<AvailabilityEndReason>,
     pub last_input_utc_ms: Option<i64>,
     pub detected_utc_ms: Option<i64>,
     pub threshold_ms: Option<i64>,
+    #[diesel(deserialize_as = crate::store::enums::SqlOptionalCode<IdleException>, serialize_as = crate::store::enums::SqlOptionalCode<IdleException>)]
     pub exception: Option<IdleException>,
     pub policy_version: i64,
 }
@@ -95,6 +101,7 @@ pub struct CaptureGapsRow {
     pub end_utc_ms: i64,
     pub start_mono_ms: i64,
     pub end_mono_ms: i64,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<GapReason>, serialize_as = crate::store::enums::SqlCode<GapReason>)]
     pub reason: GapReason,
 }
 
@@ -109,6 +116,7 @@ pub struct CaptureRunsRow {
     pub started_utc_ms: i64,
     pub confirmed_utc_ms: Option<i64>,
     pub ended_utc_ms: Option<i64>,
+    #[diesel(deserialize_as = crate::store::enums::SqlOptionalCode<RunEndReason>, serialize_as = crate::store::enums::SqlOptionalCode<RunEndReason>)]
     pub end_reason: Option<RunEndReason>,
 }
 
@@ -122,6 +130,7 @@ pub(super) struct CategoriesRow {
     pub builtin_key: Option<String>,
     pub name: Option<String>,
     pub color: String,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<CategoryTendency>, serialize_as = crate::store::enums::SqlCode<CategoryTendency>)]
     pub tendency: CategoryTendency,
     pub sort_order: i64,
     pub archived: i32,
@@ -139,6 +148,7 @@ pub struct ClockSegmentsRow {
     pub confirmed_mono_ms: Option<i64>,
     pub end_utc_ms: Option<i64>,
     pub end_mono_ms: Option<i64>,
+    #[diesel(deserialize_as = crate::store::enums::SqlOptionalCode<ClockEndReason>, serialize_as = crate::store::enums::SqlOptionalCode<ClockEndReason>)]
     pub end_reason: Option<ClockEndReason>,
 }
 
@@ -161,11 +171,14 @@ pub struct IntervalsRow {
     pub sequence: i64,
     pub clock_segment_id: i64,
     pub kind: IntervalKind,
+    #[diesel(deserialize_as = crate::store::enums::SqlOptionalCode<NoForegroundReason>, serialize_as = crate::store::enums::SqlOptionalCode<NoForegroundReason>)]
     pub no_foreground_reason: Option<NoForegroundReason>,
     pub app_id: Option<i64>,
     pub window_instance_id: Option<i64>,
     pub title_id: Option<i64>,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<TitleStatus>, serialize_as = crate::store::enums::SqlCode<TitleStatus>)]
     pub title_status: TitleStatus,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<CaptureLevel>, serialize_as = crate::store::enums::SqlCode<CaptureLevel>)]
     pub capture_level: CaptureLevel,
     pub privacy_rule_id: Option<String>,
     pub privacy_label_key: Option<String>,
@@ -178,6 +191,7 @@ pub struct IntervalsRow {
     pub confirmed_utc_ms: Option<i64>,
     pub confirmed_mono_ms: Option<i64>,
     pub duration_ms: Option<i64>,
+    #[diesel(deserialize_as = crate::store::enums::SqlOptionalCode<IntervalEndReason>, serialize_as = crate::store::enums::SqlOptionalCode<IntervalEndReason>)]
     pub end_reason: Option<IntervalEndReason>,
 }
 
@@ -202,8 +216,10 @@ pub(super) struct RuleSetVersionsRow {
 pub(super) struct RuleSetsRow {
     pub id: Option<i64>,
     pub key: String,
+    #[diesel(deserialize_as = super::enums::SqlCode<RuleSetKind>, serialize_as = super::enums::SqlCode<RuleSetKind>)]
     pub kind: RuleSetKind,
     pub parent_id: Option<i64>,
+    #[diesel(deserialize_as = super::enums::SqlCode<RuleSetSource>, serialize_as = super::enums::SqlCode<RuleSetSource>)]
     pub source: RuleSetSource,
     pub builtin_revision: Option<i64>,
     pub name: String,
@@ -253,6 +269,7 @@ pub struct WebIntervalsRow {
     pub end_reason: Option<i32>,
     pub domain_id: Option<i64>,
     pub tab_title_id: Option<i64>,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<TitleStatus>, serialize_as = crate::store::enums::SqlCode<TitleStatus>)]
     pub tab_title_status: TitleStatus,
     pub tab_id: Option<i64>,
     pub browser_window_id: Option<i64>,
@@ -270,7 +287,9 @@ pub struct WebIntervalsRow {
 #[diesel(primary_key(kind))]
 #[diesel(check_for_backend(Sqlite))]
 pub(super) struct TimedPoliciesRow {
+    #[diesel(deserialize_as = super::enums::SqlCode<super::enums::TimedPolicyKind>, serialize_as = super::enums::SqlCode<super::enums::TimedPolicyKind>)]
     pub kind: super::enums::TimedPolicyKind,
+    #[diesel(deserialize_as = super::enums::SqlOptionalCode<super::enums::PrivacyMode>, serialize_as = super::enums::SqlOptionalCode<super::enums::PrivacyMode>)]
     pub privacy_mode: Option<super::enums::PrivacyMode>,
     pub application_id: Option<i64>,
     pub started_utc_ms: i64,
@@ -361,6 +380,7 @@ pub(super) struct QueryForegroundRow {
     pub app_id: Option<i64>,
     pub window_instance_id: Option<i64>,
     pub title_id: Option<i64>,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<CaptureLevel>)]
     pub capture_level: CaptureLevel,
     pub start_utc_ms: i64,
     pub start_mono_ms: i64,
@@ -387,6 +407,7 @@ pub(super) struct QueryApplicationRow {
 pub(super) struct QueryAnnotationRow {
     pub id: Option<i64>,
     pub uuid: String,
+    #[diesel(deserialize_as = crate::store::enums::SqlCode<AnnotationKind>)]
     pub kind: AnnotationKind,
     pub start_utc_ms: i64,
     pub end_utc_ms: i64,

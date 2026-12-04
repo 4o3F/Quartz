@@ -86,11 +86,6 @@ impl TimedPoliciesRow {
         Ok(fact)
     }
 }
-impl Serialize for FactKind {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.label())
-    }
-}
 
 impl Serialize for FactEnd {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

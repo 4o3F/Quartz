@@ -4,15 +4,7 @@ use super::{
     AdvanceTimeError, AppIdentity, ExceptionGrant, IdleException, PrivacyMode, UtcInstant, limits,
 };
 
-/// Persisted policy identities, independent of scheduler-only slots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum TimedPolicyKind {
-    Pause,
-    Privacy,
-    KeepTiming,
-    AppExemption,
-    Audible,
-}
+pub use quartz_types::TimedPolicyKind;
 
 /// The state whose lifetime is owned by one deadline.
 #[derive(Debug, Clone, PartialEq, Eq)]

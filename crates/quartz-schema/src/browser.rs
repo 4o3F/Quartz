@@ -25,31 +25,7 @@ const MAX_DOMAIN_LABEL_LEN: usize = 63;
 /// Punycode ACE prefix for internationalized domain labels.
 const PUNYCODE_PREFIX: &str = "xn--";
 
-/// Supported browser families reported by the extension (05 §1.1).
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    Serialize,
-    Deserialize,
-    strum::IntoStaticStr,
-    strum::VariantArray,
-)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum BrowserKind {
-    /// Google Chrome.
-    Chrome,
-    /// Microsoft Edge.
-    Edge,
-    /// Mozilla Firefox.
-    Firefox,
-}
+pub use quartz_types::BrowserKind;
 
 /// Browser-specific handshake payload carried in core `hello` (05 §2.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,45 +49,9 @@ pub struct BrowserHostHello {
     pub proto: ProtoRange,
 }
 
-/// Whether a browser window is currently focused (05 §1.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(from = "bool", into = "bool")]
-pub enum BrowserFocus {
-    /// A window belonging to this browser profile has focus.
-    Focused,
-    /// No window belonging to this browser profile has focus.
-    Unfocused,
-}
+pub use quartz_types::BrowserFocus;
 
-impl From<bool> for BrowserFocus {
-    fn from(value: bool) -> Self {
-        if value {
-            Self::Focused
-        } else {
-            Self::Unfocused
-        }
-    }
-}
-
-impl From<BrowserFocus> for bool {
-    fn from(value: BrowserFocus) -> Self {
-        value == BrowserFocus::Focused
-    }
-}
-
-/// Browser window display state reported by the extension (05 §1.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BrowserWindowState {
-    /// Standard restored window.
-    Normal,
-    /// Maximized window.
-    Maximized,
-    /// Minimized window.
-    Minimized,
-    /// Fullscreen window.
-    Fullscreen,
-}
+pub use quartz_types::BrowserWindowState;
 
 /// Active browser window metadata (05 §1.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,27 +75,7 @@ pub enum BrowserTitleStatus {
     Truncated,
 }
 
-/// Whether the reported tab is producing audio (05 §1.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(from = "bool", into = "bool")]
-pub enum BrowserAudible {
-    /// The tab is currently audible.
-    Audible,
-    /// The tab is silent.
-    Silent,
-}
-
-impl From<bool> for BrowserAudible {
-    fn from(value: bool) -> Self {
-        if value { Self::Audible } else { Self::Silent }
-    }
-}
-
-impl From<BrowserAudible> for bool {
-    fn from(value: BrowserAudible) -> Self {
-        value == BrowserAudible::Audible
-    }
-}
+pub use quartz_types::BrowserAudible;
 
 /// Validation failure for a `browser.state` payload; never retains titles or domains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Snafu)]

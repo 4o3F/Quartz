@@ -106,7 +106,7 @@ pub(super) fn delete_capture_gaps(
                 right_row.start_mono_ms = right_start_mono;
                 right_row.end_utc_ms = right.end;
                 diesel::insert_into(capture_gaps::table)
-                    .values(&right_row)
+                    .values(right_row)
                     .execute(tx.connection)?;
             }
         }

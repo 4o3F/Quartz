@@ -265,10 +265,7 @@ pub(crate) fn machine(
                     cumulative_ms: caps.cumulative_ms,
                 })
                 .filter(|caps| !caps.is_empty()),
-            mode: match value.mode {
-                wire::rules::RuleMatch::All => rules::MatchMode::All,
-                wire::rules::RuleMatch::Any => rules::MatchMode::Any,
-            },
+            mode: value.mode,
             when: value
                 .when
                 .iter()

@@ -4,7 +4,7 @@ pub(super) mod clipping;
 
 use super::{
     Store, WriteTx,
-    enums::{self, DataSource},
+    enums::DataSource,
     rows::AnnotationsRow,
     schema::{annotations, categories},
     versions::BumpVersionError,
@@ -20,8 +20,8 @@ use quartz_domain::{
     time::MAX_QUERY_RANGE_MS,
 };
 use quartz_schema::annotations::{
-    Annotation, AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset,
-    AnnotationValues, AnnotationsCreateRequest, AnnotationsDeleteRequest, AnnotationsResponse,
+    Annotation, AnnotationCategory, AnnotationId, AnnotationKind, AnnotationValues,
+    AnnotationsCreateRequest, AnnotationsDeleteRequest, AnnotationsResponse,
     AnnotationsUpdateRequest,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -172,7 +172,7 @@ impl Store {
                 let before = tx
                     .annotation(&entity.uuid)?
                     .ok_or(ExecuteAnnotationWritesError::MissingAnnotation)?;
-                let kind = AnnotationKind::from(before.kind);
+                let kind = before.kind;
                 if entity.kind.is_some_and(|requested| requested != kind) {
                     return Err(ExecuteAnnotationWritesError::ChangeKind);
                 }
@@ -284,11 +284,11 @@ impl WriteTx<'_> {
         Ok(AnnotationsRow {
             id: None,
             uuid: uuid.0.to_string(),
-            kind: kind.into(),
+            kind,
             start_utc_ms: values.start_utc_ms,
             end_utc_ms: values.end_utc_ms,
             category_id,
-            label_preset: values.label_preset.map(Into::into),
+            label_preset: values.label_preset,
             label: values.label,
             note: values.note,
             created_utc_ms: now,
@@ -330,7 +330,7 @@ impl WriteTx<'_> {
     ) -> Result<AnnotationsResponse, ExecuteAnnotationWritesError> {
         // Validate the final batch before moving any row, including swaps of two existing ranges.
         for (index, item) in plan.iter().enumerate() {
-            if AnnotationKind::from(item.after.kind).clips()
+            if item.after.kind.clips()
                 && plan[..index].iter().any(|other| {
                     other.after.kind == item.after.kind
                         && other.after.start_utc_ms < item.after.end_utc_ms
@@ -391,7 +391,7 @@ impl WriteTx<'_> {
                 work.include_range(before.range())?;
             }
             work.include_range(item.after.range())?;
-            if !AnnotationKind::from(item.after.kind).clips() {
+            if !item.after.kind.clips() {
                 continue;
             }
             for old in self.overlapping_annotations(&item.after)? {
@@ -421,7 +421,7 @@ impl WriteTx<'_> {
         writing: &AnnotationsRow,
     ) -> Result<Vec<AnnotationsRow>, ExecuteAnnotationWritesError> {
         let overlaps = annotations::table
-            .filter(annotations::kind.eq(writing.kind))
+            .filter(annotations::kind.eq(crate::store::enums::SqlCode(writing.kind)))
             .filter(annotations::uuid.ne(&writing.uuid))
             .filter(annotations::start_utc_ms.lt(writing.end_utc_ms))
             .filter(annotations::end_utc_ms.gt(writing.start_utc_ms))
@@ -441,7 +441,7 @@ impl WriteTx<'_> {
         writing: &AnnotationsRow,
         now: UtcInstant,
     ) -> Result<(), ExecuteAnnotationWritesError> {
-        if !AnnotationKind::from(writing.kind).clips() {
+        if !writing.kind.clips() {
             return Ok(());
         }
         let overlaps = self.overlapping_annotations(writing)?;
@@ -481,7 +481,7 @@ impl WriteTx<'_> {
         row: &AnnotationsRow,
     ) -> Result<(), ExecuteAnnotationWritesError> {
         diesel::insert_into(annotations::table)
-            .values(row)
+            .values(row.clone())
             .execute(self.connection)?;
         self.bump_annotation(row)
     }
@@ -525,12 +525,12 @@ impl AnnotationEntityRow {
             .transpose()?;
         Ok(Annotation {
             uuid: row.identity()?,
-            kind: row.kind.into(),
+            kind: row.kind,
             values: AnnotationValues {
                 start_utc_ms: row.start_utc_ms,
                 end_utc_ms: row.end_utc_ms,
                 category,
-                label_preset: row.label_preset.map(Into::into),
+                label_preset: row.label_preset,
                 label: row.label,
                 note: row.note,
             },
@@ -559,43 +559,6 @@ impl AnnotationsRow {
             && self.label_preset == other.label_preset
             && self.label == other.label
             && self.note == other.note
-    }
-}
-impl From<AnnotationKind> for enums::AnnotationKind {
-    fn from(kind: AnnotationKind) -> Self {
-        match kind {
-            AnnotationKind::CategoryOverride => Self::CategoryOverride,
-            AnnotationKind::OfflineActivity => Self::OfflineActivity,
-            AnnotationKind::ActiveOverride => Self::ActiveOverride,
-            AnnotationKind::DismissedAway => Self::DismissedAway,
-            AnnotationKind::Note => Self::Note,
-        }
-    }
-}
-impl From<enums::AnnotationKind> for AnnotationKind {
-    fn from(kind: enums::AnnotationKind) -> Self {
-        match kind {
-            enums::AnnotationKind::CategoryOverride => Self::CategoryOverride,
-            enums::AnnotationKind::OfflineActivity => Self::OfflineActivity,
-            enums::AnnotationKind::ActiveOverride => Self::ActiveOverride,
-            enums::AnnotationKind::DismissedAway => Self::DismissedAway,
-            enums::AnnotationKind::Note => Self::Note,
-        }
-    }
-}
-
-impl From<AnnotationLabelPreset> for enums::AnnotationLabelPreset {
-    fn from(preset: AnnotationLabelPreset) -> Self {
-        match preset {
-            AnnotationLabelPreset::Rest => Self::Rest,
-        }
-    }
-}
-impl From<enums::AnnotationLabelPreset> for AnnotationLabelPreset {
-    fn from(preset: enums::AnnotationLabelPreset) -> Self {
-        match preset {
-            enums::AnnotationLabelPreset::Rest => Self::Rest,
-        }
     }
 }
 

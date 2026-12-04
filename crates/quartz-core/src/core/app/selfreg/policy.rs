@@ -325,12 +325,7 @@ impl Selfreg {
                     wire::selfreg::PolicyCheckResult::Unknown => rsip::SettlementDecision::Pending,
                     wire::selfreg::PolicyCheckResult::Unsatisfied => {
                         rsip::SettlementDecision::Unsatisfied {
-                            action: match r.unmet_action {
-                                wire::selfreg::PolicyUnmetAction::Keep => rsip::UnmetAction::Keep,
-                                wire::selfreg::PolicyUnmetAction::Extinguish => {
-                                    rsip::UnmetAction::Extinguish
-                                }
-                            },
+                            action: r.unmet_action,
                         }
                     }
                 };

@@ -171,13 +171,8 @@ pub const MAX_RULE_TEXT_BYTES: usize = 192 * 1024;
 /// Maximum diagnostics in one validation response (04 §6.3.3).
 pub const MAX_RULE_DIAGNOSTICS: usize = 100;
 
-/// Authority of a rule set.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleSetSource {
-    Builtin,
-    User,
-}
+pub use quartz_types::RuleSetSource;
+
 /// Entry counts authored directly in this set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleSetCounts {
@@ -229,28 +224,12 @@ pub struct RuleProvenance {
     pub version: u32,
     pub id: String,
 }
-/// Format condition combination.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleMatch {
-    All,
-    Any,
-}
-/// Format retention for application and title fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleAction {
-    Keep,
-    Drop,
-}
-/// Format retention for web fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleWebAction {
-    Full,
-    DomainOnly,
-    None,
-}
+pub use quartz_types::MatchMode as RuleMatch;
+
+pub use quartz_types::Action as RuleAction;
+
+pub use quartz_types::WebAction as RuleWebAction;
+
 /// Canonical format condition; category values remain stored UUID text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleCondition {

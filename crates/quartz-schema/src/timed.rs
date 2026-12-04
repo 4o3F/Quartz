@@ -66,17 +66,8 @@ impl From<PrivacyModeSetRequest> for PrivacyModeSetWire {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, snafu::Snafu)]
 #[snafu(display("enabling privacy mode requires until_utc_ms"))]
 pub struct ParsePrivacyModeRequestError;
-/// Privacy retention combination from 06 §2.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PrivacyMode {
-    /// Ordinary rule-driven retention.
-    Normal,
-    /// Drop titles and retain domains at most.
-    NoTitles,
-    /// Keep the application, drop titles, and exclude web activity.
-    Private,
-}
+pub use quartz_types::PrivacyMode;
+
 /// Active privacy policy and its expiration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimedPrivacyMode {

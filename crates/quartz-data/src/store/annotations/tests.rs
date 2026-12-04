@@ -4,6 +4,7 @@ use crate::{
     store::versions::{UtcDay, VersionSource},
 };
 use quartz_domain::capture::limits::UTC_DAY_MS;
+use quartz_schema::annotations::AnnotationLabelPreset;
 use quartz_schema::{
     BuiltinCategory,
     annotations::{CreateAnnotation, UpdateAnnotation},
@@ -643,7 +644,7 @@ fn label_preset_satisfies_note_content_and_is_preserved_by_updates() {
     assert_eq!(created.entities[0].values, rest.values);
     assert_eq!(
         fixture.rows()[0].label_preset,
-        Some(enums::AnnotationLabelPreset::Rest)
+        Some(crate::store::enums::AnnotationLabelPreset::Rest)
     );
     fixture.store.take_committed_versions();
     let unchanged = fixture

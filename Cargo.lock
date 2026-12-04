@@ -5104,6 +5104,7 @@ dependencies = [
  "num_enum",
  "quartz-domain",
  "quartz-schema",
+ "quartz-types",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -5216,9 +5217,11 @@ name = "quartz-types"
 version = "0.2.0"
 dependencies = [
  "getrandom 0.4.3",
+ "num_enum",
  "serde",
  "serde_json",
  "snafu",
+ "strum",
 ]
 
 [[package]]

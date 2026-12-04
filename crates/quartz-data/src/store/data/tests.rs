@@ -1485,8 +1485,11 @@ fn delete_domain_clears_linked_foreground_titles_and_bumps_their_days() {
             intervals::title_id,
             intervals::title_status,
         ))
-        .load::<(i64, Option<i64>, TitleStatus)>(&mut store.writer)
-        .expect("titles after");
+        .load::<(i64, Option<i64>, crate::store::enums::SqlCode<TitleStatus>)>(&mut store.writer)
+        .expect("titles after")
+        .into_iter()
+        .map(|(id, title, status)| (id, title, status.0))
+        .collect::<Vec<_>>();
     assert_eq!(
         title_refs,
         vec![

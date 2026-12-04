@@ -23,7 +23,7 @@ impl Capture<'_> {
         let row = AvailabilityIntervalsRow::opened(Self::run_id(run)?, segment, open)?;
         let replacement = DbRowId::new(
             diesel::insert_into(availability_intervals::table)
-                .values(&row)
+                .values(row)
                 .returning(availability_intervals::id.assume_not_null())
                 .get_result(self.connection)?,
         );
@@ -115,8 +115,8 @@ impl Capture<'_> {
             availability_intervals::end_mono_ms.eq(row.end_mono_ms),
             availability_intervals::confirmed_utc_ms.eq(None::<i64>),
             availability_intervals::confirmed_mono_ms.eq(None::<i64>),
-            availability_intervals::end_reason.eq(row.end_reason),
-            availability_intervals::exception.eq(row.exception),
+            availability_intervals::end_reason.eq(enums::SqlOptionalCode(row.end_reason)),
+            availability_intervals::exception.eq(enums::SqlOptionalCode(row.exception)),
         ))
         .execute(self.connection)?;
         Ok(())
@@ -127,7 +127,7 @@ impl Capture<'_> {
     ) -> Result<(), ExecuteCaptureBatchError> {
         for chunk in rows.chunks(SQLITE_BIND_LIMIT / AVAILABILITY_COLUMNS) {
             diesel::insert_into(availability_intervals::table)
-                .values(chunk)
+                .values(chunk.to_vec())
                 .execute(self.connection)?;
         }
         Ok(())
@@ -205,7 +205,7 @@ impl AvailabilityIntervalsRow {
         self.confirmed_utc_ms = None;
         self.confirmed_mono_ms = None;
         self.end_reason = Some(reason.into());
-        self.exception = enums::IdleException::from_ending(reason);
+        self.exception = enums::idle_exception_from_ending(reason);
         Ok(())
     }
 }

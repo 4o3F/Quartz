@@ -28,10 +28,10 @@ impl Capture<'_> {
             start_mono_ms: CaptureColumn::new(capture_gaps::start_mono_ms)
                 .mono(gap.range.start.mono)?,
             end_mono_ms: CaptureColumn::new(capture_gaps::end_mono_ms).mono(gap.range.end.mono)?,
-            reason: gap.reason.into(),
+            reason: gap.reason,
         };
         diesel::insert_into(capture_gaps::table)
-            .values(&row)
+            .values(row)
             .execute(self.connection)?;
         self.bump_days(DataSource::Gaps, gap.range)
     }

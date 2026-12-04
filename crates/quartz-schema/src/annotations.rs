@@ -23,29 +23,9 @@ pub const ANNOTATIONS_MAX_ENTITIES: usize = 2_000;
 #[serde(transparent)]
 pub struct AnnotationId(pub Uuid);
 
-/// Stored annotation behavior; notes retain overlapping ranges.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AnnotationKind {
-    CategoryOverride,
-    OfflineActivity,
-    ActiveOverride,
-    DismissedAway,
-    Note,
-}
-impl AnnotationKind {
-    /// Whether a write removes overlapping parts of older annotations of this kind.
-    pub const fn clips(self) -> bool {
-        !matches!(self, Self::Note)
-    }
-}
+pub use quartz_types::AnnotationKind;
 
-/// Built-in annotation label localized by the displaying client.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AnnotationLabelPreset {
-    Rest,
-}
+pub use quartz_types::AnnotationLabelPreset;
 
 /// Category lookup accepted by annotation writes; responses use the durable UUID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

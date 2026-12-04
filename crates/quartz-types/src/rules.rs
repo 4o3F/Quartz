@@ -1,6 +1,8 @@
 //! Shared fields and comparison operators for the rule format.
 
+use num_enum::{IntoPrimitive, TryFromPrimitive};
 use serde::{Deserialize, Serialize};
+use strum::{IntoStaticStr, VariantArray};
 
 macro_rules! text_enum {
     ($(#[$meta:meta])* pub enum $name:ident { $($(#[$variant_meta:meta])* $variant:ident => $text:literal),+ $(,)? }) => {
@@ -67,5 +69,129 @@ text_enum! {
         Regex => "regex",
         /// Matches a domain or its subdomains at a complete label boundary.
         DomainSuffix => "domain_suffix",
+    }
+}
+
+/// Extraction outcome, independent of display language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtractionStatus {
+    Extracted,
+    Fallback,
+    Empty,
+    Unknown,
+}
+
+/// Rule family, including machine precedents.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    IntoPrimitive,
+    TryFromPrimitive,
+    VariantArray,
+    IntoStaticStr,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+#[repr(i32)]
+pub enum RuleKind {
+    Classification = 1,
+    Extraction = 2,
+    Privacy = 3,
+    Precedent = 4,
+    PolicyCheck = 5,
+}
+impl RuleKind {
+    /// Every supported rule family.
+    pub const ALL: &'static [Self] = &[
+        Self::Classification,
+        Self::Extraction,
+        Self::Privacy,
+        Self::Precedent,
+        Self::PolicyCheck,
+    ];
+    /// Parses the stable rule format spelling.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "classification" => Some(Self::Classification),
+            "extraction" => Some(Self::Extraction),
+            "privacy" => Some(Self::Privacy),
+            "precedent" => Some(Self::Precedent),
+            "policy_check" => Some(Self::PolicyCheck),
+            _ => None,
+        }
+    }
+    /// Returns the stable rule format spelling.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Classification => "classification",
+            Self::Extraction => "extraction",
+            Self::Privacy => "privacy",
+            Self::Precedent => "precedent",
+            Self::PolicyCheck => "policy_check",
+        }
+    }
+}
+
+/// Authority of a stored rule set.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    IntoPrimitive,
+    TryFromPrimitive,
+    VariantArray,
+    IntoStaticStr,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+#[repr(i32)]
+pub enum RuleSetSource {
+    Builtin = 1,
+    User = 2,
+}
+
+text_enum! {
+    /// How a rule combines its conditions.
+    pub enum MatchMode {
+        /// Requires every condition to match.
+        All => "all",
+        /// Requires at least one condition to match.
+        Any => "any",
+    }
+}
+text_enum! {
+    /// Application and title retention, ordered from least to most restrictive.
+    pub enum Action {
+        /// Retains the field unless another rule requires removal.
+        Keep => "keep",
+        /// Removes the field before persistence and publication.
+        Drop => "drop",
+    }
+}
+text_enum! {
+    /// Web retention, ordered from least to most restrictive.
+    pub enum WebAction {
+        /// Retains both domain and tab title.
+        Full => "full",
+        /// Retains the domain and removes tab and associated window titles.
+        DomainOnly => "domain_only",
+        /// Removes all web information.
+        None => "none",
     }
 }

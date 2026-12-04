@@ -14,6 +14,12 @@ use diesel::{
     sqlite::{Sqlite, SqliteValue},
 };
 
+pub use quartz_types::{
+    AnnotationKind, AnnotationLabelPreset, AvailabilityEndReason, AvailabilityReason, CaptureLevel,
+    CategoryTendency, ClockEndReason, GapReason, IdleException, IntervalEndReason,
+    NoForegroundReason, PrivacyMode, RunEndReason, TimedPolicyKind, TitleStatus,
+};
+
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 use strum::{IntoStaticStr, VariantArray};
 
@@ -101,40 +107,9 @@ macro_rules! impl_integer_sql {
     };
 }
 
-/// Why a capture run ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum RunEndReason {
-    Shutdown = 1,
-    UserExit = 2,
-    /// The next startup closed the run at its last confirmed point.
-    CrashRecovered = 3,
-    Update = 4,
-}
-
 impl EnumColumn for RunEndReason {
     const COLUMN: StoredEnumName =
         StoredEnumName::Schema(EnumName::column(schema::capture_runs::end_reason));
-}
-
-/// Why a UTC-to-monotonic clock segment ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum ClockEndReason {
-    TimeChange = 1,
-    Resume = 2,
-    /// The UTC-to-monotonic mapping drifted.
-    Drift = 3,
-    /// The enclosing capture run ended.
-    RunEnd = 4,
-    /// Recovery closed the segment at its last confirmed point.
-    CrashRecovered = 5,
 }
 
 impl EnumColumn for ClockEndReason {
@@ -178,43 +153,9 @@ impl EnumColumn for IntervalKind {
         StoredEnumName::Schema(EnumName::column(schema::intervals::kind));
 }
 
-/// Why an interval has no foreground window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum NoForegroundReason {
-    /// There is no foreground window.
-    Empty = 1,
-    /// The foreground desktop cannot be identified.
-    UnknownDesktop = 2,
-}
-
 impl EnumColumn for NoForegroundReason {
     const COLUMN: StoredEnumName =
         StoredEnumName::Schema(EnumName::column(schema::intervals::no_foreground_reason));
-}
-
-/// Title availability shared by foreground and browser records.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum TitleStatus {
-    /// Title text was read successfully.
-    Ok = 1,
-    /// The title is empty.
-    Empty = 2,
-    /// Reading the title failed.
-    Unreadable = 3,
-    /// The title exceeded the 4096 UTF-16-unit limit.
-    Truncated = 4,
-    /// Privacy policy discarded the title.
-    Redacted = 5,
-    /// Retention cleanup removed the title.
-    Purged = 6,
 }
 
 impl EnumColumn for TitleStatus {
@@ -223,53 +164,9 @@ impl EnumColumn for TitleStatus {
     )));
 }
 
-/// Privacy level retained for a foreground interval.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum CaptureLevel {
-    /// Retain application identity and title.
-    Full = 1,
-    /// Retain application identity without the title.
-    TitleHidden = 2,
-    /// Retain only time bounds and the privacy rule snapshot.
-    Excluded = 3,
-}
-
 impl EnumColumn for CaptureLevel {
     const COLUMN: StoredEnumName =
         StoredEnumName::Schema(EnumName::column(schema::intervals::capture_level));
-}
-
-/// Boundary that closed a foreground interval.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum IntervalEndReason {
-    /// The foreground window changed.
-    Switch = 1,
-    /// The foreground title changed.
-    Title = 2,
-    NoForeground = 3,
-    Locked = 4,
-    Suspended = 5,
-    Paused = 6,
-    Disconnected = 7,
-    Shutdown = 8,
-    /// Recovery closed the interval at its last confirmed point.
-    CrashRecovered = 9,
-    /// The clock mapping changed.
-    ClockJump = 10,
-    /// A local midnight split preserves the shared session key.
-    MidnightSplit = 11,
-    /// The effective capture policy changed.
-    PolicyChanged = 12,
-    /// Capture stopped producing trustworthy facts.
-    CaptureGap = 13,
 }
 
 impl EnumColumn for IntervalEndReason {
@@ -277,43 +174,9 @@ impl EnumColumn for IntervalEndReason {
         StoredEnumName::Schema(EnumName::column(schema::intervals::end_reason));
 }
 
-/// State recorded as an availability interval.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum AvailabilityReason {
-    Idle = 1,
-    Locked = 2,
-    Disconnected = 3,
-    Suspended = 4,
-    Paused = 5,
-}
-
 impl EnumColumn for AvailabilityReason {
     const COLUMN: StoredEnumName =
         StoredEnumName::Schema(EnumName::column(schema::availability_intervals::reason));
-}
-
-/// Boundary that closed an availability interval.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum AvailabilityEndReason {
-    /// The recorded availability state ended.
-    Resumed = 1,
-    Shutdown = 2,
-    /// Recovery closed the interval at its last confirmed point.
-    CrashRecovered = 3,
-    /// The clock mapping changed.
-    ClockJump = 4,
-    /// A local midnight split ended this interval.
-    MidnightSplit = 5,
-    /// The effective availability policy changed.
-    PolicyChanged = 6,
 }
 
 impl EnumColumn for AvailabilityEndReason {
@@ -321,36 +184,9 @@ impl EnumColumn for AvailabilityEndReason {
         StoredEnumName::Schema(EnumName::column(schema::availability_intervals::end_reason));
 }
 
-/// Exception that ended an idle interval early.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum IdleException {
-    /// The user enabled keep-alive timing.
-    KeepAlive = 1,
-    /// The foreground application is exempt from idle detection.
-    AppExempt = 2,
-    /// Audible playback suppresses idle detection.
-    Audible = 3,
-}
-
 impl EnumColumn for IdleException {
     const COLUMN: StoredEnumName =
         StoredEnumName::Schema(EnumName::column(schema::availability_intervals::exception));
-}
-
-/// Contribution of a category to focus and distraction totals.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum CategoryTendency {
-    Focus = 1,
-    Neutral = 2,
-    Distraction = 3,
 }
 
 impl EnumColumn for CategoryTendency {
@@ -358,36 +194,9 @@ impl EnumColumn for CategoryTendency {
         StoredEnumName::Schema(EnumName::column(schema::categories::tendency));
 }
 
-/// Rule family evaluated by a rule-set tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub(super) enum RuleSetKind {
-    Classification = 1,
-    Extraction = 2,
-    Privacy = 3,
-    /// Precedent rules belonging to a precedent chain.
-    Precedent = 4,
-    /// Policy checks evaluated by the policy subsystem.
-    PolicyCheck = 5,
-}
-
 impl EnumColumn for RuleSetKind {
     const COLUMN: StoredEnumName =
         StoredEnumName::Schema(EnumName::column(schema::rule_sets::kind));
-}
-
-/// Whether a rule set is built in or supplied by the user.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub(super) enum RuleSetSource {
-    Builtin = 1,
-    User = 2,
 }
 
 impl EnumColumn for RuleSetSource {
@@ -395,37 +204,9 @@ impl EnumColumn for RuleSetSource {
         StoredEnumName::Schema(EnumName::column(schema::rule_sets::source));
 }
 
-/// User annotation applied over a time range.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum AnnotationKind {
-    /// Override the computed category.
-    CategoryOverride = 1,
-    /// Add activity where no effective foreground activity exists.
-    OfflineActivity = 2,
-    /// Restore allowed activity masked by idle detection.
-    ActiveOverride = 3,
-    /// Record dismissal of an away period without changing duration.
-    DismissedAway = 4,
-    Note = 5,
-}
-
 impl EnumColumn for AnnotationKind {
     const COLUMN: StoredEnumName =
         StoredEnumName::Schema(EnumName::column(schema::annotations::kind));
-}
-
-/// Built-in annotation label; names are localized only for display.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum AnnotationLabelPreset {
-    Rest = 1,
 }
 
 impl EnumColumn for AnnotationLabelPreset {
@@ -455,296 +236,33 @@ impl EnumColumn for DataSource {
         StoredEnumName::Schema(EnumName::column(schema::data_day_versions::source));
 }
 
-/// Failure that left a capture interval without trustworthy facts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum GapReason {
-    /// The event input exceeded its capacity.
-    EventOverload = 1,
-    /// The database write queue exceeded its capacity.
-    WriteQueueOverload = 2,
-    DatabaseError = 3,
-}
-
 impl EnumColumn for GapReason {
     const COLUMN: StoredEnumName =
         StoredEnumName::Schema(EnumName::column(schema::capture_gaps::reason));
 }
 
-/// Persisted policy identities; scheduler-only slots have no database code.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    AsExpression,
-    FromSqlRow,
-    IntoPrimitive,
-    TryFromPrimitive,
-    VariantArray,
-    IntoStaticStr,
-)]
-#[diesel(sql_type = Integer)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum TimedPolicyKind {
-    Pause = 1,
-    Privacy = 2,
-    KeepTiming = 3,
-    AppExemption = 4,
-    Audible = 5,
-}
-impl EnumColumn for TimedPolicyKind {
-    const COLUMN: StoredEnumName =
-        StoredEnumName::Schema(EnumName::column(schema::timed_policies::kind));
-}
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    AsExpression,
-    FromSqlRow,
-    IntoPrimitive,
-    TryFromPrimitive,
-    VariantArray,
-    IntoStaticStr,
-)]
-#[diesel(sql_type = Integer)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub enum PrivacyMode {
-    Normal = 1,
-    Private = 2,
-    NoTitles = 3,
-}
 impl EnumColumn for PrivacyMode {
     const COLUMN: StoredEnumName =
         StoredEnumName::Schema(EnumName::column(schema::timed_policies::privacy_mode));
 }
-impl From<quartz_domain::capture::TimedPolicyKind> for TimedPolicyKind {
-    fn from(kind: quartz_domain::capture::TimedPolicyKind) -> Self {
-        use quartz_domain::capture::TimedPolicyKind as Kind;
-        match kind {
-            Kind::Pause => Self::Pause,
-            Kind::Privacy => Self::Privacy,
-            Kind::KeepTiming => Self::KeepTiming,
-            Kind::AppExemption => Self::AppExemption,
-            Kind::Audible => Self::Audible,
-        }
-    }
-}
-impl From<PrivacyMode> for quartz_domain::capture::PrivacyMode {
-    fn from(mode: PrivacyMode) -> Self {
-        match mode {
-            PrivacyMode::Normal => Self::Normal,
-            PrivacyMode::Private => Self::Private,
-            PrivacyMode::NoTitles => Self::NoTitles,
-        }
-    }
-}
-impl From<quartz_domain::capture::PrivacyMode> for PrivacyMode {
-    fn from(mode: quartz_domain::capture::PrivacyMode) -> Self {
-        use quartz_domain::capture::PrivacyMode as Mode;
-        match mode {
-            Mode::Normal => Self::Normal,
-            Mode::Private => Self::Private,
-            Mode::NoTitles => Self::NoTitles,
-        }
-    }
-}
 
 #[rustfmt::skip]
-impl_integer_sql!(TimedPolicyKind, PrivacyMode, RunEndReason, ClockEndReason, ApplicationKind, IntervalKind, NoForegroundReason, TitleStatus, CaptureLevel, IntervalEndReason, AvailabilityReason, AvailabilityEndReason, IdleException, CategoryTendency, RuleSetKind, RuleSetSource, AnnotationKind, AnnotationLabelPreset, DataSource, GapReason);
+impl_integer_sql!(ApplicationKind, IntervalKind, DataSource);
 
-impl From<quartz_domain::capture::RunEndReason> for RunEndReason {
-    fn from(value: quartz_domain::capture::RunEndReason) -> Self {
-        match value {
-            quartz_domain::capture::RunEndReason::Shutdown => Self::Shutdown,
-            quartz_domain::capture::RunEndReason::UserExit => Self::UserExit,
-            quartz_domain::capture::RunEndReason::CrashRecovered => Self::CrashRecovered,
-            quartz_domain::capture::RunEndReason::Update => Self::Update,
-        }
-    }
-}
+pub use quartz_domain::capture::ConvertTitleStatusError;
 
-impl From<quartz_domain::capture::ClockEndReason> for ClockEndReason {
-    fn from(value: quartz_domain::capture::ClockEndReason) -> Self {
-        match value {
-            quartz_domain::capture::ClockEndReason::TimeChange => Self::TimeChange,
-            quartz_domain::capture::ClockEndReason::Resume => Self::Resume,
-            quartz_domain::capture::ClockEndReason::Drift => Self::Drift,
-            quartz_domain::capture::ClockEndReason::RunEnd => Self::RunEnd,
-            quartz_domain::capture::ClockEndReason::CrashRecovered => Self::CrashRecovered,
-        }
-    }
-}
-
-impl From<quartz_domain::capture::IntervalEndReason> for IntervalEndReason {
-    fn from(value: quartz_domain::capture::IntervalEndReason) -> Self {
-        match value {
-            quartz_domain::capture::IntervalEndReason::Switch => Self::Switch,
-            quartz_domain::capture::IntervalEndReason::Title => Self::Title,
-            quartz_domain::capture::IntervalEndReason::NoForeground => Self::NoForeground,
-            quartz_domain::capture::IntervalEndReason::Locked => Self::Locked,
-            quartz_domain::capture::IntervalEndReason::Suspended => Self::Suspended,
-            quartz_domain::capture::IntervalEndReason::Paused => Self::Paused,
-            quartz_domain::capture::IntervalEndReason::Disconnected => Self::Disconnected,
-            quartz_domain::capture::IntervalEndReason::Shutdown => Self::Shutdown,
-            quartz_domain::capture::IntervalEndReason::CrashRecovered => Self::CrashRecovered,
-            quartz_domain::capture::IntervalEndReason::ClockJump => Self::ClockJump,
-            quartz_domain::capture::IntervalEndReason::MidnightSplit => Self::MidnightSplit,
-            quartz_domain::capture::IntervalEndReason::PolicyChanged => Self::PolicyChanged,
-            quartz_domain::capture::IntervalEndReason::CaptureGap => Self::CaptureGap,
-        }
-    }
-}
-
-impl From<quartz_domain::capture::GapReason> for GapReason {
-    fn from(value: quartz_domain::capture::GapReason) -> Self {
-        match value {
-            quartz_domain::capture::GapReason::EventOverload => Self::EventOverload,
-            quartz_domain::capture::GapReason::WriteQueueOverload => Self::WriteQueueOverload,
-            quartz_domain::capture::GapReason::DatabaseError => Self::DatabaseError,
-        }
-    }
-}
-
-impl From<quartz_domain::capture::TitleStatus> for TitleStatus {
-    fn from(value: quartz_domain::capture::TitleStatus) -> Self {
-        match value {
-            quartz_domain::capture::TitleStatus::Ok => Self::Ok,
-            quartz_domain::capture::TitleStatus::Empty => Self::Empty,
-            quartz_domain::capture::TitleStatus::Unreadable => Self::Unreadable,
-            quartz_domain::capture::TitleStatus::Truncated => Self::Truncated,
-            quartz_domain::capture::TitleStatus::Redacted => Self::Redacted,
-        }
-    }
-}
-
-impl From<quartz_domain::capture::CaptureLevel> for CaptureLevel {
-    fn from(value: quartz_domain::capture::CaptureLevel) -> Self {
-        match value {
-            quartz_domain::capture::CaptureLevel::Full => Self::Full,
-            quartz_domain::capture::CaptureLevel::TitleHidden => Self::TitleHidden,
-            quartz_domain::capture::CaptureLevel::Excluded => Self::Excluded,
-        }
-    }
-}
-
-impl From<quartz_domain::capture::NoForegroundReason> for NoForegroundReason {
-    fn from(value: quartz_domain::capture::NoForegroundReason) -> Self {
-        match value {
-            quartz_domain::capture::NoForegroundReason::Empty => Self::Empty,
-            quartz_domain::capture::NoForegroundReason::UnknownDesktop => Self::UnknownDesktop,
-        }
-    }
-}
-
-impl From<quartz_domain::capture::IdleException> for IdleException {
-    fn from(value: quartz_domain::capture::IdleException) -> Self {
-        match value {
-            quartz_domain::capture::IdleException::KeepTiming => Self::KeepAlive,
-            quartz_domain::capture::IdleException::AppExempt => Self::AppExempt,
-            quartz_domain::capture::IdleException::Audible => Self::Audible,
-        }
-    }
-}
-
-impl From<quartz_domain::capture::AvailabilityReason> for AvailabilityReason {
-    fn from(value: quartz_domain::capture::AvailabilityReason) -> Self {
-        use quartz_domain::capture::{AvailabilityReason as Reason, StopReason};
-        match value {
-            Reason::Idle => Self::Idle,
-            Reason::Stopped(reason) => match reason {
-                StopReason::Locked => Self::Locked,
-                StopReason::Disconnected => Self::Disconnected,
-                StopReason::Suspended => Self::Suspended,
-                StopReason::Paused => Self::Paused,
-            },
-        }
-    }
-}
-impl From<quartz_domain::capture::AvailabilityEndReason> for AvailabilityEndReason {
-    fn from(value: quartz_domain::capture::AvailabilityEndReason) -> Self {
-        use quartz_domain::capture::AvailabilityEndReason as Reason;
-        match value {
-            Reason::Resumed | Reason::Exception(_) => Self::Resumed,
-            Reason::Shutdown => Self::Shutdown,
-            Reason::CrashRecovered => Self::CrashRecovered,
-            Reason::ClockJump => Self::ClockJump,
-            Reason::MidnightSplit => Self::MidnightSplit,
-            Reason::PolicyChanged => Self::PolicyChanged,
-        }
-    }
-}
-
-impl From<NoForegroundReason> for quartz_domain::capture::NoForegroundReason {
-    fn from(value: NoForegroundReason) -> Self {
-        match value {
-            NoForegroundReason::Empty => Self::Empty,
-            NoForegroundReason::UnknownDesktop => Self::UnknownDesktop,
-        }
-    }
-}
-impl From<CaptureLevel> for quartz_domain::capture::CaptureLevel {
-    fn from(value: CaptureLevel) -> Self {
-        match value {
-            CaptureLevel::Full => Self::Full,
-            CaptureLevel::TitleHidden => Self::TitleHidden,
-            CaptureLevel::Excluded => Self::Excluded,
-        }
-    }
-}
-impl From<AvailabilityReason> for quartz_domain::capture::AvailabilityReason {
-    fn from(value: AvailabilityReason) -> Self {
-        use quartz_domain::capture::StopReason;
-        match value {
-            AvailabilityReason::Idle => Self::Idle,
-            AvailabilityReason::Locked => Self::Stopped(StopReason::Locked),
-            AvailabilityReason::Disconnected => Self::Stopped(StopReason::Disconnected),
-            AvailabilityReason::Suspended => Self::Stopped(StopReason::Suspended),
-            AvailabilityReason::Paused => Self::Stopped(StopReason::Paused),
-        }
-    }
-}
-#[derive(Debug, snafu::Snafu)]
-#[snafu(display("title status {code} has no capture representation"))]
-pub struct ConvertTitleStatusError {
-    pub(super) code: i32,
-}
-impl TryFrom<TitleStatus> for quartz_domain::capture::TitleStatus {
-    type Error = ConvertTitleStatusError;
-    fn try_from(value: TitleStatus) -> Result<Self, Self::Error> {
-        match value {
-            TitleStatus::Ok => Ok(Self::Ok),
-            TitleStatus::Empty => Ok(Self::Empty),
-            TitleStatus::Unreadable => Ok(Self::Unreadable),
-            TitleStatus::Truncated => Ok(Self::Truncated),
-            TitleStatus::Redacted => Ok(Self::Redacted),
-            TitleStatus::Purged => Err(ConvertTitleStatusError { code: value.code() }),
-        }
-    }
-}
-impl IdleException {
-    pub(super) fn from_ending(
-        reason: quartz_domain::capture::AvailabilityEndReason,
-    ) -> Option<Self> {
-        use quartz_domain::capture::AvailabilityEndReason as Reason;
-        match reason {
-            Reason::Exception(exception) => Some(exception.into()),
-            Reason::Resumed
-            | Reason::Shutdown
-            | Reason::CrashRecovered
-            | Reason::ClockJump
-            | Reason::MidnightSplit
-            | Reason::PolicyChanged => None,
-        }
+pub(super) fn idle_exception_from_ending(
+    reason: quartz_domain::capture::AvailabilityEndReason,
+) -> Option<IdleException> {
+    use quartz_domain::capture::AvailabilityEndReason as Reason;
+    match reason {
+        Reason::Exception(exception) => Some(exception),
+        Reason::Resumed
+        | Reason::Shutdown
+        | Reason::CrashRecovered
+        | Reason::ClockJump
+        | Reason::MidnightSplit
+        | Reason::PolicyChanged => None,
     }
 }
 
@@ -826,3 +344,86 @@ impl EnumColumn for ProtocolEventSource {
 }
 
 impl_integer_sql!(ProtocolObjectKind, ProtocolEventKind, ProtocolEventSource);
+
+/// Diesel adapter for the stable integer code of a leaf value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
+#[diesel(sql_type = Integer)]
+pub struct SqlCode<T>(pub T);
+impl<T> From<T> for SqlCode<T> {
+    fn from(value: T) -> Self {
+        Self(value)
+    }
+}
+impl<T: IntegerCode + std::fmt::Debug> ToSql<Integer, Sqlite> for SqlCode<T> {
+    fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, Sqlite>) -> serialize::Result {
+        self.0.write_sql(out)
+    }
+}
+impl<T: IntegerCode> FromSql<Integer, Sqlite> for SqlCode<T> {
+    fn from_sql(value: SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
+        T::read_sql(value).map(Self)
+    }
+}
+/// Diesel adapter preserving SQL NULL for an optional leaf value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
+#[diesel(sql_type = diesel::sql_types::Nullable<Integer>)]
+pub struct SqlOptionalCode<T>(pub Option<T>);
+impl<T> From<T> for SqlOptionalCode<T> {
+    fn from(value: T) -> Self {
+        Self(Some(value))
+    }
+}
+impl<T> From<Option<T>> for SqlOptionalCode<T> {
+    fn from(value: Option<T>) -> Self {
+        Self(value)
+    }
+}
+impl<T: IntegerCode + std::fmt::Debug> ToSql<diesel::sql_types::Nullable<Integer>, Sqlite>
+    for SqlOptionalCode<T>
+{
+    fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, Sqlite>) -> serialize::Result {
+        match self.0 {
+            Some(value) => value.write_sql(out),
+            None => Ok(IsNull::Yes),
+        }
+    }
+}
+impl<T: IntegerCode> FromSql<diesel::sql_types::Nullable<Integer>, Sqlite> for SqlOptionalCode<T> {
+    fn from_sql(value: SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
+        T::read_sql(value).map(|value| Self(Some(value)))
+    }
+    fn from_nullable_sql(value: Option<SqliteValue<'_, '_, '_>>) -> deserialize::Result<Self> {
+        value.map(T::read_sql).transpose().map(Self)
+    }
+}
+macro_rules! shared_sql_conversions {
+    ($($name:ty),+ $(,)?) => { $(
+        impl From<SqlCode<$name>> for $name { fn from(value: SqlCode<$name>) -> Self { value.0 } }
+        impl From<SqlOptionalCode<$name>> for Option<$name> { fn from(value: SqlOptionalCode<$name>) -> Self { value.0 } }
+    )+ };
+}
+shared_sql_conversions!(
+    RunEndReason,
+    ClockEndReason,
+    NoForegroundReason,
+    TitleStatus,
+    CaptureLevel,
+    IntervalEndReason,
+    AvailabilityReason,
+    AvailabilityEndReason,
+    IdleException,
+    CategoryTendency,
+    AnnotationKind,
+    AnnotationLabelPreset,
+    GapReason,
+    TimedPolicyKind,
+    PrivacyMode
+);
+
+impl EnumColumn for TimedPolicyKind {
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::timed_policies::kind));
+}
+
+pub(super) use quartz_types::{RuleKind as RuleSetKind, RuleSetSource};
+shared_sql_conversions!(RuleSetKind, RuleSetSource);

@@ -158,7 +158,7 @@ fn clip_closed_row(
             right_row.confirmed_utc_ms = None;
             right_row.confirmed_mono_ms = None;
             diesel::insert_into(availability_intervals::table)
-                .values(&right_row)
+                .values(right_row)
                 .execute(tx.connection)?;
         }
     }
@@ -238,7 +238,7 @@ fn clip_open_row(
             left_row.end_reason = Some(end_reason);
             left_row.exception = None;
             diesel::insert_into(availability_intervals::table)
-                .values(&left_row)
+                .values(left_row)
                 .execute(tx.connection)?;
         }
     }

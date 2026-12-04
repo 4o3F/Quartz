@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 getrandom = { version = "0.4.3", features = ["std"] }
 serde.workspace = true
+num_enum.workspace = true
+strum.workspace = true
 snafu.workspace = true
 
 [lints]

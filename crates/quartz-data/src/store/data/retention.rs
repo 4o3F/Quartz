@@ -1,6 +1,7 @@
 //! Batched title retention and dictionary cleanup.
 
 use super::delete_range::record_affected;
+use crate::store::enums::IntegerCode as _;
 use crate::store::{
     Store, WriteTx,
     enums::{DataSource, TitleStatus},
@@ -208,7 +209,7 @@ fn purge_titles_chunk_in_tx(
         )
         .set((
             intervals::title_id.eq(None::<i64>),
-            intervals::title_status.eq(TitleStatus::Purged),
+            intervals::title_status.eq(TitleStatus::Purged.code()),
         ))
         .execute(tx.connection)?
     };
@@ -245,7 +246,7 @@ fn purge_titles_chunk_in_tx(
         )
         .set((
             web_intervals::tab_title_id.eq(None::<i64>),
-            web_intervals::tab_title_status.eq(TitleStatus::Purged),
+            web_intervals::tab_title_status.eq(TitleStatus::Purged.code()),
         ))
         .execute(tx.connection)?
     };

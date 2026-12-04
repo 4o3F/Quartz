@@ -492,7 +492,7 @@ impl ReadSnapshot {
                 id: quartz_schema::annotations::AnnotationId(
                     row.uuid.parse().map_err(|_| ReadQueryError::InvalidFacts)?,
                 ),
-                kind: row.kind.into(),
+                kind: row.kind,
                 range: QueryRange {
                     start: row.start_utc_ms,
                     end: row.end_utc_ms,
@@ -553,7 +553,7 @@ impl ReadSnapshot {
         let mut result = Vec::with_capacity(rows.len());
         for row in rows {
             let id = row.id.ok_or(ReadQueryError::InvalidFacts)?;
-            let level: CaptureLevel = row.capture_level.into();
+            let level: CaptureLevel = row.capture_level;
             let app_id = row.app_id;
             let app = app_id.and_then(|id| self.applications.get(&ApplicationId(id)).cloned());
             let foreground = Foreground::new(

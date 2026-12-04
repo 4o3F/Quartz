@@ -26,76 +26,22 @@ pub struct WindowInstanceId(pub i64);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct StoredPrivacyRuleId(pub String);
-/// Stored AvailabilityReason label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactAvailabilityReason {
-    Idle,
-    Locked,
-    Disconnected,
-    Suspended,
-    Paused,
-}
-/// Stored GapReason label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactGapReason {
-    EventOverload,
-    WriteQueueOverload,
-    DatabaseError,
-}
-/// Stored NoForegroundReason label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactNoForegroundReason {
-    Empty,
-    UnknownDesktop,
-}
-/// Stored CaptureLevel label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactCaptureLevel {
-    Full,
-    TitleHidden,
-    Excluded,
-}
-/// Stored TitleStatus label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactTitleStatus {
-    Ok,
-    Empty,
-    Unreadable,
-    Truncated,
-    Redacted,
-    Purged,
-}
-/// Stored IdleException label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactIdleException {
-    KeepAlive,
-    AppExempt,
-    Audible,
-}
-/// Stored TimedPolicyKind label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactTimedPolicyKind {
-    Pause,
-    Privacy,
-    KeepTiming,
-    AppExemption,
-    Audible,
-}
-/// Stored PrivacyMode label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactPrivacyMode {
-    Normal,
-    Private,
-    NoTitles,
-}
+pub use quartz_types::AvailabilityReason as FactAvailabilityReason;
+
+pub use quartz_types::GapReason as FactGapReason;
+
+pub use quartz_types::NoForegroundReason as FactNoForegroundReason;
+
+pub use quartz_types::CaptureLevel as FactCaptureLevel;
+
+pub use quartz_types::TitleStatus as FactTitleStatus;
+
+pub use quartz_types::IdleException as FactIdleException;
+
+pub use quartz_types::TimedPolicyKind as FactTimedPolicyKind;
+
+pub use quartz_types::PrivacyMode as FactPrivacyMode;
+
 /// Stored closure reason shared by capture row kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
 #[serde(rename_all = "snake_case")]
@@ -163,32 +109,8 @@ pub enum FactFields {
         application_id: Option<crate::query::ApplicationId>,
     },
 }
-/// Stable row kind label matching `FactFields::label`, ordered lexicographically.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactKind {
-    Availability,
-    CaptureGap,
-    ClockSegment,
-    Foreground,
-    NoForeground,
-    Run,
-    TimedPolicy,
-}
-impl FactKind {
-    /// Stable dump label matching `FactFields::label` and chronological tie ordering.
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Availability => "availability",
-            Self::CaptureGap => "capture_gap",
-            Self::ClockSegment => "clock_segment",
-            Self::Foreground => "foreground",
-            Self::NoForeground => "no_foreground",
-            Self::Run => "run",
-            Self::TimedPolicy => "timed_policy",
-        }
-    }
-}
+pub use quartz_types::FactKind;
+
 /// Plain ordering key of the last returned fact for `query.facts` continuation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

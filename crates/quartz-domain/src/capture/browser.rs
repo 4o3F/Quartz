@@ -3,10 +3,6 @@
 use super::{BrowserContext, Title};
 use std::{collections::BTreeMap, fmt};
 
-const CHROME_EXE_NAME: &str = "chrome.exe";
-const EDGE_EXE_NAME: &str = "msedge.exe";
-const FIREFOX_EXE_NAME: &str = "firefox.exe";
-
 const CHROME_TITLE_SUFFIXES: &[&str] = &[" - Google Chrome"];
 const EDGE_TITLE_SUFFIXES: &[&str] = &[" - Microsoft\u{200b} Edge", " - Microsoft Edge"];
 const FIREFOX_TITLE_SUFFIXES: &[&str] = &[" \u{2014} Mozilla Firefox", " - Mozilla Firefox"];
@@ -14,50 +10,7 @@ const FIREFOX_TITLE_SUFFIXES: &[&str] = &[" \u{2014} Mozilla Firefox", " - Mozil
 pub(super) const INTERNAL_BROWSER_DOMAIN: &str = "(internal)";
 pub(super) const LOCAL_FILE_BROWSER_DOMAIN: &str = "(local-file)";
 
-/// Supported browser families for extension stream linking.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum BrowserFamily {
-    /// Google Chrome.
-    Chrome,
-    /// Microsoft Edge.
-    Edge,
-    /// Mozilla Firefox.
-    Firefox,
-}
-
-impl BrowserFamily {
-    /// Returns the lowercase Windows executable filename for this browser family.
-    #[must_use]
-    pub const fn exe_name(self) -> &'static str {
-        match self {
-            Self::Chrome => CHROME_EXE_NAME,
-            Self::Edge => EDGE_EXE_NAME,
-            Self::Firefox => FIREFOX_EXE_NAME,
-        }
-    }
-
-    /// Maps an executable filename to a supported browser family.
-    #[must_use]
-    pub fn from_exe_name(exe_name: &str) -> Option<Self> {
-        if exe_name.eq_ignore_ascii_case(CHROME_EXE_NAME) {
-            Some(Self::Chrome)
-        } else if exe_name.eq_ignore_ascii_case(EDGE_EXE_NAME) {
-            Some(Self::Edge)
-        } else if exe_name.eq_ignore_ascii_case(FIREFOX_EXE_NAME) {
-            Some(Self::Firefox)
-        } else {
-            None
-        }
-    }
-
-    const fn title_suffixes(self) -> &'static [&'static str] {
-        match self {
-            Self::Chrome => CHROME_TITLE_SUFFIXES,
-            Self::Edge => EDGE_TITLE_SUFFIXES,
-            Self::Firefox => FIREFOX_TITLE_SUFFIXES,
-        }
-    }
-}
+pub use quartz_types::BrowserKind as BrowserFamily;
 
 /// Persisted `browser_streams` row identifier supplied by the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -86,38 +39,11 @@ pub struct BrowserStreamRef {
     pub family: BrowserFamily,
 }
 
-/// Whether a browser stream currently reports OS focus.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum BrowserFocus {
-    /// The browser window is focused.
-    Focused,
-    /// The browser window is not focused.
-    #[default]
-    Unfocused,
-}
+pub use quartz_types::BrowserFocus;
 
-/// OS window state reported by a browser stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BrowserWindowState {
-    /// Standard restored window.
-    Normal,
-    /// Maximized window.
-    Maximized,
-    /// Minimized window, excluded from foreground linking.
-    Minimized,
-    /// Fullscreen window.
-    Fullscreen,
-}
+pub use quartz_types::BrowserWindowState;
 
-/// Whether a browser tab is currently producing audio.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum BrowserAudible {
-    /// The tab is not producing audio.
-    #[default]
-    Silent,
-    /// The tab is producing audio.
-    Audible,
-}
+pub use quartz_types::BrowserAudible;
 
 /// Active tab metadata reported by a browser stream.
 ///
@@ -181,7 +107,7 @@ pub enum WebLevel {
 /// Strips one known trailing browser suffix from a foreground window title.
 #[must_use]
 pub fn strip_browser_title_suffix(family: BrowserFamily, title: &str) -> &str {
-    for suffix in family.title_suffixes() {
+    for suffix in title_suffixes(family) {
         if let Some(stripped) = title.strip_suffix(suffix) {
             return stripped;
         }
@@ -313,6 +239,14 @@ impl BrowserStreams {
                 }
             }
         }
+    }
+}
+
+const fn title_suffixes(family: BrowserFamily) -> &'static [&'static str] {
+    match family {
+        BrowserFamily::Chrome => CHROME_TITLE_SUFFIXES,
+        BrowserFamily::Edge => EDGE_TITLE_SUFFIXES,
+        BrowserFamily::Firefox => FIREFOX_TITLE_SUFFIXES,
     }
 }
 

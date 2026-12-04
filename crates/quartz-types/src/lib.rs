@@ -1,27 +1,45 @@
 //! Shared leaf vocabulary, fact identities, validated palette values, and UUID identity.
 
+mod annotations;
 mod application;
+mod browser;
+mod capture;
+
 mod category;
 mod chain;
 mod clock_segment;
 mod fact;
+mod fact_kind;
 mod rules;
 mod uuid;
 mod vocabulary;
+pub use annotations::{AnnotationKind, AnnotationLabelPreset};
 pub use application::ApplicationId;
+pub use browser::{BrowserAudible, BrowserFocus, BrowserKind, BrowserWindowState};
+pub use capture::{
+    AvailabilityEndReason, AvailabilityReason, CaptureLevel, ClockEndReason, GapReason,
+    IdleException, IntervalEndReason, NoForegroundReason, PrivacyMode, RunEndReason,
+    TimedPolicyKind, TitleStatus,
+};
 pub use category::{CategoryId, CategoryUuid};
 pub use chain::ChainId;
 pub use clock_segment::ClockSegmentId;
 pub use fact::FactId;
-pub use rules::{RuleField, RuleOperator};
+pub use fact_kind::FactKind;
+pub use rules::{
+    Action, ExtractionStatus, MatchMode, RuleField, RuleKind, RuleOperator, RuleSetSource,
+    WebAction,
+};
 pub use uuid::{GenerateUuidError, ParseUuidError, Uuid};
 pub use vocabulary::{
-    ActiveEdge, Observability, PolicyKind, PolicySuggestion, ResolvedEntryState, RuleEntryKind,
-    StageSignal, TimeComparison,
+    ActiveEdge, Observability, PolicyKind, PolicySuggestion, PolicyUnmetAction, ResolvedEntryState,
+    RuleEntryKind, StageSignal, TimeComparison,
 };
 
+use num_enum::{IntoPrimitive, TryFromPrimitive};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
+use strum::{IntoStaticStr, VariantArray};
 
 /// Number of category palette slots specified by design system section 3.3.
 pub const PALETTE_SLOT_COUNT: u8 = 14;
@@ -240,14 +258,32 @@ impl BuiltinCategory {
     }
 }
 
-/// Tendency used to compute focus and distraction shares of active time.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// category tendency.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    IntoPrimitive,
+    TryFromPrimitive,
+    VariantArray,
+    IntoStaticStr,
+    Default,
+)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+#[repr(i32)]
 pub enum CategoryTendency {
-    Focus,
+    Focus = 1,
     #[default]
-    Neutral,
-    Distraction,
+    Neutral = 2,
+    Distraction = 3,
 }
 
 /// A tendency outside the three supported values.

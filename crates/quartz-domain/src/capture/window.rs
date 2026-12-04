@@ -87,7 +87,7 @@ impl AppIdentity {
     }
 }
 
-/// Title status codes match the existing store ontology; conversion stays in the store.
+/// Title outcomes produced by capture before retention cleanup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleStatus {
     /// The capped title was read successfully.
@@ -392,4 +392,38 @@ impl WindowInstances {
             }
         }
     }
+}
+
+impl TryFrom<quartz_types::TitleStatus> for TitleStatus {
+    type Error = ConvertTitleStatusError;
+    fn try_from(value: quartz_types::TitleStatus) -> Result<Self, Self::Error> {
+        match value {
+            quartz_types::TitleStatus::Ok => Ok(Self::Ok),
+            quartz_types::TitleStatus::Empty => Ok(Self::Empty),
+            quartz_types::TitleStatus::Unreadable => Ok(Self::Unreadable),
+            quartz_types::TitleStatus::Truncated => Ok(Self::Truncated),
+            quartz_types::TitleStatus::Redacted => Ok(Self::Redacted),
+            quartz_types::TitleStatus::Purged => Err(ConvertTitleStatusError {
+                code: i32::from(value),
+            }),
+        }
+    }
+}
+
+impl From<TitleStatus> for quartz_types::TitleStatus {
+    fn from(value: TitleStatus) -> Self {
+        match value {
+            TitleStatus::Ok => Self::Ok,
+            TitleStatus::Empty => Self::Empty,
+            TitleStatus::Unreadable => Self::Unreadable,
+            TitleStatus::Truncated => Self::Truncated,
+            TitleStatus::Redacted => Self::Redacted,
+        }
+    }
+}
+
+#[derive(Debug, snafu::Snafu)]
+#[snafu(display("title status {code} has no capture representation"))]
+pub struct ConvertTitleStatusError {
+    code: i32,
 }

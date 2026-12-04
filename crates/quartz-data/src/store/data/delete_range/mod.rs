@@ -1,5 +1,6 @@
 //! Atomic range deletion and subject-specific fact redaction.
 
+use crate::store::enums::IntegerCode as _;
 use crate::store::{
     Store, WriteTx,
     enums::{DataSource, TitleStatus},
@@ -188,7 +189,7 @@ impl Store {
                         diesel::update(intervals::table.filter(intervals::id.eq(id)))
                             .set((
                                 intervals::title_id.eq(None::<i64>),
-                                intervals::title_status.eq(TitleStatus::Purged),
+                                intervals::title_status.eq(TitleStatus::Purged.code()),
                             ))
                             .execute(tx.connection)?;
                         record_affected(

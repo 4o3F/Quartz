@@ -22,14 +22,14 @@ impl Capture<'_> {
         let segment = self.segment(run, open.segment)?;
         let mut row = IntervalsRow::opened(Self::run_id(run)?, segment, open)?;
         match &open.fact {
-            IntervalFact::NoForeground(reason) => row.no_foreground_reason = Some((*reason).into()),
+            IntervalFact::NoForeground(reason) => row.no_foreground_reason = Some(*reason),
             IntervalFact::Window {
                 instance, fields, ..
             } => self.interval_window(run, *instance, fields, &mut row)?,
         }
         let replacement = DbRowId::new(
             diesel::insert_into(intervals::table)
-                .values(&row)
+                .values(row)
                 .returning(intervals::id.assume_not_null())
                 .get_result(self.connection)?,
         );
@@ -58,7 +58,7 @@ impl Capture<'_> {
     ) -> Result<(), ExecuteCaptureBatchError> {
         row.kind = enums::IntervalKind::Window;
         row.title_status = fields.title_status.into();
-        row.capture_level = fields.level.into();
+        row.capture_level = fields.level;
         if let Some(instance) = instance {
             let id = self.window(run, instance)?;
             row.window_instance_id = Some(id.get());
@@ -114,7 +114,7 @@ impl Capture<'_> {
                 intervals::end_mono_ms.eq(context.field(intervals::end_mono_ms).mono(at.mono)?),
                 intervals::duration_ms
                     .eq(context.field(intervals::duration_ms).duration(duration)?),
-                intervals::end_reason.eq(enums::IntervalEndReason::from(reason)),
+                intervals::end_reason.eq(enums::SqlCode(reason)),
                 intervals::confirmed_utc_ms.eq(None::<i64>),
                 intervals::confirmed_mono_ms.eq(None::<i64>),
             ))

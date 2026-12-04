@@ -137,11 +137,7 @@ impl PublishTimedPolicies for CaptureCore {
                 TimedPolicy::KeepTiming => published.keep_timing_until_utc_ms = Some(until),
                 TimedPolicy::Privacy(mode) => {
                     published.privacy_mode = Some(TimedPrivacyMode {
-                        mode: match mode {
-                            PrivacyMode::Normal => quartz_schema::timed::PrivacyMode::Normal,
-                            PrivacyMode::Private => quartz_schema::timed::PrivacyMode::Private,
-                            PrivacyMode::NoTitles => quartz_schema::timed::PrivacyMode::NoTitles,
-                        },
+                        mode,
                         until_utc_ms: until,
                     })
                 }

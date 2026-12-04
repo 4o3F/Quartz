@@ -74,15 +74,8 @@ impl ReferenceRange {
         })
     }
 }
-/// Extraction outcome, independent of display language.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExtractionStatus {
-    Extracted,
-    Fallback,
-    Empty,
-    Unknown,
-}
+pub use quartz_types::ExtractionStatus;
+
 /// Visible extraction output; hidden or unavailable fields are null.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TitleExtraction {
@@ -511,14 +504,8 @@ pub enum QueryStopReason {
     Paused,
     CoreOffline,
 }
-/// Reasons for missing trustworthy capture coverage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum QueryGapReason {
-    EventOverload,
-    WriteQueueOverload,
-    DatabaseError,
-}
+pub use quartz_types::GapReason as QueryGapReason;
+
 /// Activity after applying availability masks and capture privacy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

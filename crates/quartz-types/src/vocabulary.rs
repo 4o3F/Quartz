@@ -73,3 +73,12 @@ pub enum ResolvedEntryState {
     Overridden,
     TargetMissing,
 }
+
+/// Action to take when a settled policy is unsatisfied.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicyUnmetAction {
+    #[default]
+    Keep,
+    Extinguish,
+}
