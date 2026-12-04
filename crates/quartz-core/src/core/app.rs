@@ -217,17 +217,17 @@ impl CaptureLife {
 }
 #[derive(Debug, Clone)]
 pub struct CaptureSender {
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     pub life: CaptureLife,
-    #[cfg(not(feature = "test-support"))]
+    #[cfg(not(any(test, feature = "test-support")))]
     life: CaptureLife,
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     pub sender: Sender<Observation>,
-    #[cfg(not(feature = "test-support"))]
+    #[cfg(not(any(test, feature = "test-support")))]
     sender: Sender<Observation>,
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     pub overloaded: Arc<AtomicBool>,
-    #[cfg(not(feature = "test-support"))]
+    #[cfg(not(any(test, feature = "test-support")))]
     overloaded: Arc<AtomicBool>,
 }
 impl CaptureSender {
@@ -402,7 +402,7 @@ impl From<bool> for Autostart {
     }
 }
 
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 pub mod test_support {
     pub const CONTROL_CAPACITY: usize = super::CONTROL_CAPACITY;
 }

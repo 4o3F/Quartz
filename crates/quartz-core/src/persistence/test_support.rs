@@ -3,24 +3,23 @@ use crate::data_directory::DataDirectory;
 use crate::persistence::{CheckpointCollection, Persistence};
 use crate::store::capture::test_support::{at, foreground, metadata};
 use crate::store::capture::*;
-use diesel::prelude::*;
 use quartz_data::store::{
     Store,
     rows::{IntervalsRow, WebIntervalsRow},
-    schema::{intervals, web_intervals},
 };
 use quartz_domain::capture::*;
 use quartz_domain::rules::registry::{RegistryState, RuleRegistry};
 use std::{collections::BTreeSet, sync::Arc};
-pub(crate) struct Fixture {
-    pub(crate) _directory: tempfile::TempDir,
-    pub(crate) store: Store,
-    pub(crate) shell: Persistence,
-    pub(crate) core: CaptureCore,
-    pub(crate) rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
+/// Capture state driven through the production persistence queue.
+pub struct CaptureFixture {
+    pub _directory: tempfile::TempDir,
+    pub store: Store,
+    pub shell: Persistence,
+    pub core: CaptureCore,
+    pub rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
 }
-impl Fixture {
-    pub(crate) fn new(start: Timestamp) -> Self {
+impl CaptureFixture {
+    pub fn new(start: Timestamp) -> Self {
         let directory = tempfile::tempdir().expect("temp database");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("open database");
         let opened = Persistence::open(&mut store, metadata()).expect("initial recovery");
@@ -47,7 +46,7 @@ impl Fixture {
         }
         fixture
     }
-    pub(crate) fn step(&mut self, now: Timestamp, event: CaptureEvent) -> CaptureParts {
+    pub fn step(&mut self, now: Timestamp, event: CaptureEvent) -> CaptureParts {
         self.core
             .step(CaptureInput {
                 at: now,
@@ -57,7 +56,7 @@ impl Fixture {
             .expect("scripted event")
             .into_parts(RunId::new(1))
     }
-    pub(crate) fn persist(&mut self, now: Timestamp, event: CaptureEvent) {
+    pub fn persist(&mut self, now: Timestamp, event: CaptureEvent) {
         let parts = self.step(now, event);
         let accepted = self.shell.accept(parts, now);
         assert!(accepted.feedback.is_empty());
@@ -69,7 +68,7 @@ impl Fixture {
             let _ = self.step(now, feedback);
         }
     }
-    pub(crate) fn discard_window_observation(&mut self, handle: u64) -> Timestamp {
+    pub fn discard_window_observation(&mut self, handle: u64) -> Timestamp {
         let parts = self.step(at(10), foreground(handle, "discarded observation"));
         assert!(self.shell.accept(parts, at(10)).feedback.is_empty());
         let now = at(10)
@@ -91,7 +90,7 @@ impl Fixture {
         }
         now
     }
-    pub(crate) fn hide_web_field(&mut self, field: quartz_domain::rules::Field) {
+    pub fn hide_web_field(&mut self, field: quartz_domain::rules::Field) {
         use quartz_domain::rules::registry::RegistryCommand;
         let mut registry = RuleRegistry::from_state(RegistryState::default()).expect("rules");
         let field = field.as_str();
@@ -108,14 +107,14 @@ impl Fixture {
         self.rules = registry.snapshots().load();
         assert!(self.rules.privacy().requires_web_privacy());
     }
-    pub(crate) fn ready(&mut self, now: Timestamp) {
+    pub fn ready(&mut self, now: Timestamp) {
         self.persist(
             now,
             CaptureEvent::Session(SessionStatus::Ready(BTreeSet::new())),
         );
         self.persist(now, foreground(1, "first"));
     }
-    pub(crate) fn recovered_foreground(&mut self) -> IntervalFact {
+    pub fn recovered_foreground(&mut self) -> IntervalFact {
         let mut keys = CaptureKeys::default();
         let metadata = metadata();
         let mut runs = self
@@ -128,23 +127,23 @@ impl Fixture {
         assert_eq!(run.intervals.len(), 1, "one open foreground interval");
         run.intervals.pop().expect("open interval").row.fact
     }
-    pub(crate) fn intervals(&mut self) -> Vec<IntervalsRow> {
-        intervals::table
-            .order(intervals::id)
-            .select(IntervalsRow::as_select())
-            .load(&mut self.store.writer)
+    pub fn intervals(&mut self) -> Vec<IntervalsRow> {
+        quartz_data::store::test_support::capture::intervals(&mut self.store)
             .expect("interval rows")
     }
-    pub(crate) fn web_intervals(&mut self) -> Vec<WebIntervalsRow> {
-        web_intervals::table
-            .order(web_intervals::id)
-            .select(WebIntervalsRow::as_select())
-            .load(&mut self.store.writer)
+    pub fn web_intervals(&mut self) -> Vec<WebIntervalsRow> {
+        quartz_data::store::test_support::capture::web_intervals(&mut self.store)
             .expect("web interval rows")
     }
 }
-impl Fixture {
-    pub(crate) fn into_directory(self) -> tempfile::TempDir {
+impl CaptureFixture {
+    pub fn into_directory(self) -> tempfile::TempDir {
         self._directory
+    }
+}
+
+impl std::fmt::Debug for CaptureFixture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CaptureFixture").finish_non_exhaustive()
     }
 }

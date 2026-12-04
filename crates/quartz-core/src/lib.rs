@@ -26,3 +26,6 @@ pub mod ui_state;
 
 #[cfg(any(windows, test, feature = "test-support"))]
 pub(crate) use quartz_data::{data_directory, query, rules, store};
+
+#[cfg(test)]
+mod tests;

@@ -8,7 +8,7 @@ use quartz_domain::capture::MonoInstant;
 
 struct Harness {
     data: Data,
-    registry: external::Registry<crate::platform::windows::dpapi::WindowsSecrets>,
+    registry: external::Registry<external::crypto::test_support::FakeSecrets>,
     now: i64,
 }
 impl Harness {
@@ -20,8 +20,10 @@ impl Harness {
         data.ctdp(ctdp::UserAction::CreateReservation(reservation));
         Self {
             data,
-            registry: external::Registry::new(crate::platform::windows::dpapi::WindowsSecrets)
-                .expect("registry"),
+            registry: external::Registry::new(
+                external::crypto::test_support::FakeSecrets::default(),
+            )
+            .expect("registry"),
             now: 1000,
         }
     }
@@ -110,13 +112,34 @@ fn signature(
     body: serde_json::Value,
 ) -> wire::selfreg::SignedSignal {
     let mut value = body;
-    value["source_id"] = source["source"]["id"].clone();
-    value["request_uuid"] = json!(request(n));
-    value["at"] = json!(at);
-    value["evidence"] = json!({"kind":"count","value":1});
+    value.as_object_mut().expect("fixture object").insert(
+        "source_id".into(),
+        source
+            .pointer("/source/id")
+            .expect("/source/id field")
+            .clone(),
+    );
+    value
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("request_uuid".into(), json!(request(n)));
+    value
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("at".into(), json!(at));
+    value
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("evidence".into(), json!({"kind":"count","value":1}));
     let payload: wire::selfreg::ExternalSignal = serde_json::from_value(value).expect("payload");
-    let key =
-        SecretKey::from_hex(source["secret"].as_str().expect("one-time secret")).expect("key");
+    let key = SecretKey::from_hex(
+        source
+            .pointer("/secret")
+            .expect("/secret field")
+            .as_str()
+            .expect("one-time secret"),
+    )
+    .expect("key");
     let kind = payload.signal_kind();
     let op = match kind {
         wire::selfreg::ExternalSignalKind::Start => wire::Op::SignalStart,
@@ -126,7 +149,7 @@ fn signature(
         wire::selfreg::ExternalSignalKind::PolicyEvidence => wire::Op::SignalPolicyEvidence,
         wire::selfreg::ExternalSignalKind::Heartbeat => wire::Op::SignalHeartbeat,
     };
-    crate::commands::signal::sign(op, &payload, at, &key).expect("signature")
+    crate::tests::sign_signal(op, &payload, at, &key).expect("signature")
 }
 async fn create(client: &mut MemoryClient, n: u64, rate: u32) -> serde_json::Value {
     ok(rpc(client,n,wire::Op::SignalSourcesCreate,json!({"request_uuid":request(n),"expected_version":0,"name":"Automation","scopes":{"kinds":["start","reserve","immediate","report","policy_evidence","heartbeat"],"objects":[id(1),id(2),id(3),id(4),id(10)]},"rate":{"max_requests":rate,"window_seconds":60}})).await)
@@ -175,7 +198,9 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
         ),
     ] {
         let mut body = body;
-        body["expected_version"] = json!(version(&data));
+        body.as_object_mut()
+            .expect("fixture object")
+            .insert("expected_version".into(), json!(version(&data)));
         let signed = signature(&source, n, 1000, body);
         ok(send(&mut client, n, op, &signed).await);
     }
@@ -199,7 +224,7 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
         rpc(&mut client, 3006, wire::Op::FocusJudgeFail, json!({})).await,
         wire::ErrorKind::Forbidden,
     );
-    ok(rpc(&mut ui_client,3007,wire::Op::FocusJudgeFail,json!({"request_uuid":request(3007),"expected_version":version(&data),"suspect":report["suspect"]})).await);
+    ok(rpc(&mut ui_client,3007,wire::Op::FocusJudgeFail,json!({"request_uuid":request(3007),"expected_version":version(&data),"suspect":report.pointer("/suspect").expect("/suspect field")})).await);
     let body = json!({"kind":"policy_evidence","object":id(10),"expected_version":version(&data),"logical_day":{"date":"1970-01-01","start_utc_ms":0,"end_utc_ms":86400000},"anchor":"first_active","suggestion":"unsatisfied"});
     let signed = signature(&source, 3008, 1000, body);
     ok(send(&mut client, 3008, wire::Op::SignalPolicyEvidence, &signed).await);
@@ -225,7 +250,9 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
     assert_eq!(snapshot.rsip.internalized_days(&id(10)).expect("days"), 0);
     let events = data.data.store.selfreg().load_events().expect("events");
     let expected = quartz_domain::selfreg::signal::SignalSource::External(
-        source["source"]["id"]
+        source
+            .pointer("/source/id")
+            .expect("/source/id field")
             .as_str()
             .expect("source")
             .parse()
@@ -241,7 +268,13 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
         .data
         .store
         .selfreg()
-        .load_external_source(source["source"]["id"].as_str().expect("id"))
+        .load_external_source(
+            source
+                .pointer("/source/id")
+                .expect("/source/id field")
+                .as_str()
+                .expect("id"),
+        )
         .expect("source")
         .expect("row");
     assert_eq!(row.last_seen, Some(2000));
@@ -262,12 +295,19 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
     let source = create(&mut ui_client, 3100, 100).await;
     let retry = create(&mut ui_client, 3100, 100).await;
     assert!(retry.get("secret").is_none());
-    assert_eq!(retry["receipt"], source["receipt"]);
+    assert_eq!(
+        retry.pointer("/receipt").expect("/receipt field"),
+        source.pointer("/receipt").expect("/receipt field")
+    );
     let list = ok(rpc(&mut ui_client, 3101, wire::Op::SignalSourcesList, json!({})).await);
     assert!(
-        !list
-            .to_string()
-            .contains(source["secret"].as_str().expect("secret"))
+        !list.to_string().contains(
+            source
+                .pointer("/secret")
+                .expect("/secret field")
+                .as_str()
+                .expect("secret")
+        )
     );
     assert!(!list.to_string().contains("protected"));
     rejected(
@@ -275,7 +315,7 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
         wire::ErrorKind::Forbidden,
     );
     for (n, enabled) in [(3103, false), (3105, true)] {
-        ok(rpc(&mut ui_client,n,wire::Op::SignalSourcesUpdate,json!({"request_uuid":request(n),"expected_version":version(&data),"source_id":source["source"]["id"],"expected_generation":1,"enabled":enabled,"name":"Updated"})).await);
+        ok(rpc(&mut ui_client,n,wire::Op::SignalSourcesUpdate,json!({"request_uuid":request(n),"expected_version":version(&data),"source_id":source.pointer("/source/id").expect("/source/id field"),"expected_generation":1,"enabled":enabled,"name":"Updated"})).await);
         if !enabled {
             let signed = signature(
                 &source,
@@ -289,7 +329,7 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
             );
         }
     }
-    let rotate = json!({"request_uuid":request(3106),"expected_version":version(&data),"source_id":source["source"]["id"],"expected_generation":1});
+    let rotate = json!({"request_uuid":request(3106),"expected_version":version(&data),"source_id":source.pointer("/source/id").expect("/source/id field"),"expected_generation":1});
     let newer = ok(rpc(
         &mut ui_client,
         3106,
@@ -297,7 +337,12 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
         rotate.clone(),
     )
     .await);
-    assert_eq!(newer["source"]["generation"], 2);
+    assert_eq!(
+        newer
+            .pointer("/source/generation")
+            .expect("/source/generation field"),
+        2
+    );
     assert!(
         ok(rpc(&mut ui_client, 3107, wire::Op::SignalSourcesRotate, rotate).await)
             .get("secret")
@@ -320,7 +365,7 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
         json!({"kind":"heartbeat","expected_version":version(&data)}),
     );
     ok(send(&mut client, 3109, wire::Op::SignalHeartbeat, &signed).await);
-    ok(rpc(&mut ui_client,3110,wire::Op::SignalSourcesDelete,json!({"request_uuid":request(3110),"expected_version":version(&data),"source_id":newer["source"]["id"],"expected_generation":2})).await);
+    ok(rpc(&mut ui_client,3110,wire::Op::SignalSourcesDelete,json!({"request_uuid":request(3110),"expected_version":version(&data),"source_id":newer.pointer("/source/id").expect("/source/id field"),"expected_generation":2})).await);
     rejected(
         send(&mut client, 3111, wire::Op::SignalHeartbeat, &signed).await,
         wire::ErrorKind::SignalRejected,
@@ -366,7 +411,14 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
         send(&mut client, 3203, wire::Op::SignalStart, &outside).await,
         wire::ErrorKind::SignalRejected,
     );
-    let key = SecretKey::from_hex(source["secret"].as_str().expect("secret")).expect("key");
+    let key = SecretKey::from_hex(
+        source
+            .pointer("/secret")
+            .expect("/secret field")
+            .as_str()
+            .expect("secret"),
+    )
+    .expect("key");
     let forged_body = signed.body.replace("heartbeat", "judge_fail");
     let mut forbidden = signed.clone();
     forbidden.body = forged_body;

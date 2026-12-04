@@ -29,12 +29,12 @@ fn at(ms: u64) -> Timestamp {
 fn running_fixture(
     observability: ctdp::Observability,
 ) -> (
-    crate::data_tests::capture_fixture::Fixture,
+    crate::persistence::test_support::CaptureFixture,
     crate::rules::registry::RegistryShell,
     super::super::Selfreg,
 ) {
     use super::super::{Command, Request, Selfreg};
-    let mut fixture = crate::data_tests::capture_fixture::Fixture::new(at(0));
+    let mut fixture = crate::persistence::test_support::CaptureFixture::new(at(0));
     fixture.store.seed_categories().expect("categories");
     fixture
         .store
@@ -216,7 +216,13 @@ fn availability_evidence_survives_close_and_is_stored_as_fact_ids() {
         )
         .expect("monitor report");
     let snapshot = service.snapshot().expect("reported");
-    let evidence = &snapshot.ctdp.pending(&object(1)).expect("pending")[0].evidence;
+    let evidence = &snapshot
+        .ctdp
+        .pending(&object(1))
+        .expect("pending")
+        .first()
+        .expect("fixture element 0")
+        .evidence;
     assert_eq!(
         evidence,
         &Evidence::AvailabilityRange {

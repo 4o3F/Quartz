@@ -9,7 +9,7 @@ use crate::{
     core::app::selfreg::{Command, Request, Selfreg},
     ipc::{
         Services, StatusPublisher,
-        connection::{Connection, ConnectionTimeouts, tests::MemoryClient},
+        connection::{Connection, ConnectionTimeouts, test_support::MemoryClient},
     },
 };
 
@@ -309,21 +309,21 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
     let mut bodies = Vec::new();
     for (index, (op, body)) in cases.into_iter().enumerate() {
         let body = ok(rpc(&mut client, index as u64 + 2, op, body).await);
-        assert_eq!(body["version"], version);
+        assert_eq!(body.pointer("/version").expect("/version field"), version);
         bodies.push(body);
     }
     let chains: wire::selfreg::FocusChainsResponse =
-        serde_json::from_value(bodies[0].clone()).expect("chains");
+        serde_json::from_value(bodies.first().expect("fixture element 0").clone()).expect("chains");
     assert_eq!(chains.chains.len(), 1);
     assert!(chains.next.is_some());
     let state: wire::selfreg::FocusGetResponse =
-        serde_json::from_value(bodies[1].clone()).expect("state");
+        serde_json::from_value(bodies.get(1).expect("fixture element 1").clone()).expect("state");
     assert!(matches!(
         state.state.phase,
         wire::selfreg::FocusPhase::Running { .. }
     ));
     let history: wire::selfreg::SelfregHistoryResponse =
-        serde_json::from_value(bodies[2].clone()).expect("history");
+        serde_json::from_value(bodies.get(2).expect("fixture element 2").clone()).expect("history");
     assert_eq!(history.events.len(), 2);
     assert!(history.next.is_some());
     let next = ok(rpc(
@@ -340,16 +340,72 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
             .iter()
             .all(|event| event.id.0 > history.next.expect("cursor").0)
     );
-    assert_eq!(bodies[3]["policies"].as_array().expect("library").len(), 1);
-    assert_eq!(bodies[4]["nodes"].as_array().expect("tree").len(), 1);
-    assert_eq!(bodies[5]["events"].as_array().expect("history").len(), 3);
-    assert_eq!(bodies[6]["policies"][0]["result"], "unknown");
-    assert_eq!(bodies[7]["policies"], json!([id(10)]));
+    assert_eq!(
+        bodies
+            .get(3)
+            .expect("response body")
+            .pointer("/policies")
+            .expect("/3/policies field")
+            .as_array()
+            .expect("library")
+            .len(),
+        1
+    );
+    assert_eq!(
+        bodies
+            .get(4)
+            .expect("response body")
+            .pointer("/nodes")
+            .expect("/4/nodes field")
+            .as_array()
+            .expect("tree")
+            .len(),
+        1
+    );
+    assert_eq!(
+        bodies
+            .get(5)
+            .expect("response body")
+            .pointer("/events")
+            .expect("/5/events field")
+            .as_array()
+            .expect("history")
+            .len(),
+        3
+    );
+    assert_eq!(
+        bodies
+            .get(6)
+            .expect("response body")
+            .pointer("/policies/0/result")
+            .expect("/6/policies/0/result field"),
+        "unknown"
+    );
+    assert_eq!(
+        *bodies
+            .get(7)
+            .expect("response body")
+            .pointer("/policies")
+            .expect("/7/policies field"),
+        json!([id(10)])
+    );
     let sources: wire::selfreg::SignalSourcesListResponse =
-        serde_json::from_value(bodies[8].clone()).expect("sources");
+        serde_json::from_value(bodies.get(8).expect("fixture element 8").clone()).expect("sources");
     assert_eq!(sources.sources.len(), 1);
-    assert!(!bodies[8].to_string().contains("secret"));
-    assert!(!bodies[8].to_string().contains("protected"));
+    assert!(
+        !bodies
+            .get(8)
+            .expect("fixture element 8")
+            .to_string()
+            .contains("secret")
+    );
+    assert!(
+        !bodies
+            .get(8)
+            .expect("fixture element 8")
+            .to_string()
+            .contains("protected")
+    );
     rejected(
         rpc(
             &mut client,
@@ -564,7 +620,7 @@ async fn outbox_coalesces_selfreg_after_250_ms_and_clears_unsubscriptions() {
     let wire::Envelope::Event(event) = wire::decode_json(&bytes).expect("event") else {
         panic!("event")
     };
-    assert_eq!(event.body["version"], 20);
+    assert_eq!(event.body.pointer("/version").expect("/version field"), 20);
     outbox.handle.selfreg(Arc::new(snapshot));
     outbox.handle.unsubscribe(wire::topic::Topic::Selfreg);
     tokio::time::advance(Duration::from_secs(1)).await;
@@ -696,7 +752,13 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
                     evidence: quartz_domain::selfreg::signal::Evidence::None,
                 }),
             );
-            let target = snapshot.ctdp.pending(&id(n)).expect("pending")[0].target();
+            let target = snapshot
+                .ctdp
+                .pending(&id(n))
+                .expect("pending")
+                .first()
+                .expect("fixture element 0")
+                .target();
             sequence += 1;
             apply(
                 &mut snapshot.ctdp,

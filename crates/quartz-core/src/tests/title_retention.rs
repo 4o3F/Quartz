@@ -1,5 +1,5 @@
-use crate::data_tests::capture_fixture::Fixture;
 use crate::persistence::data::purge_expired_titles_in_zone;
+use crate::persistence::test_support::CaptureFixture as Fixture;
 use crate::store::data::PurgeTitlesSummary;
 use jiff::tz::TimeZone;
 use quartz_protocol::settings::TitleRetention;

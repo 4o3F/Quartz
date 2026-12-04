@@ -1,6 +1,6 @@
 //! Real worker-thread integration tests use isolated SQLite fixtures.
 #[cfg(test)]
-use crate::data_tests::capture_fixture::Fixture;
+use crate::persistence::test_support::CaptureFixture as Fixture;
 use crate::store::selfreg::test_support::SelfregTestSupport;
 use crate::{
     core::app::MainCommand,
@@ -283,8 +283,8 @@ mod selfreg_wiring {
                 .expect("key"),
         )
         .expect("secret");
-        let envelope = crate::commands::signal::sign(wire::Op::SignalStart, &payload, now, &key)
-            .expect("signed");
+        let envelope =
+            crate::tests::sign_signal(wire::Op::SignalStart, &payload, now, &key).expect("signed");
         let receipt = call(wire::Op::SignalStart, json!(envelope)).expect("start");
         assert_eq!(
             receipt.get("state_version").expect("state_version field"),
@@ -298,7 +298,7 @@ mod selfreg_wiring {
         send(&runtime, SelfregAction::SetEnabled(Enablement::Disabled)).expect("disable");
         let heartbeat:wire::selfreg::ExternalSignal=serde_json::from_value(json!({"kind":"heartbeat","source_id":source.pointer("/source/id").expect("/source/id field"),"request_uuid":uuid(7003),"expected_version":2,"at":now,"evidence":{"kind":"present"}})).expect("heartbeat");
         let mut envelope =
-            crate::commands::signal::sign(wire::Op::SignalHeartbeat, &heartbeat, now, &key)
+            crate::tests::sign_signal(wire::Op::SignalHeartbeat, &heartbeat, now, &key)
                 .expect("signed");
         assert_eq!(
             call(wire::Op::SignalHeartbeat, json!(envelope)).expect_err("disabled"),

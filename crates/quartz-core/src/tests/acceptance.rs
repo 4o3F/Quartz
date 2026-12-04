@@ -1,7 +1,7 @@
 //! M4 acceptance tests (A1/A2): cross-view consistency, extraction cache parity,
 //! and subscribed day-version invalidation.
 
-use crate::data_tests::capture_fixture::Fixture as CaptureFixture;
+use crate::persistence::test_support::CaptureFixture;
 use crate::query::{
     QueryJob, QueryRequest, QueryResponse, calendar,
     classification::QueryCategoryRef,
@@ -541,7 +541,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     };
     assert!(!range.truncated);
     assert_eq!(range.buckets.len(), 1);
-    let bucket = &range.buckets[0];
+    let bucket = range.buckets.first().expect("fixture element 0");
     assert_eq!(bucket.active_ms, day.metrics.active_ms);
     let mut range_categories: BTreeMap<Option<wire::query::CategoryId>, i64> = BTreeMap::new();
     let mut range_apps: BTreeMap<wire::query::ApplicationId, i64> = BTreeMap::new();
@@ -775,9 +775,21 @@ fn assert_website_views_agree() {
         }
         days.push(day);
     }
-    assert_eq!(days[0].metrics.active_ms, 2000);
-    assert_eq!(days[0].metrics.unclassified_ms, 800);
-    assert_eq!(days[1].metrics.active_ms, 1000);
+    assert_eq!(
+        days.first().expect("fixture element 0").metrics.active_ms,
+        2000
+    );
+    assert_eq!(
+        days.first()
+            .expect("fixture element 0")
+            .metrics
+            .unclassified_ms,
+        800
+    );
+    assert_eq!(
+        days.get(1).expect("fixture element 1").metrics.active_ms,
+        1000
+    );
     let unclassified_ms = days
         .iter()
         .map(|day| day.metrics.unclassified_ms)
@@ -1134,12 +1146,15 @@ fn website_import_preview_classifies_queue_and_web_changes_refresh_results() {
     };
     assert_eq!(queue.items.len(), 1);
     assert_eq!(
-        queue.items[0].entity,
+        queue.items.first().expect("fixture element 0").entity,
         wire::query::WorkEntity::Website {
             domain: "github.com".into()
         }
     );
-    assert_eq!(queue.items[0].active_ms, 1000);
+    assert_eq!(
+        queue.items.first().expect("fixture element 0").active_ms,
+        1000
+    );
     let preview = run_preview(
         &mut fixture.store,
         &registry,

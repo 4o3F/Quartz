@@ -1,11 +1,9 @@
 use crate::store::query::test_support::QueryFixture;
-use diesel::prelude::*;
-use quartz_data::store::schema::annotations;
+use quartz_data::store::test_support as fixtures;
 use quartz_protocol::ErrorKind;
 #[test]
 fn write_failures_log_typed_causes_without_user_content() {
     use crate::persistence::dispatch::WriteRequest;
-    use diesel::connection::SimpleConnection;
     use std::io::{Read, Seek};
     let mut fixture = QueryFixture::new(0);
     let mut registry = crate::rules::registry::RegistryShell::open(
@@ -13,7 +11,7 @@ fn write_failures_log_typed_causes_without_user_content() {
         quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
     )
     .expect("registry");
-    fixture.store.writer.batch_execute("CREATE TRIGGER reject_note BEFORE INSERT ON annotations BEGIN SELECT RAISE(ABORT, 'private user content'); END; CREATE TRIGGER reject_category BEFORE INSERT ON categories BEGIN SELECT RAISE(ABORT, 'private user content'); END;").expect("inject failures");
+    fixtures::reject_private_content_writes(&mut fixture.store).expect("inject failures");
     let mut log = tempfile::tempfile().expect("log");
     let subscriber = tracing::Dispatch::new(
         tracing_subscriber::fmt()
@@ -58,7 +56,6 @@ fn write_failures_log_typed_causes_without_user_content() {
 #[test]
 fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
     use crate::persistence::dispatch::WriteRequest;
-    use diesel::connection::SimpleConnection;
     use std::io::{Read, Seek};
     enum Fault {
         DanglingCategory,
@@ -96,11 +93,13 @@ fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
                     .store
                     .create_annotations(request.clone(), now)
                     .expect("existing annotation");
-                fixture.store.writer.batch_execute("PRAGMA foreign_keys=OFF; UPDATE annotations SET category_id=9223372036854775807; PRAGMA foreign_keys=ON;").expect("dangling category fixture");
+                fixtures::break_annotation_category(&mut fixture.store)
+                    .expect("dangling category fixture");
                 1
             }
             Fault::MissingWrittenRow => {
-                fixture.store.writer.batch_execute("CREATE TRIGGER remove_written_annotation AFTER INSERT ON annotations BEGIN DELETE FROM annotations WHERE id=NEW.id; END;").expect("remove inserted row");
+                fixtures::remove_written_annotations(&mut fixture.store)
+                    .expect("remove inserted row");
                 0
             }
         };
@@ -122,10 +121,7 @@ fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
         .expect_err("stored invariant");
         assert_eq!(error.kind, ErrorKind::Internal);
         assert_eq!(
-            annotations::table
-                .count()
-                .get_result::<i64>(&mut fixture.store.writer)
-                .expect("rows after rollback"),
+            fixtures::annotation_count(&mut fixture.store).expect("rows after rollback"),
             expected_rows
         );
         let changes = fixture.store.take_committed_versions();

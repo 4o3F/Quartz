@@ -26,10 +26,7 @@ pub mod rows;
 #[cfg(not(any(test, feature = "test-support")))]
 mod rows;
 pub mod rules;
-#[cfg(any(test, feature = "test-support"))]
-pub mod schema;
-#[cfg(not(any(test, feature = "test-support")))]
-mod schema;
+pub(crate) mod schema;
 pub mod selfreg;
 pub mod settings;
 #[cfg(any(test, feature = "test-support"))]
@@ -140,10 +137,7 @@ pub struct Store {
     path: PathBuf,
     /// Data directory for backups and size reporting.
     directory: DataDirectory,
-    #[cfg(any(test, feature = "test-support"))]
-    pub writer: SqliteConnection,
-    #[cfg(not(any(test, feature = "test-support")))]
-    writer: SqliteConnection,
+    pub(crate) writer: SqliteConnection,
     reader: Option<ReadOnlyStore>,
     pending_effects: versions::TxEffects,
 }

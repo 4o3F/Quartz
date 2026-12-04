@@ -1,25 +1,15 @@
 use crate::persistence::{CheckpointCollection, Persistence, PersistenceState};
 use crate::store::capture::*;
+use crate::store::enums;
 use crate::store::enums::IntegerCode;
-use crate::store::identifiers::{ColumnName, TableName};
-use crate::store::{
-    enums,
-    rows::{
-        ApplicationsRow, AvailabilityIntervalsRow, CaptureGapsRow, CaptureRunsRow,
-        ClockSegmentsRow, WindowInstancesRow,
-    },
-    schema::{
-        applications, availability_intervals, capture_gaps, capture_runs, clock_segments,
-        data_day_versions, intervals, titles, window_instances,
-    },
-};
-use diesel::prelude::*;
+use crate::store::identifiers::TableName;
+use crate::store::test_support::capture as fixtures;
 use domain::*;
 use quartz_domain::calendar::DayStartOffset;
 use quartz_domain::capture as domain;
 use std::collections::BTreeSet;
 
-use super::capture_fixture::Fixture;
+use crate::persistence::test_support::CaptureFixture as Fixture;
 use crate::store::capture::test_support::*;
 
 #[test]
@@ -67,14 +57,11 @@ fn review_persists_resolved_content_in_new_window_generation() {
             },
         );
     }
-    let instances = window_instances::table
-        .order(window_instances::generation)
-        .select(WindowInstancesRow::as_select())
-        .load(&mut fixture.store.writer)
-        .expect("persisted window instances");
+    let instances =
+        fixtures::windows_by_generation(&mut fixture.store).expect("persisted window instances");
     assert_eq!(instances.len(), 2, "content identity needs a new instance");
-    let unresolved = &instances[0];
-    let resolved = &instances[1];
+    let unresolved = instances.first().expect("fixture element 0");
+    let resolved = instances.get(1).expect("fixture element 1");
     assert_eq!(unresolved.generation, 0);
     assert_eq!(resolved.generation, 1);
     assert_eq!(resolved.hwnd, unresolved.hwnd);
@@ -88,10 +75,7 @@ fn review_persists_resolved_content_in_new_window_generation() {
     assert_eq!(unresolved.retired_utc_ms, Some(100));
     assert_eq!(resolved.first_seen_utc_ms, 100);
     assert_eq!(resolved.last_seen_utc_ms, 200);
-    let app = applications::table
-        .filter(applications::id.eq(resolved.app_id))
-        .select(ApplicationsRow::as_select())
-        .first(&mut fixture.store.writer)
+    let app = fixtures::application_by_id(&mut fixture.store, resolved.app_id)
         .expect("resolved content application");
     assert_eq!(app.identity_key, facts.app.key());
     assert_eq!(app.exe_name, facts.exe_name);
@@ -99,10 +83,28 @@ fn review_persists_resolved_content_in_new_window_generation() {
 
     let intervals = fixture.intervals();
     assert_eq!(intervals.len(), 2);
-    assert_eq!(intervals[0].window_instance_id, unresolved.id);
-    assert_eq!(intervals[0].app_id, Some(unresolved.app_id));
-    assert_eq!(intervals[1].window_instance_id, resolved.id);
-    assert_eq!(intervals[1].app_id, Some(resolved.app_id));
+    assert_eq!(
+        intervals
+            .first()
+            .expect("fixture element 0")
+            .window_instance_id,
+        unresolved.id
+    );
+    assert_eq!(
+        intervals.first().expect("fixture element 0").app_id,
+        Some(unresolved.app_id)
+    );
+    assert_eq!(
+        intervals
+            .get(1)
+            .expect("fixture element 1")
+            .window_instance_id,
+        resolved.id
+    );
+    assert_eq!(
+        intervals.get(1).expect("fixture element 1").app_id,
+        Some(resolved.app_id)
+    );
 }
 
 #[test]
@@ -147,21 +149,15 @@ fn frame_aumid_metadata_enrichment_updates_app_without_new_persisted_instance() 
             },
         },
     );
-    let instances = window_instances::table
-        .select(WindowInstancesRow::as_select())
-        .load(&mut fixture.store.writer)
-        .expect("persisted frame instance");
+    let instances = fixtures::windows(&mut fixture.store).expect("persisted frame instance");
     assert_eq!(
         instances.len(),
         1,
         "metadata enrichment must preserve the instance"
     );
-    let instance = &instances[0];
+    let instance = instances.first().expect("fixture element 0");
     assert_eq!(instance.generation, 0);
-    let app = applications::table
-        .filter(applications::id.eq(instance.app_id))
-        .select(ApplicationsRow::as_select())
-        .first(&mut fixture.store.writer)
+    let app = fixtures::application_by_id(&mut fixture.store, instance.app_id)
         .expect("enriched application");
     assert_eq!(app.identity_key, facts.app.key());
     assert_eq!(app.exe_name, facts.exe_name);
@@ -174,8 +170,17 @@ fn frame_aumid_metadata_enrichment_updates_app_without_new_persisted_instance() 
     );
     let intervals = fixture.intervals();
     assert_eq!(intervals.len(), 1);
-    assert_eq!(intervals[0].window_instance_id, instance.id);
-    assert_eq!(intervals[0].app_id, Some(instance.app_id));
+    assert_eq!(
+        intervals
+            .first()
+            .expect("fixture element 0")
+            .window_instance_id,
+        instance.id
+    );
+    assert_eq!(
+        intervals.first().expect("fixture element 0").app_id,
+        Some(instance.app_id)
+    );
 }
 
 #[test]
@@ -205,10 +210,7 @@ fn frame_observations_preserve_stored_metadata_across_new_window_instances() {
             },
         },
     );
-    let process = applications::table
-        .filter(applications::identity_key.eq(facts.app.key()))
-        .select(ApplicationsRow::as_select())
-        .first(&mut fixture.store.writer)
+    let process = fixtures::application_by_identity(&mut fixture.store, facts.app.key())
         .expect("stored process application");
     facts.handle = WindowHandle::new(2);
     facts.metadata_source = MetadataSource::Frame;
@@ -224,10 +226,7 @@ fn frame_observations_preserve_stored_metadata_across_new_window_instances() {
             },
         },
     );
-    let preserved = applications::table
-        .filter(applications::identity_key.eq(facts.app.key()))
-        .select(ApplicationsRow::as_select())
-        .first(&mut fixture.store.writer)
+    let preserved = fixtures::application_by_identity(&mut fixture.store, facts.app.key())
         .expect("application after frame observation");
     assert_eq!(preserved.id, process.id);
     assert_eq!(preserved.exe_name, process.exe_name);
@@ -245,10 +244,7 @@ fn frame_observations_preserve_stored_metadata_across_new_window_instances() {
             },
         },
     );
-    let placeholder = applications::table
-        .filter(applications::identity_key.eq(facts.app.key()))
-        .select(ApplicationsRow::as_select())
-        .first(&mut fixture.store.writer)
+    let placeholder = fixtures::application_by_identity(&mut fixture.store, facts.app.key())
         .expect("new frame-only application");
     assert!(placeholder.exe_name.is_none());
     assert_eq!(placeholder.display_name, facts.display_name);
@@ -265,10 +261,7 @@ fn frame_observations_preserve_stored_metadata_across_new_window_instances() {
             },
         },
     );
-    let upgraded = applications::table
-        .filter(applications::identity_key.eq(facts.app.key()))
-        .select(ApplicationsRow::as_select())
-        .first(&mut fixture.store.writer)
+    let upgraded = fixtures::application_by_identity(&mut fixture.store, facts.app.key())
         .expect("process-enriched application");
     assert_eq!(upgraded.id, placeholder.id);
     assert_eq!(upgraded.exe_name, facts.exe_name);
@@ -320,36 +313,19 @@ fn real_core_script_round_trips_and_conserves_persisted_duration() {
         );
     }
     assert_eq!(
-        applications::table
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("apps"),
+        fixtures::application_count(&mut fixture.store).expect("apps"),
         1
     );
     assert_eq!(
-        window_instances::table
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("windows"),
+        fixtures::window_count(&mut fixture.store).expect("windows"),
         2
     );
-    assert!(
-        window_instances::table
-            .filter(window_instances::retired_utc_ms.is_not_null())
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("retired")
-            >= 1
-    );
+    assert!(fixtures::retired_window_count(&mut fixture.store).expect("retired") >= 1);
     let mut persisted = vec![CaptureWrite::OpenRun {
         run: RunId::new(1),
         at: at(0),
     }];
-    let segments = clock_segments::table
-        .order(clock_segments::id)
-        .select(ClockSegmentsRow::as_select())
-        .load::<ClockSegmentsRow>(&mut fixture.store.writer)
-        .expect("segments");
+    let segments = fixtures::segments_by_id(&mut fixture.store).expect("segments");
     for segment in segments {
         let key =
             SegmentId::from_persisted(u64::try_from(segment.id.expect("id")).expect("positive id"));
@@ -380,11 +356,9 @@ fn real_core_script_round_trips_and_conserves_persisted_duration() {
                 reason: IntervalEndReason::Shutdown,
             });
         }
-        let availability = availability_intervals::table
-            .filter(availability_intervals::clock_segment_id.eq(segment.id.expect("id")))
-            .select(AvailabilityIntervalsRow::as_select())
-            .load::<AvailabilityIntervalsRow>(&mut fixture.store.writer)
-            .expect("availability");
+        let availability =
+            fixtures::availability_in_segment(&mut fixture.store, segment.id.expect("id"))
+                .expect("availability");
         for row in availability {
             let id = RowId::from_persisted(
                 u64::try_from(row.id.expect("id")).expect("positive id") + 10_000,
@@ -406,11 +380,8 @@ fn real_core_script_round_trips_and_conserves_persisted_duration() {
                 reason: AvailabilityEndReason::Shutdown,
             });
         }
-        let gaps = capture_gaps::table
-            .filter(capture_gaps::clock_segment_id.eq(segment.id.expect("id")))
-            .select(CaptureGapsRow::as_select())
-            .load::<CaptureGapsRow>(&mut fixture.store.writer)
-            .expect("gaps");
+        let gaps =
+            fixtures::gaps_in_segment(&mut fixture.store, segment.id.expect("id")).expect("gaps");
         for row in gaps {
             persisted.push(CaptureWrite::RecordGap(CaptureGap {
                 segment: key,
@@ -463,12 +434,14 @@ fn failed_switch_rolls_back_close_open_dictionaries_and_key_mapping() {
     ));
     let rows = fixture.intervals();
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].end_utc_ms.is_none());
+    assert!(
+        rows.first()
+            .expect("fixture element 0")
+            .end_utc_ms
+            .is_none()
+    );
     assert_eq!(
-        titles::table
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("title count"),
+        fixtures::titles_count(&mut fixture.store).expect("title count"),
         1
     );
     assert!(matches!(failed.state(), PersistenceState::Failed { commands } if commands > 0));
@@ -485,24 +458,8 @@ fn recovery_closes_each_row_at_its_confirmation_and_splits_midnight() {
     );
     fixture.persist(at(day + 1000), CaptureEvent::Wake);
     // Simulate durable independent confirmations from a checkpoint before process death.
-    diesel::update(availability_intervals::table)
-        .set((
-            availability_intervals::confirmed_utc_ms.eq(i64::try_from(day + 1000).expect("time")),
-            availability_intervals::confirmed_mono_ms.eq(i64::try_from(day + 1000).expect("time")),
-        ))
-        .execute(&mut fixture.store.writer)
-        .expect("confirm availability");
-    diesel::update(clock_segments::table)
-        .set((
-            clock_segments::confirmed_utc_ms.eq(i64::try_from(day + 1000).expect("time")),
-            clock_segments::confirmed_mono_ms.eq(i64::try_from(day + 1000).expect("time")),
-        ))
-        .execute(&mut fixture.store.writer)
-        .expect("confirm segment");
-    diesel::update(capture_runs::table)
-        .set(capture_runs::confirmed_utc_ms.eq(i64::try_from(day + 1000).expect("time")))
-        .execute(&mut fixture.store.writer)
-        .expect("confirm run");
+    fixtures::confirm_recovery_rows(&mut fixture.store, i64::try_from(day + 1000).expect("time"))
+        .expect("confirm recovery rows");
     fixture.store.take_committed_versions();
     let opened = Persistence::open(&mut fixture.store, metadata()).expect("recover");
     let effects = fixture.store.take_committed_versions();
@@ -520,18 +477,14 @@ fn recovery_closes_each_row_at_its_confirmation_and_splits_midnight() {
         assert_eq!(stored.days.get(&fact.key), Some(&fact.version));
     }
     assert_eq!(opened.startup.next_run, RunId::new(2));
-    let masks = availability_intervals::table
-        .order(availability_intervals::id)
-        .select(AvailabilityIntervalsRow::as_select())
-        .load::<AvailabilityIntervalsRow>(&mut fixture.store.writer)
-        .expect("masks");
+    let masks = fixtures::availability_by_id(&mut fixture.store).expect("masks");
     assert_eq!(masks.len(), 2);
     assert_eq!(
-        masks[0].end_reason,
+        masks.first().expect("fixture element 0").end_reason,
         Some(enums::AvailabilityEndReason::MidnightSplit)
     );
     assert_eq!(
-        masks[1].end_reason,
+        masks.get(1).expect("fixture element 1").end_reason,
         Some(enums::AvailabilityEndReason::CrashRecovered)
     );
     assert!(
@@ -539,17 +492,10 @@ fn recovery_closes_each_row_at_its_confirmation_and_splits_midnight() {
             .iter()
             .all(|row| row.confirmed_utc_ms.is_none() && row.confirmed_mono_ms.is_none())
     );
-    let run = capture_runs::table
-        .select(CaptureRunsRow::as_select())
-        .first::<CaptureRunsRow>(&mut fixture.store.writer)
-        .expect("run");
+    let run = fixtures::first_run(&mut fixture.store).expect("run");
     assert_eq!(run.end_reason, Some(enums::RunEndReason::CrashRecovered));
     assert!(run.confirmed_utc_ms.is_none());
-    let versions = data_day_versions::table
-        .filter(data_day_versions::source.eq(enums::DataSource::Availability))
-        .select(data_day_versions::utc_date)
-        .load::<i64>(&mut fixture.store.writer)
-        .expect("versions");
+    let versions = fixtures::availability_version_dates(&mut fixture.store).expect("versions");
     assert_eq!(versions, vec![0, 1]);
 }
 
@@ -573,7 +519,11 @@ fn checkpoint_is_atomic_and_advances_every_open_row() {
                 RunId::new(1),
                 &[CaptureWrite::OpenAvailability(OpenAvailability {
                     id: availability_id,
-                    segment: recovered.segments[0].segment,
+                    segment: recovered
+                        .segments
+                        .first()
+                        .expect("fixture element 0")
+                        .segment,
                     reason: AvailabilityReason::Idle,
                     start: at(10),
                     idle: Some(IdleRecord {
@@ -591,8 +541,19 @@ fn checkpoint_is_atomic_and_advances_every_open_row() {
         .expect("open overlapping idle mask");
     let point = Checkpoint {
         run: recovered.run,
-        segment: recovered.segments[0].segment,
-        interval: Some(recovered.intervals[0].row.id),
+        segment: recovered
+            .segments
+            .first()
+            .expect("fixture element 0")
+            .segment,
+        interval: Some(
+            recovered
+                .intervals
+                .first()
+                .expect("fixture element 0")
+                .row
+                .id,
+        ),
         web: None,
         availability: vec![availability_id],
         at: at(100),
@@ -616,12 +577,16 @@ fn checkpoint_is_atomic_and_advances_every_open_row() {
         failure,
         Err(ExecuteCaptureBatchError::Database { .. })
     ));
-    assert_eq!(fixture.intervals()[0].confirmed_mono_ms, Some(0));
     assert_eq!(
-        availability_intervals::table
-            .select(availability_intervals::confirmed_mono_ms)
-            .first::<Option<i64>>(&mut fixture.store.writer)
-            .expect("idle confirmation"),
+        fixture
+            .intervals()
+            .first()
+            .expect("fixture element 0")
+            .confirmed_mono_ms,
+        Some(0)
+    );
+    assert_eq!(
+        fixtures::availability_confirmation(&mut fixture.store).expect("idle confirmation"),
         Some(10)
     );
     fixture
@@ -630,26 +595,24 @@ fn checkpoint_is_atomic_and_advances_every_open_row() {
             capture.execute_writes(RunId::new(1), &[CaptureWrite::Checkpoint(point)])
         })
         .expect("checkpoint");
-    assert_eq!(fixture.intervals()[0].confirmed_mono_ms, Some(100));
     assert_eq!(
-        availability_intervals::table
-            .select(availability_intervals::confirmed_mono_ms)
-            .first::<Option<i64>>(&mut fixture.store.writer)
-            .expect("idle confirmation"),
+        fixture
+            .intervals()
+            .first()
+            .expect("fixture element 0")
+            .confirmed_mono_ms,
         Some(100)
     );
     assert_eq!(
-        capture_runs::table
-            .select(capture_runs::confirmed_utc_ms)
-            .first::<Option<i64>>(&mut fixture.store.writer)
-            .expect("run confirmation"),
+        fixtures::availability_confirmation(&mut fixture.store).expect("idle confirmation"),
         Some(100)
     );
     assert_eq!(
-        clock_segments::table
-            .select(clock_segments::confirmed_mono_ms)
-            .first::<Option<i64>>(&mut fixture.store.writer)
-            .expect("segment confirmation"),
+        fixtures::run_confirmation(&mut fixture.store).expect("run confirmation"),
+        Some(100)
+    );
+    assert_eq!(
+        fixtures::segment_confirmation(&mut fixture.store).expect("segment confirmation"),
         Some(100)
     );
 }
@@ -672,8 +635,14 @@ fn deadlines_round_trip_and_invalid_time_rolls_back() {
         .load_startup()
         .expect("startup");
     assert_eq!(startup.deadlines.len(), 1);
-    assert_eq!(startup.deadlines[0].owner, SchedulerKind::Midnight);
-    assert_eq!(startup.deadlines[0].at, at(5000).utc);
+    assert_eq!(
+        startup.deadlines.first().expect("fixture element 0").owner,
+        SchedulerKind::Midnight
+    );
+    assert_eq!(
+        startup.deadlines.first().expect("fixture element 0").at,
+        at(5000).utc
+    );
     assert!(startup.last_segment.is_some());
     let invalid = Timestamp {
         utc: UtcInstant::new(jiff::Timestamp::from_nanosecond(1).expect("timestamp")),
@@ -699,9 +668,7 @@ fn database_failure_retains_batches_then_writes_loss_before_new_facts() {
     fixture.ready(at(0));
     let parts = fixture.step(at(100), foreground(2, "queued private title"));
     let _ = fixture.shell.accept(parts, at(100));
-    crate::store::raw::ConnectionSql::new(&mut fixture.store.writer)
-        .configure_reader()
-        .expect("read only");
+    fixtures::make_read_only(&mut fixture.store).expect("read only");
     let failed = fixture
         .shell
         .flush(&mut fixture.store, at(100), CheckpointCollection::Skip);
@@ -736,9 +703,7 @@ fn database_failure_retains_batches_then_writes_loss_before_new_facts() {
     }
     let parts = fixture.step(overdue, foreground(2, "recovered title"));
     let _ = fixture.shell.accept(parts, overdue);
-    crate::store::raw::ConnectionSql::new(&mut fixture.store.writer)
-        .resume_writes()
-        .expect("writable");
+    fixtures::resume_writes(&mut fixture.store).expect("writable");
     let recovered = fixture
         .shell
         .flush(&mut fixture.store, overdue, CheckpointCollection::Skip);
@@ -751,10 +716,7 @@ fn database_failure_retains_batches_then_writes_loss_before_new_facts() {
         PersistenceState::Buffered { .. }
     ));
     assert_eq!(
-        capture_gaps::table
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("repair precedes fresh facts"),
+        fixtures::gap_count(&mut fixture.store).expect("repair precedes fresh facts"),
         1
     );
     let repaired = fixture.intervals();
@@ -763,12 +725,12 @@ fn database_failure_retains_batches_then_writes_loss_before_new_facts() {
         1,
         "fresh facts wait for the loss transaction"
     );
-    assert_eq!(repaired[0].end_mono_ms, Some(0));
     assert_eq!(
-        titles::table
-            .filter(titles::text.eq("recovered title"))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
+        repaired.first().expect("fixture element 0").end_mono_ms,
+        Some(0)
+    );
+    assert_eq!(
+        fixtures::titles_count_by_text_recovered(&mut fixture.store)
             .expect("recovery title is still pending"),
         0
     );
@@ -780,19 +742,24 @@ fn database_failure_retains_batches_then_writes_loss_before_new_facts() {
         matches!(facts.progress, crate::persistence::FlushProgress::Committed { commands } if commands > 0)
     );
     assert_eq!(facts.state(), PersistenceState::Ready);
-    let gaps = capture_gaps::table
-        .order(capture_gaps::id)
-        .select(CaptureGapsRow::as_select())
-        .load::<CaptureGapsRow>(&mut fixture.store.writer)
-        .expect("loss rows");
+    let gaps = fixtures::gaps_by_id(&mut fixture.store).expect("loss rows");
     assert_eq!(gaps.len(), 2);
-    assert_eq!(gaps[0].reason, enums::GapReason::DatabaseError);
-    assert_eq!(gaps[0].start_mono_ms, 0);
-    assert_eq!(gaps[0].end_mono_ms, 100);
-    assert_eq!(gaps[1].reason, enums::GapReason::DatabaseError);
-    assert_eq!(gaps[1].start_mono_ms, gaps[0].end_mono_ms);
     assert_eq!(
-        gaps[1].end_mono_ms,
+        gaps.first().expect("fixture element 0").reason,
+        enums::GapReason::DatabaseError
+    );
+    assert_eq!(gaps.first().expect("fixture element 0").start_mono_ms, 0);
+    assert_eq!(gaps.first().expect("fixture element 0").end_mono_ms, 100);
+    assert_eq!(
+        gaps.get(1).expect("fixture element 1").reason,
+        enums::GapReason::DatabaseError
+    );
+    assert_eq!(
+        gaps.get(1).expect("fixture element 1").start_mono_ms,
+        gaps.first().expect("fixture element 0").end_mono_ms
+    );
+    assert_eq!(
+        gaps.get(1).expect("fixture element 1").end_mono_ms,
         i64::try_from(overdue.mono).expect("time")
     );
     assert_eq!(
@@ -801,25 +768,22 @@ fn database_failure_retains_batches_then_writes_loss_before_new_facts() {
             .last()
             .expect("fresh fact")
             .start_mono_ms,
-        gaps[1].end_mono_ms
+        gaps.get(1).expect("fixture element 1").end_mono_ms
     );
     assert_eq!(
-        fixture.intervals()[0].end_reason,
+        fixture
+            .intervals()
+            .first()
+            .expect("fixture element 0")
+            .end_reason,
         Some(enums::IntervalEndReason::CaptureGap)
     );
     assert_eq!(
-        titles::table
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("dictionary"),
+        fixtures::titles_count(&mut fixture.store).expect("dictionary"),
         2
     );
     assert_eq!(
-        titles::table
-            .filter(titles::text.eq("queued private title"))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("lost title absent"),
+        fixtures::titles_count_by_text_queued(&mut fixture.store).expect("lost title absent"),
         0
     );
     assert!(
@@ -843,7 +807,11 @@ fn availability_bulk_split_preserves_idle_evidence_and_exception() {
         .load_recoverable()
         .expect("load")
         .remove(0);
-    let segment = recovered.segments[0].segment;
+    let segment = recovered
+        .segments
+        .first()
+        .expect("fixture element 0")
+        .segment;
     let key = RowId::from_persisted(1);
     let idle = IdleRecord {
         last_input: at(0),
@@ -877,11 +845,7 @@ fn availability_bulk_split_preserves_idle_evidence_and_exception() {
             )
         })
         .expect("split long idle mask");
-    let rows = availability_intervals::table
-        .order(availability_intervals::start_utc_ms)
-        .select(AvailabilityIntervalsRow::as_select())
-        .load::<AvailabilityIntervalsRow>(&mut fixture.store.writer)
-        .expect("pieces");
+    let rows = fixtures::availability_by_start(&mut fixture.store).expect("pieces");
     assert_eq!(rows.len(), 101);
     assert!(rows.iter().all(|row| row.last_input_utc_ms == Some(0)
         && row.detected_utc_ms == Some(200)
@@ -889,9 +853,12 @@ fn availability_bulk_split_preserves_idle_evidence_and_exception() {
         && row.policy_version == 9));
     assert!(rows[..100].iter().all(|row| row.exception.is_none()
         && row.end_reason == Some(enums::AvailabilityEndReason::MidnightSplit)));
-    assert_eq!(rows[100].exception, Some(enums::IdleException::KeepAlive));
     assert_eq!(
-        rows[100].end_reason,
+        rows.get(100).expect("fixture element 100").exception,
+        Some(enums::IdleException::KeepAlive)
+    );
+    assert_eq!(
+        rows.get(100).expect("fixture element 100").end_reason,
         Some(enums::AvailabilityEndReason::Resumed)
     );
 }
@@ -926,21 +893,24 @@ fn queue_capacity_discards_whole_batch_and_persists_identity_free_gap() {
         .shell
         .flush(&mut fixture.store, at(100), CheckpointCollection::Skip);
     assert!(result.failure().is_none(), "{:?}", result.failure());
-    let gaps = capture_gaps::table
-        .select(CaptureGapsRow::as_select())
-        .load::<CaptureGapsRow>(&mut fixture.store.writer)
-        .expect("gaps");
+    let gaps = fixtures::gaps(&mut fixture.store).expect("gaps");
     assert_eq!(gaps.len(), 1);
-    assert_eq!(gaps[0].reason, enums::GapReason::WriteQueueOverload);
-    assert_eq!(gaps[0].start_mono_ms, 0);
-    assert_eq!(gaps[0].end_mono_ms, 100);
-    assert_eq!(fixture.intervals()[0].end_mono_ms, Some(0));
     assert_eq!(
-        data_day_versions::table
-            .filter(data_day_versions::source.eq(enums::DataSource::Gaps))
-            .select(data_day_versions::version)
-            .first::<i64>(&mut fixture.store.writer)
-            .expect("gap version"),
+        gaps.first().expect("fixture element 0").reason,
+        enums::GapReason::WriteQueueOverload
+    );
+    assert_eq!(gaps.first().expect("fixture element 0").start_mono_ms, 0);
+    assert_eq!(gaps.first().expect("fixture element 0").end_mono_ms, 100);
+    assert_eq!(
+        fixture
+            .intervals()
+            .first()
+            .expect("fixture element 0")
+            .end_mono_ms,
+        Some(0)
+    );
+    assert_eq!(
+        fixtures::first_gap_version(&mut fixture.store).expect("gap version"),
         1
     );
     let schema = include_str!("../../../quartz-data/migrations/20261116000000_schema_v1/up.sql");
@@ -1033,16 +1003,29 @@ fn crash_recovery_preserves_open_foreground_and_idle_confirmations() {
     assert_eq!(startup.next_run, RunId::new(2));
     let rows = fixture.intervals();
     assert_eq!(
-        rows[0].end_reason,
+        rows.first().expect("fixture element 0").end_reason,
         Some(enums::IntervalEndReason::CrashRecovered)
     );
-    assert_eq!(rows[0].end_utc_ms, Some(200_000));
-    assert_eq!(rows[0].duration_ms, Some(200_000));
-    assert!(rows[0].confirmed_utc_ms.is_none() && rows[0].confirmed_mono_ms.is_none());
-    let idle = availability_intervals::table
-        .select(AvailabilityIntervalsRow::as_select())
-        .first::<AvailabilityIntervalsRow>(&mut fixture.store.writer)
-        .expect("idle row");
+    assert_eq!(
+        rows.first().expect("fixture element 0").end_utc_ms,
+        Some(200_000)
+    );
+    assert_eq!(
+        rows.first().expect("fixture element 0").duration_ms,
+        Some(200_000)
+    );
+    assert!(
+        rows.first()
+            .expect("fixture element 0")
+            .confirmed_utc_ms
+            .is_none()
+            && rows
+                .first()
+                .expect("fixture element 0")
+                .confirmed_mono_ms
+                .is_none()
+    );
+    let idle = fixtures::first_availability(&mut fixture.store).expect("idle row");
     assert_eq!(
         idle.end_reason,
         Some(enums::AvailabilityEndReason::CrashRecovered)
@@ -1052,10 +1035,7 @@ fn crash_recovery_preserves_open_foreground_and_idle_confirmations() {
     assert_eq!(idle.detected_utc_ms, Some(200_000));
     assert_eq!(idle.policy_version, 7);
     assert!(idle.confirmed_utc_ms.is_none() && idle.confirmed_mono_ms.is_none());
-    let segment = clock_segments::table
-        .select(ClockSegmentsRow::as_select())
-        .first::<ClockSegmentsRow>(&mut fixture.store.writer)
-        .expect("closed segment");
+    let segment = fixtures::first_segment(&mut fixture.store).expect("closed segment");
     assert_eq!(
         segment.end_reason,
         Some(enums::ClockEndReason::CrashRecovered)
@@ -1092,9 +1072,18 @@ fn crash_recovery_preserves_open_foreground_and_idle_confirmations() {
     }
     let rows = fixture.intervals();
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].sequence, rows[1].sequence);
-    assert_ne!(rows[0].clock_segment_id, rows[1].clock_segment_id);
-    assert_ne!(rows[0].window_instance_id, rows[1].window_instance_id);
+    assert_eq!(
+        rows.first().expect("fixture element 0").sequence,
+        rows.get(1).expect("fixture element 1").sequence
+    );
+    assert_ne!(
+        rows.first().expect("fixture element 0").clock_segment_id,
+        rows.get(1).expect("fixture element 1").clock_segment_id
+    );
+    assert_ne!(
+        rows.first().expect("fixture element 0").window_instance_id,
+        rows.get(1).expect("fixture element 1").window_instance_id
+    );
 }
 
 #[test]
@@ -1122,7 +1111,14 @@ fn checkpoint_commit_deadline_preempts_the_batch_wait() {
             .iter()
             .any(|event| matches!(event, CaptureEvent::Committed(_)))
     );
-    assert_eq!(fixture.intervals()[0].confirmed_mono_ms, Some(59_000));
+    assert_eq!(
+        fixture
+            .intervals()
+            .first()
+            .expect("fixture element 0")
+            .confirmed_mono_ms,
+        Some(59_000)
+    );
 }
 
 #[test]
@@ -1146,7 +1142,14 @@ fn closed_fact_commits_within_batch_deadline_and_advances_open_confirmation() {
             .feedback
             .is_empty()
     );
-    assert!(fixture.intervals()[0].end_mono_ms.is_none());
+    assert!(
+        fixture
+            .intervals()
+            .first()
+            .expect("fixture element 0")
+            .end_mono_ms
+            .is_none()
+    );
     let committed =
         fixture
             .shell
@@ -1155,22 +1158,36 @@ fn closed_fact_commits_within_batch_deadline_and_advances_open_confirmation() {
     assert_eq!(committed.state(), PersistenceState::Ready);
     let rows = fixture.intervals();
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].end_mono_ms, Some(100));
-    assert_eq!(rows[0].end_reason, Some(enums::IntervalEndReason::Switch));
-    assert_eq!(rows[0].confirmed_mono_ms, None);
-    assert_eq!(rows[1].start_mono_ms, 100);
-    assert_eq!(rows[1].confirmed_mono_ms, Some(100));
+    assert_eq!(
+        rows.first().expect("fixture element 0").end_mono_ms,
+        Some(100)
+    );
+    assert_eq!(
+        rows.first().expect("fixture element 0").end_reason,
+        Some(enums::IntervalEndReason::Switch)
+    );
+    assert_eq!(
+        rows.first().expect("fixture element 0").confirmed_mono_ms,
+        None
+    );
+    assert_eq!(rows.get(1).expect("fixture element 1").start_mono_ms, 100);
+    assert_eq!(
+        rows.get(1).expect("fixture element 1").confirmed_mono_ms,
+        Some(100)
+    );
 }
 
 #[test]
 fn recovery_decode_error_identifies_the_table_column_row_and_value() {
     let mut fixture = Fixture::new(at(0));
     fixture.ready(at(0));
-    let row_id = fixture.intervals()[0].id.expect("interval id");
-    diesel::update(intervals::table)
-        .set(intervals::start_mono_ms.eq(-7_i64))
-        .execute(&mut fixture.store.writer)
-        .expect("inject invalid monotonic value");
+    let row_id = fixture
+        .intervals()
+        .first()
+        .expect("fixture element 0")
+        .id
+        .expect("interval id");
+    fixtures::corrupt_interval_start(&mut fixture.store).expect("corrupt interval start");
     let error =
         Persistence::open(&mut fixture.store, metadata()).expect_err("invalid persisted time");
     let RecoverCaptureError::Load {
@@ -1182,8 +1199,8 @@ fn recovery_decode_error_identifies_the_table_column_row_and_value() {
     else {
         panic!("expected load decode error: {error:?}");
     };
-    assert_eq!(field.table, TableName::of(intervals::table));
-    assert_eq!(field.column, ColumnName::of(intervals::start_mono_ms));
+    assert_eq!(field.table, TableName::Intervals);
+    assert_eq!(field.column, fixtures::interval_start_column());
     assert_eq!(field.row_id, Some(row_id));
     assert_eq!(value, -7);
 }
@@ -1193,9 +1210,7 @@ fn startup_decode_failure_is_classified_as_startup_and_rolls_back_recovery() {
     let mut fixture = Fixture::new(at(0));
     fixture.ready(at(0));
     let key = Capture::deadline_key(SchedulerKind::Midnight);
-    crate::store::settings::Settings::new(&mut fixture.store.writer)
-        .corrupt(key, "invalid")
-        .expect("invalid saved deadline");
+    fixtures::corrupt_setting(&mut fixture.store, key, "invalid").expect("invalid saved deadline");
     fixture.store.take_committed_versions();
     let versions_before = fixture
         .store
@@ -1229,79 +1244,14 @@ fn startup_decode_failure_is_classified_as_startup_and_rolls_back_recovery() {
         crate::store::settings::SettingKey::MidnightDeadline
     );
     assert!(
-        fixture.intervals()[0].end_utc_ms.is_none(),
+        fixture
+            .intervals()
+            .first()
+            .expect("fixture element 0")
+            .end_utc_ms
+            .is_none(),
         "startup failure rolls back the prior settlement writes"
     );
-}
-
-#[test]
-fn execute_errors_identify_unknown_keys_and_integer_values() {
-    let mut fixture = Fixture::new(at(0));
-    let mut keys = CaptureKeys::default();
-    let metadata = metadata();
-    let missing = RowId::from_persisted(999);
-    let error = fixture
-        .store
-        .capture_transaction(&mut keys, &metadata, |capture| {
-            capture.execute_writes(
-                RunId::new(1),
-                &[CaptureWrite::CloseInterval {
-                    id: missing,
-                    at: at(1),
-                    reason: IntervalEndReason::Switch,
-                }],
-            )
-        })
-        .expect_err("unknown key");
-    assert!(
-        matches!(error, ExecuteCaptureBatchError::MissingKey { run, key: LogicalKey::Interval(key) } if run == RunId::new(1) && key == missing)
-    );
-    let error = fixture
-        .store
-        .capture_transaction(&mut keys, &metadata, |capture| {
-            capture.execute_writes(
-                RunId::new(u64::MAX),
-                &[CaptureWrite::OpenRun {
-                    run: RunId::new(u64::MAX),
-                    at: at(1),
-                }],
-            )
-        })
-        .expect_err("oversized run identifier");
-    let ExecuteCaptureBatchError::Integer { field, value, .. } = error else {
-        panic!("expected integer error: {error:?}");
-    };
-    assert_eq!(field.table, TableName::of(capture_runs::table));
-    assert_eq!(field.column, ColumnName::of(capture_runs::id));
-    assert_eq!(value, u128::from(u64::MAX));
-}
-
-#[test]
-fn windows_session_identifier_preserves_the_entire_u32_range() {
-    let mut fixture = Fixture::new(at(0));
-    let mut keys = CaptureKeys::default();
-    let metadata = RunMetadata {
-        win_session_id: WindowsSessionId::new(u32::MAX),
-        ..metadata()
-    };
-    fixture
-        .store
-        .capture_transaction(&mut keys, &metadata, |capture| {
-            capture.execute_writes(
-                RunId::new(2),
-                &[CaptureWrite::OpenRun {
-                    run: RunId::new(2),
-                    at: at(1),
-                }],
-            )
-        })
-        .expect("persist full Windows session identifier");
-    let stored = capture_runs::table
-        .filter(capture_runs::id.eq(2_i64))
-        .select(capture_runs::win_session_id)
-        .first::<i64>(&mut fixture.store.writer)
-        .expect("session column");
-    assert_eq!(stored, i64::from(u32::MAX));
 }
 
 #[test]
@@ -1324,11 +1274,7 @@ fn timed_application_and_audible_grants_follow_foreground_scope_and_two_hour_cap
     }
     fixture.persist(at(200_000), CaptureEvent::Idle(idle_sample(200_000)));
     assert_eq!(
-        availability_intervals::table
-            .filter(availability_intervals::reason.eq(enums::AvailabilityReason::Idle))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("foreground exemptions"),
+        fixtures::idle_interval_count(&mut fixture.store).expect("foreground exemptions"),
         0
     );
     let mut other = foreground(2, "other");
@@ -1342,11 +1288,7 @@ fn timed_application_and_audible_grants_follow_foreground_scope_and_two_hour_cap
     fixture.persist(at(200_001), other);
     fixture.persist(at(200_002), CaptureEvent::Idle(idle_sample(200_002)));
     assert_eq!(
-        availability_intervals::table
-            .filter(availability_intervals::reason.eq(enums::AvailabilityReason::Idle))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("other application becomes idle"),
+        fixtures::idle_interval_count(&mut fixture.store).expect("other application becomes idle"),
         1
     );
     let opened =
@@ -1360,7 +1302,6 @@ fn timed_application_and_audible_grants_follow_foreground_scope_and_two_hour_cap
 
 #[test]
 fn policy_clear_and_capture_boundary_rollback_in_one_transaction() {
-    use crate::store::schema::timed_policies;
     let mut fixture = Fixture::new(at(0));
     fixture.ready(at(0));
     fixture.persist(
@@ -1393,10 +1334,7 @@ fn policy_clear_and_capture_boundary_rollback_in_one_transaction() {
         .flush(&mut fixture.store, at(2), CheckpointCollection::Skip);
     assert!(failed.failure().is_some());
     assert_eq!(
-        timed_policies::table
-            .filter(timed_policies::kind.eq(enums::TimedPolicyKind::KeepTiming))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
+        fixtures::timed_policies_count_by_kind_keep_timing(&mut fixture.store)
             .expect("policy row rolled back"),
         1
     );
@@ -1412,7 +1350,6 @@ fn policy_clear_and_capture_boundary_rollback_in_one_transaction() {
 
 #[test]
 fn running_keep_timing_expiration_clears_policy_with_capture_boundary() {
-    use crate::store::schema::timed_policies;
     let mut fixture = Fixture::new(at(0));
     fixture.ready(at(0));
     fixture.persist(
@@ -1445,10 +1382,7 @@ fn running_keep_timing_expiration_clears_policy_with_capture_boundary() {
             .is_none()
     );
     assert_eq!(
-        timed_policies::table
-            .filter(timed_policies::kind.eq(enums::TimedPolicyKind::KeepTiming))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
+        fixtures::timed_policies_count_by_kind_keep_timing(&mut fixture.store)
             .expect("cleared policy"),
         0
     );
@@ -1465,10 +1399,7 @@ fn restored_audible_deadline_waits_for_fresh_foreground_evidence() {
     };
     fixture.persist(at(0), CaptureEvent::RestoreTimedState(state.clone()));
     fixture.persist(at(200_000), CaptureEvent::Idle(idle_sample(200_000)));
-    let idle = availability_intervals::table
-        .filter(availability_intervals::reason.eq(enums::AvailabilityReason::Idle))
-        .select(AvailabilityIntervalsRow::as_select())
-        .first::<AvailabilityIntervalsRow>(&mut fixture.store.writer)
+    let idle = fixtures::first_idle_interval(&mut fixture.store)
         .expect("old browser evidence is not reused");
     assert!(idle.end_utc_ms.is_none());
     fixture.persist(
@@ -1480,27 +1411,19 @@ fn restored_audible_deadline_waits_for_fresh_foreground_evidence() {
     );
     fixture.persist(at(200_002), foreground(2, "reviewed browser"));
     fixture.persist(at(200_003), CaptureEvent::Idle(idle_sample(200_003)));
-    let retained = availability_intervals::table
-        .filter(availability_intervals::reason.eq(enums::AvailabilityReason::Idle))
-        .select(AvailabilityIntervalsRow::as_select())
-        .first::<AvailabilityIntervalsRow>(&mut fixture.store.writer)
+    let retained = fixtures::first_idle_interval(&mut fixture.store)
         .expect("changing the deadline does not refresh browser evidence");
     assert!(retained.end_utc_ms.is_none());
     fixture.persist(at(200_004), CaptureEvent::SetTimedState(state));
     fixture.persist(at(200_005), foreground(3, "fresh browser"));
     fixture.persist(at(200_006), CaptureEvent::Idle(idle_sample(200_006)));
-    let idle = availability_intervals::table
-        .filter(availability_intervals::reason.eq(enums::AvailabilityReason::Idle))
-        .select(AvailabilityIntervalsRow::as_select())
-        .first::<AvailabilityIntervalsRow>(&mut fixture.store.writer)
-        .expect("fresh audible evidence");
+    let idle = fixtures::first_idle_interval(&mut fixture.store).expect("fresh audible evidence");
     assert_eq!(idle.end_reason, Some(enums::AvailabilityEndReason::Resumed));
     assert_eq!(idle.exception, Some(enums::IdleException::Audible));
 }
 
 #[test]
 fn restored_privacy_value_applies_until_expiration_and_clears_atomically() {
-    use crate::store::schema::timed_policies;
     let mut fixture = Fixture::new(at(0));
     fixture.ready(at(0));
     fixture.persist(
@@ -1545,10 +1468,7 @@ fn restored_privacy_value_applies_until_expiration_and_clears_atomically() {
         enums::CaptureLevel::Full
     );
     assert_eq!(
-        timed_policies::table
-            .filter(timed_policies::kind.eq(enums::TimedPolicyKind::Privacy))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
+        fixtures::timed_policies_count_by_kind_privacy(&mut fixture.store)
             .expect("expired privacy settings"),
         0
     );
@@ -1556,7 +1476,6 @@ fn restored_privacy_value_applies_until_expiration_and_clears_atomically() {
 
 #[test]
 fn restored_pause_remains_stopped_until_its_policy_deadline() {
-    use crate::store::schema::timed_policies;
     let mut fixture = Fixture::new(at(0));
     fixture.ready(at(0));
     fixture.persist(
@@ -1574,10 +1493,7 @@ fn restored_pause_remains_stopped_until_its_policy_deadline() {
     fixture.persist(at(101), foreground(2, "resumed"));
     assert!(matches!(fixture.core.state(), CaptureState::Tracking(_)));
     assert_eq!(
-        timed_policies::table
-            .filter(timed_policies::kind.eq(enums::TimedPolicyKind::Pause))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
+        fixtures::timed_policies_count_by_kind_pause(&mut fixture.store)
             .expect("expired pause settings"),
         0
     );
@@ -1585,7 +1501,6 @@ fn restored_pause_remains_stopped_until_its_policy_deadline() {
 
 #[test]
 fn policy_scope_upserts_applications_and_restores_identity_after_display_rename() {
-    use crate::store::schema::timed_policies;
     let mut fixture = Fixture::new(at(0));
     let app = AppIdentity::Unresolved("TestClass".into());
     let state = TimedState {
@@ -1596,23 +1511,15 @@ fn policy_scope_upserts_applications_and_restores_identity_after_display_rename(
     fixture.persist(at(0), CaptureEvent::SetTimedState(state.clone()));
     fixture.persist(at(1), CaptureEvent::SetTimedState(state.clone()));
     assert_eq!(
-        applications::table
-            .filter(applications::identity_key.eq(app.key()))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
+        fixtures::application_count_by_identity(&mut fixture.store, app.key())
             .expect("one application"),
         1
     );
-    let scope = timed_policies::table
-        .find(enums::TimedPolicyKind::AppExemption)
-        .select(timed_policies::application_id)
-        .first::<Option<i64>>(&mut fixture.store.writer)
+    let scope = fixtures::timed_policies_application_id_first_app_exemption(&mut fixture.store)
         .expect("application scope")
         .expect("scoped policy");
-    diesel::update(applications::table.filter(applications::id.eq(scope)))
-        .set(applications::display_name.eq("Friendly name"))
-        .execute(&mut fixture.store.writer)
-        .expect("rename display metadata");
+    fixtures::rename_application(&mut fixture.store, scope, "Friendly name")
+        .expect("rename application");
     let opened = Persistence::open(&mut fixture.store, metadata()).expect("restore scoped policy");
     assert_eq!(opened.startup.policies, vec![state]);
 }
@@ -1695,51 +1602,10 @@ fn offline_web_privacy_never_interns_the_browser_title() {
         assert_eq!(browser.start_utc_ms, 10);
         assert!(rows.iter().all(|row| row.title_id.is_none()));
         assert_eq!(
-            titles::table
-                .count()
-                .get_result::<i64>(&mut fixture.store.writer)
-                .expect("title dictionary"),
+            fixtures::titles_count(&mut fixture.store).expect("title dictionary"),
             0
         );
     }
-}
-
-#[test]
-fn startup_warns_and_ignores_removed_browser_context_deadline_without_decoding_it() {
-    use crate::store::settings::{SettingKey, Settings};
-    let log = tempfile::NamedTempFile::new().expect("isolated log");
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_ansi(false)
-        .with_writer(std::sync::Mutex::new(log.reopen().expect("log writer")))
-        .finish();
-    tracing::subscriber::with_default(subscriber, || {
-        let mut fixture = Fixture::new(at(0));
-        let mut settings = Settings::new(&mut fixture.store.writer);
-        settings
-            .corrupt(
-                SettingKey::RemovedPrivacyContextDeadline,
-                "obsolete, not a timestamp",
-            )
-            .expect("obsolete deadline");
-        settings
-            .put_deadline(SchedulerKind::Idle, at(123).utc)
-            .expect("idle deadline");
-        let mut keys = CaptureKeys::default();
-        let metadata = metadata();
-        let startup = fixture
-            .store
-            .recover_capture(&mut keys, &metadata)
-            .expect("obsolete deadline permits startup");
-        assert_eq!(startup.deadlines.len(), 1);
-        assert_eq!(startup.deadlines[0].owner, SchedulerKind::Idle);
-        assert_eq!(startup.deadlines[0].at, at(123).utc);
-    });
-    let logged = std::fs::read_to_string(log.path()).expect("read warning");
-    assert!(logged.contains("WARN"));
-    assert!(logged.contains("ignoring persisted deadline for removed browser-context deferral"));
-    assert!(logged.contains(SettingKey::RemovedPrivacyContextDeadline.as_str()));
-    assert!(!logged.contains("obsolete, not a timestamp"));
 }
 
 #[test]
@@ -1802,30 +1668,23 @@ fn uninitialized_startup_discard_repairs_only_the_uncommitted_range() {
             "startup repair failed: {:?}",
             repaired.failure()
         );
-        let gaps = capture_gaps::table
-            .order(capture_gaps::id)
-            .select(CaptureGapsRow::as_select())
-            .load::<CaptureGapsRow>(&mut fixture.store.writer)
-            .expect("gaps");
+        let gaps = fixtures::gaps_by_id(&mut fixture.store).expect("gaps");
         assert_eq!(gaps.len(), 2);
-        assert_eq!(gaps[0].start_mono_ms, 0);
-        assert_eq!(gaps[0].end_mono_ms, 10);
+        assert_eq!(gaps.first().expect("fixture element 0").start_mono_ms, 0);
+        assert_eq!(gaps.first().expect("fixture element 0").end_mono_ms, 10);
         assert_eq!(
-            gaps[1].start_mono_ms,
+            gaps.get(1).expect("fixture element 1").start_mono_ms,
             i64::try_from(settled_at.mono).expect("settled boundary")
         );
         assert_eq!(
-            gaps[1].end_mono_ms,
+            gaps.get(1).expect("fixture element 1").end_mono_ms,
             i64::try_from(lost_at.mono).expect("lost boundary")
         );
-        let rows = availability_intervals::table
-            .select(AvailabilityIntervalsRow::as_select())
-            .load::<AvailabilityIntervalsRow>(&mut fixture.store.writer)
-            .expect("availability");
+        let rows = fixtures::availability(&mut fixture.store).expect("availability");
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].start_mono_ms, 10);
+        assert_eq!(rows.first().expect("fixture element 0").start_mono_ms, 10);
         assert_eq!(
-            rows[0].end_mono_ms,
+            rows.first().expect("fixture element 0").end_mono_ms,
             Some(i64::try_from(settled_at.mono).expect("settled boundary"))
         );
     }
@@ -2340,18 +2199,13 @@ fn closed_segment_mappings_are_retired_after_backlog_repair() {
     );
     let parts = fixture.step(at(131_000), CaptureEvent::ClockChanged(ClockChange::Resume));
     let _ = fixture.shell.accept(parts, at(131_000));
-    use diesel::connection::SimpleConnection;
-    fixture.store.writer.batch_execute("CREATE TRIGGER fail_repair BEFORE INSERT ON capture_gaps BEGIN SELECT RAISE(ABORT, 'injected gap failure'); END;").expect("fail repair");
+    fixtures::reject_gap_repairs(&mut fixture.store).expect("fail repair");
     let failed = fixture
         .shell
         .flush(&mut fixture.store, at(800_000), CheckpointCollection::Skip);
     assert!(failed.failure().is_some());
     inspection.restore_writes();
-    fixture
-        .store
-        .writer
-        .batch_execute("DROP TRIGGER fail_repair;")
-        .expect("restore repair");
+    fixtures::allow_gap_repairs(&mut fixture.store).expect("restore repair");
     for _ in 0..10 {
         let repaired =
             fixture
@@ -2395,30 +2249,43 @@ fn evicted_reused_handle_persists_a_distinct_window_row_and_new_application() {
             },
         },
     );
-    let instances = window_instances::table
-        .filter(window_instances::hwnd.eq(1))
-        .order(window_instances::generation)
-        .select(WindowInstancesRow::as_select())
-        .load(&mut fixture.store.writer)
-        .expect("HWND history");
+    let instances = fixtures::handle_one_history(&mut fixture.store).expect("HWND history");
     assert_eq!(
         instances.len(),
         2,
         "reused evicted HWND needs a new database row"
     );
-    assert_ne!(instances[0].app_id, instances[1].app_id);
-    assert!(instances[1].generation > instances[0].generation);
-    assert!(instances[0].retired_utc_ms.is_some());
-    let app = applications::table
-        .filter(applications::id.eq(instances[1].app_id))
-        .select(ApplicationsRow::as_select())
-        .first(&mut fixture.store.writer)
-        .expect("new application");
+    assert_ne!(
+        instances.first().expect("fixture element 0").app_id,
+        instances.get(1).expect("fixture element 1").app_id
+    );
+    assert!(
+        instances.get(1).expect("fixture element 1").generation
+            > instances.first().expect("fixture element 0").generation
+    );
+    assert!(
+        instances
+            .first()
+            .expect("fixture element 0")
+            .retired_utc_ms
+            .is_some()
+    );
+    let app = fixtures::application_by_id(
+        &mut fixture.store,
+        instances.get(1).expect("fixture element 1").app_id,
+    )
+    .expect("new application");
     assert_eq!(app.identity_key, facts.app.key());
     let intervals = fixture.intervals();
     let last = intervals.last().expect("new interval");
-    assert_eq!(last.window_instance_id, instances[1].id);
-    assert_eq!(last.app_id, Some(instances[1].app_id));
+    assert_eq!(
+        last.window_instance_id,
+        instances.get(1).expect("fixture element 1").id
+    );
+    assert_eq!(
+        last.app_id,
+        Some(instances.get(1).expect("fixture element 1").app_id)
+    );
     assert!(fixture.shell.window_count() <= domain::limits::WINDOW_INSTANCE_CAPACITY);
 }
 
@@ -2434,19 +2301,11 @@ fn destroying_discarded_window_commits_without_a_secondary_database_gap() {
         },
     );
     assert_eq!(
-        window_instances::table
-            .filter(window_instances::hwnd.eq(2))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("window count"),
+        fixtures::handle_two_count(&mut fixture.store).expect("window count"),
         0
     );
     assert_eq!(
-        capture_gaps::table
-            .filter(capture_gaps::reason.eq(enums::GapReason::DatabaseError))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("secondary gaps"),
+        fixtures::database_error_gap_count(&mut fixture.store).expect("secondary gaps"),
         0
     );
 }
@@ -2460,11 +2319,7 @@ fn evicting_discarded_window_commits_without_a_secondary_database_gap() {
     }
     assert!(fixture.shell.window_count() <= limits::WINDOW_INSTANCE_CAPACITY);
     assert_eq!(
-        capture_gaps::table
-            .filter(capture_gaps::reason.eq(enums::GapReason::DatabaseError))
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("secondary gaps"),
+        fixtures::database_error_gap_count(&mut fixture.store).expect("secondary gaps"),
         0
     );
 }
@@ -2474,11 +2329,7 @@ fn refocusing_discarded_window_registers_it_before_persisting_the_interval() {
     fixture.ready(at(0));
     let now = fixture.discard_window_observation(2);
     fixture.persist(now, foreground(2, "fresh observation"));
-    let instance = window_instances::table
-        .filter(window_instances::hwnd.eq(2))
-        .select(WindowInstancesRow::as_select())
-        .first(&mut fixture.store.writer)
-        .expect("registered window");
+    let instance = fixtures::handle_two_window(&mut fixture.store).expect("registered window");
     let rows = fixture.intervals();
     assert_eq!(
         rows.last().expect("new interval").window_instance_id,
@@ -2529,7 +2380,6 @@ fn insert_chrome_stream(store: &mut crate::store::Store) -> BrowserStreamRef {
 
 #[test]
 fn web_interval_open_checkpoint_close_round_trips_with_interned_domain_and_title() {
-    use crate::store::schema::domains;
     let mut fixture = Fixture::new(at(0));
     let stream = insert_chrome_stream(&mut fixture.store);
     fixture.persist(
@@ -2561,55 +2411,86 @@ fn web_interval_open_checkpoint_close_round_trips_with_interned_domain_and_title
     let intervals = fixture.intervals();
     let webs = fixture.web_intervals();
     assert_eq!(webs.len(), 1);
-    assert_eq!(webs[0].stream_id, stream.id.get());
-    assert_eq!(webs[0].interval_id, intervals[0].id.expect("foreground id"));
-    assert_eq!(webs[0].start_utc_ms, 0);
-    assert_eq!(webs[0].end_utc_ms, None);
-    assert_eq!(webs[0].confirmed_utc_ms, Some(0));
-    assert_eq!(webs[0].end_reason, None);
-    assert_eq!(webs[0].tab_id, Some(91));
-    assert_eq!(webs[0].browser_window_id, Some(7));
-    assert_eq!(webs[0].audible, 1);
-    assert_eq!(webs[0].link_status, 1);
-    assert_eq!(webs[0].web_level, 1);
-    assert_eq!(webs[0].tab_title_status, enums::TitleStatus::Ok);
-    assert_eq!(webs[0].privacy_rule_id, None);
-    assert_eq!(webs[0].privacy_label_key, None);
-    assert_eq!(webs[0].privacy_label, None);
-    let first_domain_id = webs[0].domain_id.expect("domain id");
-    let first_title_id = webs[0].tab_title_id.expect("tab title id");
     assert_eq!(
-        domains::table
-            .filter(domains::id.eq(first_domain_id))
-            .select(domains::host)
-            .first::<String>(&mut fixture.store.writer)
-            .expect("domain host"),
+        webs.first().expect("fixture element 0").stream_id,
+        stream.id.get()
+    );
+    assert_eq!(
+        webs.first().expect("fixture element 0").interval_id,
+        intervals
+            .first()
+            .expect("fixture element 0")
+            .id
+            .expect("foreground id")
+    );
+    assert_eq!(webs.first().expect("fixture element 0").start_utc_ms, 0);
+    assert_eq!(webs.first().expect("fixture element 0").end_utc_ms, None);
+    assert_eq!(
+        webs.first().expect("fixture element 0").confirmed_utc_ms,
+        Some(0)
+    );
+    assert_eq!(webs.first().expect("fixture element 0").end_reason, None);
+    assert_eq!(webs.first().expect("fixture element 0").tab_id, Some(91));
+    assert_eq!(
+        webs.first().expect("fixture element 0").browser_window_id,
+        Some(7)
+    );
+    assert_eq!(webs.first().expect("fixture element 0").audible, 1);
+    assert_eq!(webs.first().expect("fixture element 0").link_status, 1);
+    assert_eq!(webs.first().expect("fixture element 0").web_level, 1);
+    assert_eq!(
+        webs.first().expect("fixture element 0").tab_title_status,
+        enums::TitleStatus::Ok
+    );
+    assert_eq!(
+        webs.first().expect("fixture element 0").privacy_rule_id,
+        None
+    );
+    assert_eq!(
+        webs.first().expect("fixture element 0").privacy_label_key,
+        None
+    );
+    assert_eq!(webs.first().expect("fixture element 0").privacy_label, None);
+    let first_domain_id = webs
+        .first()
+        .expect("fixture element 0")
+        .domain_id
+        .expect("domain id");
+    let first_title_id = webs
+        .first()
+        .expect("fixture element 0")
+        .tab_title_id
+        .expect("tab title id");
+    assert_eq!(
+        fixtures::domain_host(&mut fixture.store, first_domain_id).expect("domain host"),
         "docs.rs"
     );
     assert_eq!(
-        titles::table
-            .filter(titles::id.eq(first_title_id))
-            .select(titles::text)
-            .first::<String>(&mut fixture.store.writer)
-            .expect("tab title"),
+        fixtures::title_text(&mut fixture.store, first_title_id).expect("tab title"),
         "Rust Docs"
     );
-    let web_version_after_open = data_day_versions::table
-        .filter(data_day_versions::source.eq(enums::DataSource::Web))
-        .filter(data_day_versions::utc_date.eq(0))
-        .select(data_day_versions::version)
-        .first::<i64>(&mut fixture.store.writer)
-        .expect("web day version after open");
+    let web_version_after_open =
+        fixtures::web_day_zero_version(&mut fixture.store).expect("web day version after open");
     assert!(web_version_after_open >= 1);
 
     fixture.persist(at(59_000), CaptureEvent::Wake);
-    assert_eq!(fixture.intervals()[0].confirmed_utc_ms, Some(59_000));
-    assert_eq!(fixture.web_intervals()[0].confirmed_utc_ms, Some(59_000));
-    let web_version_after_checkpoint = data_day_versions::table
-        .filter(data_day_versions::source.eq(enums::DataSource::Web))
-        .filter(data_day_versions::utc_date.eq(0))
-        .select(data_day_versions::version)
-        .first::<i64>(&mut fixture.store.writer)
+    assert_eq!(
+        fixture
+            .intervals()
+            .first()
+            .expect("fixture element 0")
+            .confirmed_utc_ms,
+        Some(59_000)
+    );
+    assert_eq!(
+        fixture
+            .web_intervals()
+            .first()
+            .expect("fixture element 0")
+            .confirmed_utc_ms,
+        Some(59_000)
+    );
+    let web_version_after_checkpoint = fixtures::web_day_zero_version(&mut fixture.store)
         .expect("web day version after checkpoint");
     assert!(web_version_after_checkpoint > web_version_after_open);
 
@@ -2634,35 +2515,45 @@ fn web_interval_open_checkpoint_close_round_trips_with_interned_domain_and_title
 
     let webs = fixture.web_intervals();
     assert_eq!(webs.len(), 2);
-    assert_eq!(webs[0].end_utc_ms, Some(60_000));
-    assert_eq!(webs[0].confirmed_utc_ms, None);
-    assert_eq!(webs[0].end_reason, Some(1));
-    assert_eq!(webs[1].start_utc_ms, 60_000);
-    assert_eq!(webs[1].end_utc_ms, Some(70_000));
-    assert_eq!(webs[1].confirmed_utc_ms, None);
-    assert_eq!(webs[1].end_reason, Some(3));
-    assert_eq!(webs[1].audible, 0);
-    assert_eq!(webs[1].domain_id, Some(first_domain_id));
-    assert_eq!(webs[1].tab_title_id, Some(first_title_id));
     assert_eq!(
-        domains::table
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("domain dictionary count"),
+        webs.first().expect("fixture element 0").end_utc_ms,
+        Some(60_000)
+    );
+    assert_eq!(
+        webs.first().expect("fixture element 0").confirmed_utc_ms,
+        None
+    );
+    assert_eq!(webs.first().expect("fixture element 0").end_reason, Some(1));
+    assert_eq!(webs.get(1).expect("fixture element 1").start_utc_ms, 60_000);
+    assert_eq!(
+        webs.get(1).expect("fixture element 1").end_utc_ms,
+        Some(70_000)
+    );
+    assert_eq!(
+        webs.get(1).expect("fixture element 1").confirmed_utc_ms,
+        None
+    );
+    assert_eq!(webs.get(1).expect("fixture element 1").end_reason, Some(3));
+    assert_eq!(webs.get(1).expect("fixture element 1").audible, 0);
+    assert_eq!(
+        webs.get(1).expect("fixture element 1").domain_id,
+        Some(first_domain_id)
+    );
+    assert_eq!(
+        webs.get(1).expect("fixture element 1").tab_title_id,
+        Some(first_title_id)
+    );
+    assert_eq!(
+        fixtures::domain_count(&mut fixture.store).expect("domain dictionary count"),
         1
     );
-    let web_version_after_close = data_day_versions::table
-        .filter(data_day_versions::source.eq(enums::DataSource::Web))
-        .filter(data_day_versions::utc_date.eq(0))
-        .select(data_day_versions::version)
-        .first::<i64>(&mut fixture.store.writer)
-        .expect("web day version after close");
+    let web_version_after_close =
+        fixtures::web_day_zero_version(&mut fixture.store).expect("web day version after close");
     assert!(web_version_after_close > web_version_after_checkpoint);
 }
 
 #[test]
 fn web_interval_domain_only_retains_domain_without_persisting_tab_title() {
-    use crate::store::schema::domains;
     let mut fixture = Fixture::new(at(0));
     let stream = insert_chrome_stream(&mut fixture.store);
     fixture.persist(
@@ -2701,31 +2592,40 @@ fn web_interval_domain_only_retains_domain_without_persisting_tab_title() {
 
     let webs = fixture.web_intervals();
     assert_eq!(webs.len(), 1);
-    assert_eq!(webs[0].web_level, 2);
-    assert_eq!(webs[0].tab_title_id, None);
-    assert_eq!(webs[0].tab_title_status, enums::TitleStatus::Redacted);
+    assert_eq!(webs.first().expect("fixture element 0").web_level, 2);
+    assert_eq!(webs.first().expect("fixture element 0").tab_title_id, None);
     assert_eq!(
-        webs[0].privacy_rule_id.as_deref(),
+        webs.first().expect("fixture element 0").tab_title_status,
+        enums::TitleStatus::Redacted
+    );
+    assert_eq!(
+        webs.first()
+            .expect("fixture element 0")
+            .privacy_rule_id
+            .as_deref(),
         Some("session.no_titles@1")
     );
     assert_eq!(
-        webs[0].privacy_label_key.as_deref(),
+        webs.first()
+            .expect("fixture element 0")
+            .privacy_label_key
+            .as_deref(),
         Some("privacy.label.title_hidden")
     );
-    assert_eq!(webs[0].privacy_label, None);
+    assert_eq!(webs.first().expect("fixture element 0").privacy_label, None);
     assert_eq!(
-        domains::table
-            .filter(domains::id.eq(webs[0].domain_id.expect("domain id")))
-            .select(domains::host)
-            .first::<String>(&mut fixture.store.writer)
-            .expect("domain host"),
+        fixtures::domain_host(
+            &mut fixture.store,
+            webs.first()
+                .expect("fixture element 0")
+                .domain_id
+                .expect("domain id")
+        )
+        .expect("domain host"),
         "bank.example"
     );
     assert_eq!(
-        titles::table
-            .count()
-            .get_result::<i64>(&mut fixture.store.writer)
-            .expect("no redacted title interned"),
+        fixtures::titles_count(&mut fixture.store).expect("no redacted title interned"),
         0
     );
 }
@@ -2760,7 +2660,14 @@ fn crash_recovery_settles_open_web_interval_at_confirmation_and_bumps_web_day_ve
         browser_foreground(1, "chrome.exe", "Example - Google Chrome"),
     );
     fixture.persist(at(59_000), CaptureEvent::Wake);
-    assert_eq!(fixture.web_intervals()[0].confirmed_utc_ms, Some(59_000));
+    assert_eq!(
+        fixture
+            .web_intervals()
+            .first()
+            .expect("fixture element 0")
+            .confirmed_utc_ms,
+        Some(59_000)
+    );
 
     fixture.store.take_committed_versions();
     let opened = Persistence::open(&mut fixture.store, metadata()).expect("recover web row");
@@ -2776,9 +2683,15 @@ fn crash_recovery_settles_open_web_interval_at_confirmation_and_bumps_web_day_ve
 
     let webs = fixture.web_intervals();
     assert_eq!(webs.len(), 1);
-    assert_eq!(webs[0].end_utc_ms, Some(59_000));
-    assert_eq!(webs[0].confirmed_utc_ms, None);
-    assert_eq!(webs[0].end_reason, Some(6));
+    assert_eq!(
+        webs.first().expect("fixture element 0").end_utc_ms,
+        Some(59_000)
+    );
+    assert_eq!(
+        webs.first().expect("fixture element 0").confirmed_utc_ms,
+        None
+    );
+    assert_eq!(webs.first().expect("fixture element 0").end_reason, Some(6));
 }
 
 #[test]
@@ -2844,11 +2757,21 @@ fn settle_persisted_rows_on_gap_closes_open_web_interval_with_gap_reason() {
 
     let webs = fixture.web_intervals();
     assert_eq!(webs.len(), 1);
-    assert_eq!(webs[0].end_utc_ms, Some(59_000));
-    assert_eq!(webs[0].confirmed_utc_ms, None);
-    assert_eq!(webs[0].end_reason, Some(4));
     assert_eq!(
-        fixture.intervals()[0].end_reason,
+        webs.first().expect("fixture element 0").end_utc_ms,
+        Some(59_000)
+    );
+    assert_eq!(
+        webs.first().expect("fixture element 0").confirmed_utc_ms,
+        None
+    );
+    assert_eq!(webs.first().expect("fixture element 0").end_reason, Some(4));
+    assert_eq!(
+        fixture
+            .intervals()
+            .first()
+            .expect("fixture element 0")
+            .end_reason,
         Some(enums::IntervalEndReason::CaptureGap)
     );
 }

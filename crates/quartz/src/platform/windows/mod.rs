@@ -3,7 +3,7 @@
 #[cfg(any(windows, test))]
 use crate::core::app::DataDirectoryCoreLogExt;
 #[cfg(test)]
-use crate::{data_tests::capture_fixture::Fixture, persistence::PersistenceState};
+use quartz_core::persistence::{PersistenceState, test_support::CaptureFixture as Fixture};
 
 mod app_icon;
 mod autostart;

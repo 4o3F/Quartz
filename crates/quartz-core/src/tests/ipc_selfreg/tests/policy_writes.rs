@@ -121,12 +121,18 @@ async fn execute(
     op: wire::Op,
     mut fields: serde_json::Value,
 ) -> serde_json::Value {
-    fields["request_uuid"] = json!(request(n));
-    fields["expected_version"] = json!(if op == wire::Op::PolicyCreate {
-        0
-    } else {
-        version(data)
-    });
+    fields
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("request_uuid".into(), json!(request(n)));
+    fields.as_object_mut().expect("fixture object").insert(
+        "expected_version".into(),
+        json!(if op == wire::Op::PolicyCreate {
+            0
+        } else {
+            version(data)
+        }),
+    );
     ok(rpc(client, n, op, fields).await)
 }
 async fn preview(
@@ -163,7 +169,10 @@ async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
     )
     .await;
     let mut edited = definition(12);
-    edited["name"] = json!("Edited");
+    edited
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("name".into(), json!("Edited"));
     execute(
         &mut client,
         &data,
@@ -183,8 +192,11 @@ async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
     )
     .await;
     let p = preview(&mut client, &data, 2004, 10).await;
-    assert_eq!(p["policies"], json!([id(10), id(11)]));
-    let body = json!({"request_uuid":request(2005),"expected_version":version(&data),"object":id(10),"preview_token":p["token"],"confirmation":"confirmed"});
+    assert_eq!(
+        *p.pointer("/policies").expect("/policies field"),
+        json!([id(10), id(11)])
+    );
+    let body = json!({"request_uuid":request(2005),"expected_version":version(&data),"object":id(10),"preview_token":p.pointer("/token").expect("/token field"),"confirmation":"confirmed"});
     let receipt = ok(rpc(&mut client, 2005, wire::Op::PolicyExtinguish, body.clone()).await);
     assert_eq!(
         ok(rpc(&mut client, 2006, wire::Op::PolicyExtinguish, body).await),
@@ -205,9 +217,23 @@ async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
         json!({"archived":"all"}),
     )
     .await);
-    let policies = library["policies"].as_array().expect("policies");
-    assert_eq!(policies.iter().filter(|p| p["archived"] == true).count(), 1);
-    assert!(policies.iter().all(|p| p["lit"] == false));
+    let policies = library
+        .pointer("/policies")
+        .expect("/policies field")
+        .as_array()
+        .expect("policies");
+    assert_eq!(
+        policies
+            .iter()
+            .filter(|p| p.pointer("/archived").expect("/archived field") == true)
+            .count(),
+        1
+    );
+    assert!(
+        policies
+            .iter()
+            .all(|p| p.pointer("/lit").expect("/lit field") == false)
+    );
     let mut data = data.lock().expect("data");
     let snapshot = data.service.snapshot().expect("snapshot");
     Selfreg::load(&mut data.store.selfreg())
@@ -232,7 +258,7 @@ async fn extinguish_requires_an_issued_matching_current_unexpired_preview() {
     )
     .await;
     let p = preview(&mut client, &data, 2100, 10).await;
-    let base = json!({"request_uuid":request(2101),"expected_version":version(&data),"object":id(10),"preview_token":p["token"],"confirmation":"confirmed"});
+    let base = json!({"request_uuid":request(2101),"expected_version":version(&data),"object":id(10),"preview_token":p.pointer("/token").expect("/token field"),"confirmation":"confirmed"});
     let mut missing = base.clone();
     missing
         .as_object_mut()
@@ -243,13 +269,19 @@ async fn extinguish_requires_an_issued_matching_current_unexpired_preview() {
         wire::ErrorKind::BadRequest,
     );
     let mut forged = base.clone();
-    forged["preview_token"] = json!("unknown");
+    forged
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("preview_token".into(), json!("unknown"));
     rejected(
         rpc(&mut client, 2102, wire::Op::PolicyExtinguish, forged).await,
         wire::ErrorKind::SelfregPreviewStale,
     );
     let mut wrong = base.clone();
-    wrong["object"] = json!(id(11));
+    wrong
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("object".into(), json!(id(11)));
     rejected(
         rpc(&mut client, 2103, wire::Op::PolicyExtinguish, wrong).await,
         wire::ErrorKind::SelfregPreviewStale,
@@ -269,7 +301,10 @@ async fn extinguish_requires_an_issued_matching_current_unexpired_preview() {
     )
     .await;
     let mut changed = base;
-    changed["expected_version"] = json!(version(&data));
+    changed
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("expected_version".into(), json!(version(&data)));
     rejected(
         rpc(&mut client, 2106, wire::Op::PolicyExtinguish, changed).await,
         wire::ErrorKind::SelfregPreviewStale,
@@ -305,7 +340,12 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
         json!({"logical_day":logical_day(0)}),
     )
     .await);
-    assert_eq!(evaluation["suggestions"], json!([]));
+    assert_eq!(
+        *evaluation
+            .pointer("/suggestions")
+            .expect("/suggestions field"),
+        json!([])
+    );
     assert_eq!(version(&data), before);
     let base = json!({"request_uuid":request(2201),"expected_version":before,"object":id(10),"logical_day":logical_day(0),"result":"unsatisfied","confirmation":"confirmed"});
     rejected(
@@ -313,7 +353,10 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
         wire::ErrorKind::BadRequest,
     );
     let mut early = base.clone();
-    early["timing"] = json!("manual_early");
+    early
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("timing".into(), json!("manual_early"));
     let mut missing = early.clone();
     missing
         .as_object_mut()
@@ -324,21 +367,36 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
         wire::ErrorKind::BadRequest,
     );
     let p = preview(&mut client, &data, 2203, 10).await;
-    early["unmet_action"] = json!("extinguish");
+    early
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("unmet_action".into(), json!("extinguish"));
     rejected(
         rpc(&mut client, 2204, wire::Op::PolicySettle, early.clone()).await,
         wire::ErrorKind::BadRequest,
     );
-    early["preview_token"] = p["token"].clone();
+    early.as_object_mut().expect("fixture object").insert(
+        "preview_token".into(),
+        p.pointer("/token").expect("/token field").clone(),
+    );
     let receipt = ok(rpc(&mut client, 2205, wire::Op::PolicySettle, early.clone()).await);
     assert_eq!(
         ok(rpc(&mut client, 2206, wire::Op::PolicySettle, early.clone()).await),
         receipt
     );
     let mut duplicate = early;
-    duplicate["request_uuid"] = json!(request(2207));
-    duplicate["expected_version"] = json!(version(&data));
-    duplicate["unmet_action"] = json!("keep");
+    duplicate
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("request_uuid".into(), json!(request(2207)));
+    duplicate
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("expected_version".into(), json!(version(&data)));
+    duplicate
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("unmet_action".into(), json!("keep"));
     rejected(
         rpc(&mut client, 2207, wire::Op::PolicySettle, duplicate).await,
         wire::ErrorKind::SelfregStale {
@@ -441,11 +499,16 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
         json!({"full_name":"user.policy/missing","version":1}),
         json!({"full_name":"builtin.privacy/redact","version":1}),
     ] {
-        automatic["evaluation"] = json!({"kind":"automatic","check":reference});
+        automatic.as_object_mut().expect("fixture object").insert(
+            "evaluation".into(),
+            json!({"kind":"automatic","check":reference}),
+        );
         rejected(rpc(&mut client,2400,wire::Op::PolicyUpdate,json!({"request_uuid":request(2400),"expected_version":version(&data),"definition":automatic})).await,wire::ErrorKind::BadRequest);
     }
-    automatic["evaluation"] =
-        json!({"kind":"automatic","check":{"full_name":"user.policy/first","version":1}});
+    automatic.as_object_mut().expect("fixture object").insert(
+        "evaluation".into(),
+        json!({"kind":"automatic","check":{"full_name":"user.policy/first","version":1}}),
+    );
     execute(
         &mut client,
         &data,
@@ -455,7 +518,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
     )
     .await;
     let mut suggestion = definition(12);
-    suggestion["evaluation"] = json!({"kind":"automatic_suggestion","check":{"full_name":"user.policy/first","version":1}});
+    suggestion.as_object_mut().expect("fixture object").insert("evaluation".into(), json!({"kind":"automatic_suggestion","check":{"full_name":"user.policy/first","version":1}}));
     execute(
         &mut client,
         &data,
@@ -487,22 +550,37 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
     )
     .await);
     assert_eq!(
-        evaluated["suggestions"]
+        evaluated
+            .pointer("/suggestions")
+            .expect("/suggestions field")
             .as_array()
             .expect("suggestions")
             .len(),
         1
     );
-    assert_eq!(evaluated["suggestions"][0]["result"], "unknown");
-    assert_eq!(evaluated["next"], json!(id(10)));
+    assert_eq!(
+        evaluated
+            .pointer("/suggestions/0/result")
+            .expect("/suggestions/0/result field"),
+        "unknown"
+    );
+    assert_eq!(
+        *evaluated.pointer("/next").expect("/next field"),
+        json!(id(10))
+    );
     let remaining = ok(rpc(
         &mut client,
         2405,
         wire::Op::PolicyEvaluate,
-        json!({"logical_day":logical_day(1),"after":evaluated["next"]}),
+        json!({"logical_day":logical_day(1),"after":evaluated.pointer("/next").expect("/next field")}),
     )
     .await);
-    assert_eq!(remaining["suggestions"][0]["policy"], json!(id(12)));
+    assert_eq!(
+        *remaining
+            .pointer("/suggestions/0/policy")
+            .expect("/suggestions/0/policy field"),
+        json!(id(12))
+    );
     assert!(!remaining.to_string().contains("title"));
     assert_eq!(
         data.lock()
@@ -517,7 +595,10 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
         rpc(&mut client, 2406, wire::Op::PolicySettle, missing.clone()).await,
         wire::ErrorKind::BadRequest,
     );
-    missing["confirmation"] = json!("confirmed");
+    missing
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("confirmation".into(), json!("confirmed"));
     ok(rpc(&mut client, 2407, wire::Op::PolicySettle, missing).await);
     let after = data
         .lock()
@@ -559,7 +640,12 @@ async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
     let base = json!({"request_uuid":request(2501),"expected_version":version(&data),"definition":definition(11)});
     ok(rpc(&mut client, 2501, wire::Op::PolicyUpdate, base.clone()).await);
     let mut conflict = base;
-    conflict["definition"]["name"] = json!("Changed request");
+    conflict
+        .pointer_mut("/definition")
+        .expect("fixture parent")
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("name".into(), json!("Changed request"));
     rejected(
         rpc(&mut client, 2502, wire::Op::PolicyUpdate, conflict).await,
         wire::ErrorKind::RequestConflict,
@@ -700,7 +786,10 @@ async fn protection_commands_persist_idempotently_and_recover() {
     )
     .await;
     let mut d = definition(10);
-    d["strengthenable"] = json!("15 minutes earlier per level");
+    d.as_object_mut().expect("fixture object").insert(
+        "strengthenable".into(),
+        json!("15 minutes earlier per level"),
+    );
     execute(
         &mut client,
         &data,
@@ -819,7 +908,15 @@ async fn group_commands_snapshot_and_replay_preserve_members_and_daily_join() {
         let group = snapshot.rsip.policy(&id(20)).expect("group");
         let view = crate::ipc::selfreg::view::policy(&snapshot.rsip, group).expect("group view");
         assert_eq!(view.group.as_ref().expect("members").members.len(), 2);
-        assert!(view.group.as_ref().expect("members").members[0].failed);
+        assert!(
+            view.group
+                .as_ref()
+                .expect("members")
+                .members
+                .first()
+                .expect("fixture element 0")
+                .failed
+        );
         assert!(
             !snapshot
                 .rsip

@@ -85,12 +85,17 @@ async fn execute(
     fields: serde_json::Value,
 ) -> serde_json::Value {
     let mut body = fields;
-    body["request_uuid"] = json!(request(request_id));
-    body["expected_version"] = json!(if op == wire::Op::FocusCreate {
-        0
-    } else {
-        version(data)
-    });
+    body.as_object_mut()
+        .expect("fixture object")
+        .insert("request_uuid".into(), json!(request(request_id)));
+    body.as_object_mut().expect("fixture object").insert(
+        "expected_version".into(),
+        json!(if op == wire::Op::FocusCreate {
+            0
+        } else {
+            version(data)
+        }),
+    );
     ok(rpc(client, request_id, op, body).await)
 }
 fn precedent(machine: Option<serde_json::Value>) -> serde_json::Value {
@@ -107,8 +112,10 @@ async fn report(client: &mut MemoryClient, data: &Arc<Mutex<Data>>, n: u64) -> s
         wire::Op::FocusReport,
         json!({"target":task_target(1,103)}),
     )
-    .await["suspect"]
-        .clone()
+    .await
+    .pointer("/suspect")
+    .expect("/suspect field")
+    .clone()
 }
 
 #[tokio::test]
@@ -124,8 +131,14 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
     .await;
     let create = json!({"request_uuid":request(900),"expected_version":0,"definition":chain(3)});
     let mut invalid_creation = create.clone();
-    invalid_creation["request_uuid"] = json!(request(899));
-    invalid_creation["expected_version"] = json!(version(&data));
+    invalid_creation
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("request_uuid".into(), json!(request(899)));
+    invalid_creation
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("expected_version".into(), json!(version(&data)));
     rejected(
         rpc(&mut client, 899, wire::Op::FocusCreate, invalid_creation).await,
         wire::ErrorKind::BadRequest,
@@ -136,7 +149,12 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         original
     );
     let mut conflicting = create;
-    conflicting["definition"]["definition"]["name"] = json!("Changed");
+    conflicting
+        .pointer_mut("/definition/definition")
+        .expect("fixture parent")
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("name".into(), json!("Changed"));
     rejected(
         rpc(&mut client, 900, wire::Op::FocusCreate, conflicting).await,
         wire::ErrorKind::RequestConflict,
@@ -170,7 +188,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &data,
         904,
         wire::Op::FocusJudgeAllow,
-        json!({"suspect":reported["suspect"],"precedent":precedent(None),"scope":"text_only"}),
+        json!({"suspect":reported.pointer("/suspect").expect("/suspect field"),"precedent":precedent(None),"scope":"text_only"}),
     )
     .await;
     execute(
@@ -234,7 +252,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &data,
         912,
         wire::Op::FocusJudgeFail,
-        json!({"suspect":{"object":id(3),"generation":0,"event_id":abandoned["event_ids"][0]}}),
+        json!({"suspect":{"object":id(3),"generation":0,"event_id":abandoned.pointer("/event_ids/0").expect("/event_ids/0 field")}}),
     )
     .await;
     execute(
@@ -252,9 +270,24 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         json!({"object":id(3)}),
     )
     .await);
-    assert_eq!(state["state"]["generation"], 1);
-    assert_eq!(state["state"]["node_number"], 0);
-    assert_eq!(state["state"]["archived"], true);
+    assert_eq!(
+        state
+            .pointer("/state/generation")
+            .expect("/state/generation field"),
+        1
+    );
+    assert_eq!(
+        state
+            .pointer("/state/node_number")
+            .expect("/state/node_number field"),
+        0
+    );
+    assert_eq!(
+        state
+            .pointer("/state/archived")
+            .expect("/state/archived field"),
+        true
+    );
     let history = ok(rpc(
         &mut client,
         915,
@@ -280,7 +313,10 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
     let before = version(&data);
     for condition in [None, Some(machine())] {
         let mut candidate = precedent(condition);
-        candidate["text"] = json!("界".repeat(2001));
+        candidate
+            .as_object_mut()
+            .expect("fixture object")
+            .insert("text".into(), json!("界".repeat(2001)));
         rejected(
             rpc(
                 &mut client,
@@ -310,7 +346,10 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
         assert_eq!(version(&data), before);
     }
     let mut candidate = precedent(None);
-    candidate["text"] = json!("界".repeat(2000));
+    candidate
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("text".into(), json!("界".repeat(2000)));
     let response = ok(rpc(
         &mut client,
         963,
@@ -321,7 +360,10 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
         }),
     )
     .await);
-    assert_eq!(response["text"], candidate["text"]);
+    assert_eq!(
+        response.pointer("/text").expect("/text field"),
+        candidate.pointer("/text").expect("/text field")
+    );
     execute(
         &mut client,
         &data,
@@ -329,7 +371,7 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
         wire::Op::FocusJudgeAllow,
         json!({
             "suspect":suspect,"precedent":candidate,"scope":"text_only",
-            "preview_token":response["token"]
+            "preview_token":response.pointer("/token").expect("/token field")
         }),
     )
     .await;
@@ -340,8 +382,18 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
         json!({"object":id(1)}),
     )
     .await);
-    assert_eq!(state["state"]["precedents"][0]["text"], candidate["text"]);
-    assert_eq!(state["state"]["pending"], json!([]));
+    assert_eq!(
+        state
+            .pointer("/state/precedents/0/text")
+            .expect("/state/precedents/0/text field"),
+        candidate.pointer("/text").expect("/text field")
+    );
+    assert_eq!(
+        *state
+            .pointer("/state/pending")
+            .expect("/state/pending field"),
+        json!([])
+    );
 }
 
 #[tokio::test]
@@ -357,28 +409,52 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
     .await;
     let suspect = report(&mut client, &data, 920).await;
     let mut capped_machine = machine();
-    capped_machine["caps"] = json!({"continuous_ms":60000,"cumulative_ms":120000});
+    capped_machine
+        .as_object_mut()
+        .expect("fixture object")
+        .insert(
+            "caps".into(),
+            json!({"continuous_ms":60000,"cumulative_ms":120000}),
+        );
     let mut allow = json!({"request_uuid":request(921),"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(capped_machine.clone())),"scope":"application"});
     rejected(
         rpc(&mut client, 921, wire::Op::FocusJudgeAllow, allow.clone()).await,
         wire::ErrorKind::BadRequest,
     );
     let response=ok(rpc(&mut client,922,wire::Op::FocusPreviewAllow,json!({"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(capped_machine.clone())),"scope":"application"})).await);
-    allow["preview_token"] = response["token"].clone();
+    allow.as_object_mut().expect("fixture object").insert(
+        "preview_token".into(),
+        response.pointer("/token").expect("/token field").clone(),
+    );
     let mut changed = allow.clone();
-    changed["precedent"]["machine_condition"]["when"][0]["value"] = json!("other.exe");
+    changed
+        .pointer_mut("/precedent/machine_condition/when/0")
+        .expect("fixture parent")
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("value".into(), json!("other.exe"));
     rejected(
         rpc(&mut client, 923, wire::Op::FocusJudgeAllow, changed).await,
         wire::ErrorKind::SelfregPreviewStale,
     );
     let mut changed_caps = allow.clone();
-    changed_caps["precedent"]["machine_condition"]["caps"]["continuous_ms"] = json!(120000);
+    changed_caps
+        .pointer_mut("/precedent/machine_condition/caps")
+        .expect("fixture parent")
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("continuous_ms".into(), json!(120000));
     rejected(
         rpc(&mut client, 9231, wire::Op::FocusJudgeAllow, changed_caps).await,
         wire::ErrorKind::SelfregPreviewStale,
     );
     let mut generation = allow.clone();
-    generation["suspect"]["generation"] = json!(1);
+    generation
+        .pointer_mut("/suspect")
+        .expect("fixture parent")
+        .as_object_mut()
+        .expect("fixture object")
+        .insert("generation".into(), json!(1));
     rejected(
         rpc(&mut client, 924, wire::Op::FocusJudgeAllow, generation).await,
         wire::ErrorKind::SelfregPreviewStale,
@@ -402,17 +478,37 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
         json!({"object":id(1)}),
     )
     .await);
-    assert!(state["state"]["precedents"][0]["machine_condition"].is_object());
-    assert_eq!(state["state"]["pending"], json!([]));
+    assert!(
+        state
+            .pointer("/state/precedents/0/machine_condition")
+            .expect("/state/precedents/0/machine_condition field")
+            .is_object()
+    );
+    assert_eq!(
+        *state
+            .pointer("/state/pending")
+            .expect("/state/pending field"),
+        json!([])
+    );
     let data = data.lock().expect("data");
     let snapshot = data.rules.snapshots().load();
-    let reference = state["state"]["precedents"][0]["machine_condition"]
+    let reference = state
+        .pointer("/state/precedents/0/machine_condition")
+        .expect("/state/precedents/0/machine_condition field")
         .as_object()
         .expect("reference");
     let explanation = format!(
         "{}@{}",
-        reference["full_name"].as_str().expect("name"),
-        reference["version"].as_u64().expect("version")
+        reference
+            .get("full_name")
+            .expect("/full_name field")
+            .as_str()
+            .expect("name"),
+        reference
+            .get("version")
+            .expect("/version field")
+            .as_u64()
+            .expect("version")
     )
     .parse()
     .expect("identity");
@@ -485,7 +581,12 @@ async fn metadata_changes_invalidate_previews_capture_appends_do_not_and_website
     .await;
     let suspect = report(&mut client, &data, 940).await;
     let mut candidate = machine();
-    candidate["when"][0] = json!({"field":"web.domain","op":"domain_suffix","value":"example.com"});
+    *candidate
+        .pointer_mut("/when")
+        .expect("fixture parent")
+        .get_mut(0)
+        .expect("fixture element") =
+        json!({"field":"web.domain","op":"domain_suffix","value":"example.com"});
     let preview_request = json!({"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(candidate)),"scope":"website"});
     let first = ok(rpc(
         &mut client,
@@ -494,7 +595,7 @@ async fn metadata_changes_invalidate_previews_capture_appends_do_not_and_website
         preview_request.clone(),
     )
     .await);
-    let mut allow = json!({"request_uuid":request(942),"expected_version":version(&data),"suspect":suspect,"precedent":preview_request["precedent"],"scope":"website","preview_token":first["token"]});
+    let mut allow = json!({"request_uuid":request(942),"expected_version":version(&data),"suspect":suspect,"precedent":preview_request.pointer("/precedent").expect("/precedent field"),"scope":"website","preview_token":first.pointer("/token").expect("/token field")});
     data.lock()
         .expect("data")
         .store
@@ -511,7 +612,10 @@ async fn metadata_changes_invalidate_previews_capture_appends_do_not_and_website
         preview_request,
     )
     .await);
-    allow["preview_token"] = second["token"].clone();
+    allow.as_object_mut().expect("fixture object").insert(
+        "preview_token".into(),
+        second.pointer("/token").expect("/token field").clone(),
+    );
     // Capture keeps appending while the user reads the preview; appends must not expire it.
     data.lock()
         .expect("data")
@@ -543,12 +647,17 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
         ),
         (953, wire::Op::FocusStart, 6000, json!({"object":id(3)})),
     ] {
-        body["request_uuid"] = json!(request(n));
-        body["expected_version"] = json!(if op == wire::Op::FocusCreate {
-            0
-        } else {
-            data.service.snapshot().expect("snapshot").last_event_id
-        });
+        body.as_object_mut()
+            .expect("fixture object")
+            .insert("request_uuid".into(), json!(request(n)));
+        body.as_object_mut().expect("fixture object").insert(
+            "expected_version".into(),
+            json!(if op == wire::Op::FocusCreate {
+                0
+            } else {
+                data.service.snapshot().expect("snapshot").last_event_id
+            }),
+        );
         write(
             &mut data,
             WriteRequest::decode(op, body).expect("request"),
@@ -573,12 +682,18 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
         .selfreg()
         .task_windows(&id(1), 0, 7000)
         .expect("other chain");
-    assert_eq!((other[0].start, other[0].end), (1000, 7000));
+    assert_eq!(
+        (
+            other.first().expect("fixture element 0").start,
+            other.first().expect("fixture element 0").end
+        ),
+        (1000, 7000)
+    );
     let current = data.service.snapshot().expect("snapshot").last_event_id;
     let report=write(&mut data,WriteRequest::decode(wire::Op::FocusReport,json!({"request_uuid":request(954),"expected_version":current,"target":task_target(3,953)})).expect("report request"),7000).expect("report");
     let report = serde_json::to_value(report).expect("report JSON");
     let current = data.service.snapshot().expect("snapshot").last_event_id;
-    write(&mut data,WriteRequest::decode(wire::Op::FocusJudgeFail,json!({"request_uuid":request(955),"expected_version":current,"suspect":report["suspect"]})).expect("judgment request"),8000).expect("reset");
+    write(&mut data,WriteRequest::decode(wire::Op::FocusJudgeFail,json!({"request_uuid":request(955),"expected_version":current,"suspect":report.pointer("/suspect").expect("/suspect field")})).expect("judgment request"),8000).expect("reset");
     assert!(
         data.store
             .selfreg()

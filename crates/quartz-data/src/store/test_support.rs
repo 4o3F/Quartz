@@ -68,3 +68,36 @@ pub fn reject_settings_writes(
     )?;
     Ok(())
 }
+
+/// Stored capture fixtures for persistence integration tests.
+pub mod capture;
+
+/// Rejects note and category inserts with a private error message for log-redaction tests.
+pub fn reject_private_content_writes(
+    store: &mut Store,
+) -> Result<(), super::capture::ExecuteCaptureBatchError> {
+    store.writer.batch_execute("CREATE TRIGGER reject_note BEFORE INSERT ON annotations BEGIN SELECT RAISE(ABORT, 'private user content'); END; CREATE TRIGGER reject_category BEFORE INSERT ON categories BEGIN SELECT RAISE(ABORT, 'private user content'); END;")?;
+    Ok(())
+}
+/// Creates a dangling category reference to exercise stored annotation validation.
+pub fn break_annotation_category(
+    store: &mut Store,
+) -> Result<(), super::capture::ExecuteCaptureBatchError> {
+    store.writer.batch_execute("PRAGMA foreign_keys=OFF; UPDATE annotations SET category_id=9223372036854775807; PRAGMA foreign_keys=ON;")?;
+    Ok(())
+}
+/// Removes inserted annotations before they can be reloaded by the write path.
+pub fn remove_written_annotations(
+    store: &mut Store,
+) -> Result<(), super::capture::ExecuteCaptureBatchError> {
+    store.writer.batch_execute("CREATE TRIGGER remove_written_annotation AFTER INSERT ON annotations BEGIN DELETE FROM annotations WHERE id=NEW.id; END;")?;
+    Ok(())
+}
+/// Counts annotations after a failed write transaction.
+pub fn annotation_count(
+    store: &mut Store,
+) -> Result<i64, super::capture::ExecuteCaptureBatchError> {
+    Ok(super::schema::annotations::table
+        .count()
+        .get_result(&mut store.writer)?)
+}

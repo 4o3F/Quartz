@@ -51,9 +51,9 @@ pub struct Plan {
     metadata_version: i64,
     categories: BTreeMap<CategoryUuid, CategoryTendency>,
     tasks: Vec<Task>,
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     pub sessions: BTreeMap<Scope, Option<RequestId>>,
-    #[cfg(not(feature = "test-support"))]
+    #[cfg(not(any(test, feature = "test-support")))]
     sessions: BTreeMap<Scope, Option<RequestId>>,
 }
 impl std::fmt::Debug for Plan {

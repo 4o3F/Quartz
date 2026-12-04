@@ -23,9 +23,6 @@ pub(crate) use quartz_core::{
 pub(crate) use quartz_data::rules;
 pub(crate) use quartz_data::{data_directory, query, store};
 
-#[cfg(test)]
-mod data_tests;
-
 use std::{path::PathBuf, process::ExitCode};
 
 use clap::{Parser, Subcommand, ValueEnum};

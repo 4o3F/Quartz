@@ -40,6 +40,7 @@ Deno.test("architecture rejects forbidden normal, build and dev dependencies", (
 Deno.test("architecture rejects every storage dependency kind in isolated crates", () => {
   for (
     const name of [
+      "quartz",
       "quartz-core",
       "quartz-ui",
       "quartz-protocol",
@@ -70,25 +71,6 @@ Deno.test("architecture rejects every storage dependency kind in isolated crates
         );
       }
     }
-  }
-});
-
-Deno.test("architecture allows quartz diesel only as a dev dependency", () => {
-  for (const kind of [null, "build", "dev"] as const) {
-    equal(
-      dependencyViolations(metadata("quartz", [{
-        name: "diesel",
-        kind,
-        features: ["sqlite"],
-        rename: "storage",
-        target: "cfg(windows)",
-      } as CargoDependency])),
-      kind === "dev" ? [] : [
-        `quartz: forbidden ${
-          kind ?? "normal"
-        } dependency on diesel (only data tests may use diesel)`,
-      ],
-    );
   }
 });
 
@@ -137,12 +119,14 @@ Deno.test("architecture rejects renamed target-specific storage dependencies", (
     kind: "dev" as const,
     features: [],
   };
-  equal(
-    dependencyViolations(metadata("quartz-core", [dependency])),
-    [
-      "quartz-core: forbidden dev dependency on diesel (storage dependencies belong in quartz-data)",
-    ],
-  );
+  for (const name of ["quartz", "quartz-core"]) {
+    equal(
+      dependencyViolations(metadata(name, [dependency])),
+      [
+        `${name}: forbidden dev dependency on diesel (storage dependencies belong in quartz-data)`,
+      ],
+    );
+  }
 });
 
 Deno.test("architecture ignores dependencies of external packages", () => {
@@ -389,6 +373,7 @@ use quartz_protocol as wire;`,
 Deno.test("architecture rejects direct storage source references in isolated crates", () => {
   for (
     const name of [
+      "quartz",
       "quartz-core",
       "quartz-ui",
       "quartz-protocol",

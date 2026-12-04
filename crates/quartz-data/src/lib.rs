@@ -4,3 +4,6 @@ pub mod data_directory;
 pub mod query;
 pub mod rules;
 pub mod store;
+
+#[cfg(test)]
+mod tests;

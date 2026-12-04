@@ -5038,7 +5038,6 @@ version = "0.2.0"
 dependencies = [
  "clap",
  "crossbeam-channel",
- "diesel",
  "embed-resource",
  "futures-util",
  "hmac 0.13.0",
