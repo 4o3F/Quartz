@@ -75,11 +75,13 @@ quartz-domain::selfreg（纯逻辑模块，无 Windows、SQLite、GPUI 依赖）
 
 quartz-core
   ├─ core::app::selfreg：命令处理、纯函数决策与内存派生状态
+  │    ├─ port：请求准入、类型化读写端口、提交后发布与监视通道
+  │    ├─ test_support：SelfregPortBuilder 测试装配
   │    ├─ calls：类型化读取、页面快照与证据查询协调
   │    └─ monitor：采集 step 后监视、宽限期与带提交屏障的证据候选
   ├─ core::app::database：串行调度、事务提交与快照发布
   ├─ core::app::coordinator：托盘与通知决策、审阅路由、跨日清理
-  └─ ipc::selfreg：SelfregPort 适配、selfreg.page、focus.*、policy.*、signal.*
+  └─ ipc::selfreg：routing 解码与提交自控调用，reply 等待并包装类型化回复
 
 quartz-data
   ├─ store::selfreg：事件、幂等事务、批量读取与证据时长汇总
@@ -90,10 +92,12 @@ quartz::platform::windows
 
 quartz-ui
   ├─ model/selfreg：链、国策树与裁决状态机，返回 Effect
-  └─ app/shell：自控页面实体、表单、裁决面板与外部源设置
+  └─ app/shell/pages：selfreg 管理自控页面、表单与裁决，settings 管理外部源设置
 ```
 
-纯逻辑接口分为 `decide`（命令校验并产生事件）、`apply`（应用单条事件）、`replay`（按序回放）。数据库线程依次读出输入、纯函数决策、通过 `quartz-data` 的 `SelfregTx` 同事务写入协议与规则变更，提交后发布快照；提交失败时内存状态不变。区域设置与密钥保护由 bin 注入端口。
+`SelfregPort`、`SelfregAction`、`SelfregPublication` 和监视发布通道定义在 `quartz-core/src/core/app/selfreg/port.rs`，公开端口契约由 `core::app` 重导出。测试通过 `SelfregPort::test_builder` 创建 `SelfregPortBuilder`，按需配置读取、专注、国策和外部信号处理器；该构造器位于 `selfreg/test_support.rs`，仅在测试或 `test-support` feature 下编译。
+
+纯逻辑接口分为 `decide`（命令校验并产生事件）、`apply`（应用单条事件）、`replay`（按序回放）。数据库线程依次读出输入、纯函数决策、通过 `quartz-data` 的 `SelfregTx` 同事务写入协议与规则变更，提交后发布快照；提交失败时内存状态不变。区域设置与密钥保护由 bin 注入端口。`SelfregDb` 显式提供只读方法和 `read()` 访问器，写入必须在 `immediate` / `transaction` 闭包内取得 `SelfregTx`；它不实现 `Deref` / `DerefMut`。
 
 只读请求经 `SelfregPort` 进入独立查询通道，在数据库线程的只读连接上执行，并批量读取链状态与待裁决详情。`selfreg.page` 一次返回同一已提交版本的活跃链、国策树与库、每日复盘，以及专注和国策历史首页；UI 用各自的 `next` 游标继续调用 `focus.history` 与 `policy.history`。单帧预算与空首页的续页规则见 04 第 6.4 节。
 
@@ -102,6 +106,8 @@ quartz-ui
 监视候选随采集提交屏障进入数据库线程，运行内编号转换为已提交事实 ID 后才能写事件与通知。派生缓存仅在内存中，按最后事件序号与回放版本标识，启动时重建。
 
 ## 5. 数据模型
+
+持久化的主链与预约链整数标识使用 `quartz-types::ChainId(pub i64)`，由 `quartz-protocol::selfreg` 重导出，在存储、核心与界面之间传递；`#[serde(transparent)]` 使其在线协议中仍编码为整数。领域中的对象 UUID 继续使用 `ObjectId`。
 
 `policy_group_created` 原子记录组定义、成员、容错数和树位置，并占用每日加入次数；`policy_group_member_failed` 记录成员未满足的逻辑日；`policy_group_member_relit` 恢复失败成员并占用每日加入次数。重放按记录值恢复组与成员状态。每日加入唯一索引同时覆盖普通点亮、创建组及重新点亮成员；每日最终结算唯一索引同时覆盖普通结算、强化归零与组成员失败。组结算等待所有未失败且未冻结成员提交结果，再按失败数量派生结果。
 

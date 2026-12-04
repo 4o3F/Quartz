@@ -74,6 +74,7 @@ const storageDependencies = [
   "libsqlite3-sys",
 ];
 const platformDependencies = ["windows", "windows-core", "windows-sys"];
+// G1 covers dependency kinds and source references, including the process binary.
 const storageIsolatedCrates = [
   "quartz",
   "quartz-core",
@@ -116,6 +117,7 @@ export function dependencyViolations(metadata: CargoMetadata): string[] {
           } dependency on ${dependency.name} (platform calls belong in quartz)`,
         );
       }
+      // G4 keeps async query scheduling out of the synchronous storage engine.
       if (
         pkg.name === "quartz-data" && dependency.name === "tokio" &&
         dependency.kind === null
@@ -294,7 +296,7 @@ function usePaths(tree: string): string[][] {
   return branch([]);
 }
 
-/** G2: crate roots export contract items rather than foreign module aliases. */
+/** G2: crate roots export contract types rather than foreign modules or globs. */
 function moduleRemappingViolations(path: string, code: string): string[] {
   if (!/^crates\/[^/]+\/src\/(?:lib|main)\.rs$/.test(path)) return [];
   const violations: string[] = [];
@@ -323,7 +325,7 @@ function moduleRemappingViolations(path: string, code: string): string[] {
   return violations;
 }
 
-/** Scan crate boundaries, GPUI-free models and core production IPC references. */
+/** Check source boundaries, GPUI-free models, P3, root facades (G2) and shell size (G3). */
 export function sourceViolations(sources: readonly RustSource[]): string[] {
   const violations: string[] = [];
   const corePrefix = "crates/quartz-core/src/core/";
@@ -457,7 +459,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, P3, G2, G3).",
+    "Architecture checks passed (dependencies, source references, P3, G1–G4).",
   );
 }
 

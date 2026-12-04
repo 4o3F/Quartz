@@ -1,6 +1,6 @@
 # 04 IPC 协议
 
-核心是唯一的服务端，界面与 CLI（以及后续 M5 的 `quartz-host.exe`）均为客户端。所有 wire 消息类型、错误码、操作名与常量以 `crates/quartz-protocol/src/` 为准；本文记录传输与安全边界、协议不变量、角色权限、已实现操作及 M7 新增接口规范。
+核心是唯一的服务端，界面与 CLI（以及 M5 的 `quartz-host.exe`）均为客户端。所有 wire 消息类型、错误码、操作名与常量以 `crates/quartz-protocol/src/` 为准；本文记录传输与安全边界、协议不变量、角色权限、已实现操作及 M7 新增接口规范。
 
 ## 1. 传输
 
@@ -183,6 +183,8 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 
 ### 6.4 自控专注（M7）
 
+服务端将自控读取、专注、国策、外部信号、预览、评估及 toast 转交统一为 `Action::Selfreg { id, call }`，连接层仅持有 `PendingReply::Selfreg`。`quartz-core/src/ipc/selfreg/routing.rs` 通过 `IpcCall` 解码并提交到 `SelfregPort`；`reply.rs` 通过 `PendingCall` 等待类型化回复，并用 `respond::<R: CoreRequest>` 包装响应。
+
 所有协议写请求携带 `request_uuid` 和预期状态版本；创建使用创建哨兵版本。成功回执返回请求 UUID、事件序号与新版本；状态冲突返回 `selfreg_stale`。相同请求重试返回原回执，同 UUID 异业务内容返回 `request_conflict`。读取按对象与事件游标分页，遵守单帧预算；禁用协议时返回 `selfreg_disabled`。
 
 | op | 角色 | 请求与响应 |
@@ -279,7 +281,7 @@ HTTP webhook 监听器留待以后，默认关闭、默认仅绑定 `127.0.0.1`�
 | `control` | `body.op` 指定的界面生命周期控制事件 | 不节流、不合并；对已握手 `ui` 连接隐式发送 |
 | `selfreg`（M7，仅 UI） | 协议启停、状态版本、多链与国策摘要、待裁决及逻辑日结算状态；无密钥或证据原文 | 订阅后立即推完整快照；此后每连接 ≥250 ms，仅保留最新值，不推秒级倒计时 |
 
-**慢客户端与 Outbox 不变量**（实现见 `crates/quartz/src/ipc/outbox.rs`、`registry.rs`）：
+**慢客户端与 Outbox 不变量**（实现见 `crates/quartz-core/src/ipc/outbox.rs`、`registry.rs`）：
 
 - **发送预算**：每个连接固定 1 MiB 总发送预算（含 4 字节帧头、排队帧与正在写出的帧）。
 - **可靠与可覆盖分离**：请求响应与 `control` 共用 FIFO 可靠队列，入队前预留预算；可靠消息超出预算时直接断开该慢连接。`state`、M7 的 `selfreg` 与每个已订阅 `day:` 各自使用未编码的最新值槽，新值覆盖旧值；仅在可靠队列为空时编码发送，并按实际写入完成时刻起算 250 ms / 5 s 间隔，避免恢复后突发补发。
@@ -295,6 +297,8 @@ M7 的 `selfreg` 快照在协议事务提交后发布，携带核心实例 ID �
 - M5 的 `quartz-host.exe` 连接失败即回报 `core_offline` 并退出，由浏览器扩展退避重连（见 05 第 1.3 节）。
 
 ## 9. 测试
+
+线协议快照位于 `quartz-protocol/tests/`，分帧与消息类型测试位于该 crate 的对应模块；会话、自控路由与回复适配测试位于 `quartz-core/src/ipc/`，跨运行时集成测试位于 `quartz-core/src/tests/`。
 
 - **分帧编解码**：边界长度（0 与 1 MiB）、超限拒绝不预分配、短读与半帧、非 UTF-8、深层嵌套 JSON。
 - **身份与权限**：非 Quartz 可执行文件、跨用户/跨会话连接被拒；`cli` 调用非白名单写操作返回 `forbidden`；未知操作先于权限返回 `unknown_op`。

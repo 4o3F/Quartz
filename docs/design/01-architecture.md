@@ -88,7 +88,7 @@ quartz-host.exe（console 子系统，M5，由浏览器启动，不链接 GPUI�
 crates/
 ├─ quartz          exe 入口；CLI、运行时装配与 Windows 平台适配器
 ├─ quartz-core     应用运行时、采集与持久化协调、IPC 服务、托盘与通知决策
-├─ quartz-data     SQLite 存储、迁移、规则存储与只读查询管线
+├─ quartz-data     同步 SQLite 存储、迁移、规则存储与快照查询引擎
 ├─ quartz-dev      开发工具入口：模拟数据生成与查询基准，不随发布包交付
 ├─ quartz-host     独立 Native Messaging 主机（M5），不链接 GPUI
 ├─ quartz-domain   纯逻辑：采集状态机、区间运算、规则匹配、提取、隐私与自控决策
@@ -113,14 +113,23 @@ crates/
 | `quartz-domain`、`quartz-protocol` | 各自只依赖 `quartz-types` |
 | `quartz-types`、`quartz-i18n` | 无工作区 crate 依赖 |
 
+`quartz-core` 公开 `core`、`ipc`、`logging`、`persistence`、`selfreg_external` 五个顶层模块，其余实现模块私有；进程身份、图标端口、托盘绘制与提示、界面状态机等契约从 crate 根重导出。`quartz-data` 在根公开 `query`、`rules`、`store` 门面并重导出数据目录类型；`store` 集中重导出存储类型与错误，`schema`、底层行类型与写连接仅在 crate 内可见。调用方直接导入这些契约，crate 根不再通过模块别名桥接其他 crate 的内部路径。
+
 架构边界与依赖规则：
 
-执行 `deno task architecture` 可检查依赖白名单、源码跨层引用、核心生产模块对 `crate::ipc` 的引用及 UI 模型的 GPUI 隔离，`deno task test` 也会执行这些检查。
+`scripts/architecture.ts` 检查全部依赖种类及平台条件依赖的白名单、源码跨层引用、`quartz-core` 的 Windows API 隔离、UI 模型的 GPUI 隔离，以及核心生产模块禁止引用 `crate::ipc` 的 P3 规则。`deno task architecture` 执行检查，`scripts/architecture_test.ts` 验证守卫及真实工作区，纳入 `deno task test`。
+
+| 守卫 | 约束 |
+|---|---|
+| G1 存储隔离 | 将 `quartz` 纳入存储隔离列表；连同核心、界面、协议、领域和值类型层，禁止直接引用数据库驱动，覆盖测试依赖与测试源码 |
+| G2 crate 门面 | 禁止 `lib.rs` / `main.rs` 顶层通过公开 `use` 重导出其他 Quartz crate 的模块或通配路径；允许契约类型重导出与普通导入 |
+| G3 页面文件大小 | `quartz-ui/src/app/shell/` 下每个 Rust 文件最多 1200 个物理行，递归覆盖子目录，注释、空行、测试与预览代码均计入 |
+| G4 同步数据层 | 禁止 `quartz-data` 的生产依赖引入 `tokio`，查询调度由 `quartz-core` 承担 |
 
 - **纯领域层**：`quartz-domain` 接收外壳传入的时间、配置与信号，以 `decide`、`apply`、`replay` 分离命令决策与事件回放，不依赖 Windows、SQLite 或 GPUI。
 - **函数式核心与 I/O 执行分离（sans-IO）**：采集状态机、规则注册表与截止时间调度器在领域层决策；`quartz-core` 执行应用协调和提交顺序，`quartz-data` 执行数据库操作。查询管线在数据库线程使用只读连接，按批调度。
-- **存储封装**：生产 SQL 与数据库驱动集中在 `quartz-data`；`quartz-core`、`quartz-ui`、`quartz-protocol`、`quartz-domain` 和 `quartz-types` 禁止直接依赖 `diesel`、`diesel_migrations`、`rusqlite` 或 `libsqlite3-sys`。自控通过 `Store::selfreg()` 取得 `SelfregDb`，由 `immediate` 或 `transaction` 闭包提供 `SelfregTx`，不向调用层暴露 `SqliteConnection`。事件、请求回执与判例规则在同一事务提交，成功后发布内存快照。
-- **平台注入**：核心使用的 Win32 调用实现在 `quartz/src/platform/windows/`。bin 装配 `PlatformPorts`，注入区域设置、密钥生成与保护、应用图标提取、自启及浏览器注册等端口；`quartz-core` 不依赖 Windows API crate。
+- **存储封装**：生产 SQL 与数据库驱动集中在 `quartz-data`；`quartz`、`quartz-core`、`quartz-ui`、`quartz-protocol`、`quartz-domain` 和 `quartz-types` 禁止直接依赖 `diesel`、`diesel_migrations`、`rusqlite` 或 `libsqlite3-sys`。自控通过 `Store::selfreg()` 取得 `SelfregDb`，由 `immediate` 或 `transaction` 闭包提供 `SelfregTx`，不向调用层暴露 `SqliteConnection`。事件、请求回执与判例规则在同一事务提交，成功后发布内存快照。
+- **平台注入与条件编译**：`quartz-core`、`quartz-data` 的平台无关模块直接编译；`quartz-ui` 的 `app`、`launch` 与 Windows 错误适配仅在 Windows 编译，模型、格式化、布局等模块在 Windows 或测试构建中编译，公共依赖集中在常规 `[dependencies]`。核心使用的 Win32 调用实现在 `quartz/src/platform/windows/`。bin 装配 `PlatformPorts`，注入区域设置、密钥生成与保护、应用图标提取、自启及浏览器注册等端口；`quartz-core` 不依赖 Windows API crate。
 - **类型边界**：`quartz-domain` 与 `quartz-protocol` 共享叶子值类型，复合领域结构与线协议结构分别定义，以显式 `From` / `TryFrom` 或字段转换连接。`op.rs` 的常量表统一声明操作名、操作族与附加角色；服务端用 `respond::<R: CoreRequest>` 绑定请求与响应类型。跨层转换不经 JSON 编解码往返。
 - **自控服务与聚合**：`Services::selfreg` 独立于写端口，`SelfregPort` 的读写均返回类型化响应；订阅注册表取得类型化快照，经 outbox 的 `watch` 合并推送。`focus.evidence` 在核心汇总裁决证据，`selfreg.page` 返回同一已提交版本的页面快照，续页与帧预算见 04 第 6.4 节。
 - **界面隔离**：`quartz` 通过 `quartz-ui` 入口启动界面。`quartz-ui/src/model/` 不引用 GPUI；规则、自控等交互模型更新状态并返回 `Effect`，页面实体执行异步请求与渲染。`AppShell` 管理标题栏、导航、窗口布局和 `Option<SidePanel>`，各页的 Context、Event 与 host 适配见 07 第 2.6 节。
@@ -130,14 +139,15 @@ crates/
 | crate 与模块 | 职责 |
 |---|---|
 | `quartz::{main, commands}` | CLI 解析、模式分发与命令行适配 |
-| `quartz::platform::windows` | 消息循环、前台解析、观测源、托盘、通知与管道承载 |
+| `quartz::platform::windows` | `CoreProcess` 承载消息循环、平台事件与协调器 Effect；`ui_supervisor::UiProcessSupervisor` 管理界面进程启动、登记、等待、预热与常驻期限 |
 | `quartz-core::core::app::{runtime, workers}` | 核心装配、线程启停与统一关闭路径 |
 | `quartz-core::core::app::coordinator` | 事件驱动的快速标注、自控审阅路由、通知与托盘优先级、跨日清理；输出待执行的 Effect |
 | `quartz-core::core::{foreground, sources}` | 前台事件过滤、系统采样时间转换与会话/空闲处理端口 |
 | `quartz-core::{persistence, core::app::database}` | 采集写入合批、失败缓冲、过载反馈、写请求与查询调度 |
 | `quartz-data::store` | schema 迁移、事务存储、只读连接、版本与备份恢复 |
 | `quartz-data::rules::registry` | 规则注册表外壳：单写者事务执行与不可变快照发布（第 6.2 节） |
-| `quartz-data::query` | 查询通道、分批只读查询、切片聚合、版本摘要与单帧截断 |
+| `quartz-core::persistence::{query_dispatch, query_runner, version_dispatch}` | `query_dispatch` 管理有界查询通道、异步回复与 `Op` JSON 解码；`query_runner` 在数据库线程推进分批查询并交付结果；`version_dispatch` 管理日期订阅与版本摘要发布 |
+| `quartz-data::query` | 同步快照读取、可分批推进的查询任务、切片聚合、版本摘要计算与单帧截断；结果继续使用协议数据类型，不启用 `codec` 或依赖 `tokio` |
 | `quartz-core::ipc` | 会话状态机、授权、订阅注册表、连接 outbox 与 CLI 客户端 |
 
 ## 6. 线程模型
@@ -157,7 +167,11 @@ crates/
    └──── 托盘与 UI 控制命令 ◀──┴─────── StateChanged ─────────┴──▶ I/O 线程（推送）
 ```
 
-只读的设置、分类、数据概况、规则读取/校验和自控查询使用独立的 8 槽查询通道，不占写请求通道；SQLite 读取在数据库线程的 `ReadOnlyStore` 上执行。自启注册表访问经平台端口执行，浏览器注册状态读取后台发布的 `watch` 快照。图标请求按需启动单工作线程，关闭时停止接收并等待该线程退出；日志写入与浏览器注册后台任务也计入资源预算。
+`settings.get` 以 `ReadRequest::SettingsGet` 与分类、数据概况、规则读取/校验、自控查询共用独立的 8 槽查询通道；写通道仅接收写请求。设置从数据库线程的 `ReadOnlyStore` 读取，再合入 `SettingsReadContext` 中的系统区域设置、自启状态与热键注册快照。自启注册表访问经平台端口执行，浏览器注册状态读取后台发布的 `watch` 快照。图标请求按需启动单工作线程，关闭时停止接收并等待该线程退出；日志写入与浏览器注册后台任务也计入资源预算。
+
+快速标注与链切换等平台写操作通过 `CoreRuntime::submit_write` 提交，完成回调向主线程通道发送 `MainCommand::WriteCompleted { kind, succeeded }`，由 `CoreProcess` 交给协调器处理结果。
+
+存储与查询白盒测试位于 `quartz-data` 的单元测试和 `src/tests/`，运行时、持久化协调与 IPC 集成测试位于 `quartz-core/src/tests/` 及对应模块测试中；`quartz` 二进制保留平台与入口测试，测试装配通过 `test-support` 提供的契约完成。
 
 **有界通道与过载不变量：**
 
