@@ -8,7 +8,6 @@ impl ProcessId {
     pub const fn new(value: u32) -> Self {
         Self(value)
     }
-    #[cfg(windows)]
     pub fn raw(self) -> u32 {
         self.0
     }

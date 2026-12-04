@@ -70,7 +70,6 @@ impl DayCalendar {
     }
     /// Returns the UTC start of the logical day `retention` days before the current logical day,
     /// or `None` when titles are kept forever (03 §6).
-    #[cfg(any(windows, test, feature = "test-support"))]
     pub fn retention_cutoff_in_zone(
         now: jiff::Timestamp,
         retention: quartz_protocol::settings::TitleRetention,

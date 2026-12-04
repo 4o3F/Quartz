@@ -15,13 +15,10 @@ pub(crate) use facts::FINALIZE_BATCH_RECORDS;
 pub mod input;
 mod pending_away;
 pub mod pipeline;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub mod progress;
 mod range;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub mod read;
 pub mod selfreg;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub mod selfreg_preview;
 #[cfg(test)]
 mod tests;
@@ -260,7 +257,6 @@ pub struct QueryJob {
     web_read: Option<WebPurpose>,
     #[cfg(test)]
     web_read_batches: usize,
-    #[cfg(any(windows, test, feature = "test-support"))]
     progress: progress::ProgressSink,
     stage: Stage,
 }
@@ -355,7 +351,6 @@ impl QueryJob {
                 web_read,
                 #[cfg(test)]
                 web_read_batches: 0,
-                #[cfg(any(windows, test, feature = "test-support"))]
                 progress: progress::ProgressSink::disabled(),
                 stage: if let Some(read) = prepared.annotations {
                     Stage::Annotations(Box::new(read))
@@ -650,44 +645,38 @@ impl QueryJob {
         })
     }
     /// Attaches a per-request progress sink for UI-initiated multi-day queries.
-    #[cfg(any(windows, test, feature = "test-support"))]
     pub fn with_progress(mut self, progress: progress::ProgressSink) -> Self {
         self.progress = progress;
         self
     }
     fn report_progress(&mut self, done: u32, total: u32) {
-        #[cfg(any(windows, test, feature = "test-support"))]
-        {
-            let groups = self.unclassified.as_ref();
-            let calendar = self.day_walker.as_ref();
-            let versions = &self.versions;
-            let reference_range = quartz_protocol::query::ReferenceRange {
-                start_utc_ms: self.range.start,
-                end_utc_ms: self.range.end,
+        let groups = self.unclassified.as_ref();
+        let calendar = self.day_walker.as_ref();
+        let versions = &self.versions;
+        let reference_range = quartz_protocol::query::ReferenceRange {
+            start_utc_ms: self.range.start,
+            end_utc_ms: self.range.end,
+        };
+        self.progress.report_with(done, total, || {
+            let (groups, calendar) = (groups?, calendar?);
+            let (items, truncated) = groups.partial_items(reference_range, versions).ok()?;
+            let page = quartz_protocol::query::QueryUnclassifiedResponse {
+                time_zone: calendar.time_zone.clone(),
+                day_start_offset_min: calendar.offset.minutes(),
+                reference_range: Some(reference_range),
+                items,
+                versions: versions.clone(),
+                truncated,
             };
-            self.progress.report_with(done, total, || {
-                let (groups, calendar) = (groups?, calendar?);
-                let (items, truncated) = groups.partial_items(reference_range, versions).ok()?;
-                let page = quartz_protocol::query::QueryUnclassifiedResponse {
-                    time_zone: calendar.time_zone.clone(),
-                    day_start_offset_min: calendar.offset.minutes(),
-                    reference_range: Some(reference_range),
-                    items,
-                    versions: versions.clone(),
-                    truncated,
-                };
-                fit_single_list(
-                    page,
-                    QUERY_MAX_RESPONSE_BYTES,
-                    |page| &mut page.items,
-                    |page| page.truncated = true,
-                )
-                .ok()
-                .map(Box::new)
-            });
-        }
-        #[cfg(not(any(windows, test, feature = "test-support")))]
-        let _ = (done, total);
+            fit_single_list(
+                page,
+                QUERY_MAX_RESPONSE_BYTES,
+                |page| &mut page.items,
+                |page| page.truncated = true,
+            )
+            .ok()
+            .map(Box::new)
+        });
     }
     /// The shell services capture writes between these bounded read/sweep turns.
     pub fn advance(&mut self) -> Result<Option<QueryResponse>, RunQueryError> {

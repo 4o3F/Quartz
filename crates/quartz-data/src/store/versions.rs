@@ -122,11 +122,9 @@ impl ReadOnlyStore {
     }
 }
 impl Store {
-    #[cfg(any(windows, test, feature = "test-support"))]
     pub fn query_settings(&mut self) -> Result<QuerySettings, ReadQueryError> {
         Settings::new(&mut self.writer).query_settings()
     }
-    #[cfg(any(windows, test, feature = "test-support"))]
     pub fn range_versions(
         &mut self,
         range: QueryRange,
@@ -144,7 +142,6 @@ impl Store {
             .map(|fact| (fact.key, fact.version))
             .collect())
     }
-    #[cfg(any(windows, test, feature = "test-support"))]
     pub fn version_state(&mut self) -> Result<StoredVersions, ReadQueryError> {
         let settings = self
             .reader
@@ -293,11 +290,9 @@ impl Store {
                 .bump_days(tx.connection, DataSource::Intervals, range)
         })
     }
-    #[cfg(any(windows, test, feature = "test-support"))]
     pub fn has_committed_metadata(&self) -> bool {
         self.pending_effects.metadata.is_some()
     }
-    #[cfg(any(windows, test, feature = "test-support"))]
     pub fn take_committed_versions(&mut self) -> CommittedVersions {
         let effects = std::mem::take(&mut self.pending_effects);
         CommittedVersions {

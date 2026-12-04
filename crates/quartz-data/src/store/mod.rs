@@ -5,7 +5,6 @@ pub(crate) mod browser;
 pub mod capture;
 pub(crate) mod categories;
 pub(crate) mod data;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub(crate) mod diagnostics;
 pub(crate) mod enums;
 pub(crate) mod facts;
@@ -39,7 +38,6 @@ pub use browser::{
 
 pub use categories::{CategoryListing, ExecuteCategoryCommandError, SeedCategoriesError};
 
-#[cfg(any(windows, test, feature = "test-support"))]
 pub use diagnostics::{
     AutostartFailure, DataFailure, DatabaseFailure, RuleFailure, SettingFailure, VersionFailure,
     WriteFailure,
@@ -690,7 +688,6 @@ impl From<rules::LoadRulesError> for ReadRulesError {
     }
 }
 
-#[cfg(any(windows, test, feature = "test-support"))]
 #[derive(Debug, Snafu)]
 pub enum LoadDeviceIdError {
     #[snafu(display("could not persist installation identity"))]
@@ -700,13 +697,11 @@ pub enum LoadDeviceIdError {
         source: settings::AccessSettingError,
     },
 }
-#[cfg(any(windows, test, feature = "test-support"))]
 impl From<diesel::result::Error> for LoadDeviceIdError {
     fn from(source: diesel::result::Error) -> Self {
         Self::Database { source }
     }
 }
-#[cfg(any(windows, test, feature = "test-support"))]
 impl Store {
     /// Bound SQLite lock waits by the current operation or shutdown budget.
     pub fn limit_write_wait(&mut self, remaining: std::time::Duration) {

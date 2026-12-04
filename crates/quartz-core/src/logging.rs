@@ -5,33 +5,25 @@ pub use bootstrap::BootstrapDiagnostic;
 mod filter;
 use filter::filter;
 
-#[cfg(any(windows, test, feature = "test-support"))]
 mod rolling;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub use rolling::FileLogGuard;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub(crate) use rolling::PanicLog;
 
-#[cfg(any(windows, test, feature = "test-support"))]
 use quartz_data::DataDirectory;
 use snafu::Snafu;
 
-#[cfg(any(windows, test, feature = "test-support"))]
 use snafu::ResultExt;
-#[cfg(any(windows, test, feature = "test-support"))]
 use std::{
     fs::{self, File, OpenOptions},
     path::PathBuf,
 };
 
-#[cfg(any(windows, test, feature = "test-support"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogTarget {
     Core,
     Ui,
 }
 
-#[cfg(any(windows, test, feature = "test-support"))]
 impl LogTarget {
     fn file_name(self) -> &'static str {
         match self {
@@ -41,7 +33,6 @@ impl LogTarget {
     }
 }
 
-#[cfg(any(windows, test, feature = "test-support"))]
 impl std::fmt::Display for LogTarget {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -51,7 +42,6 @@ impl std::fmt::Display for LogTarget {
     }
 }
 
-#[cfg(any(windows, test, feature = "test-support"))]
 #[derive(Debug, Snafu)]
 pub enum InitFileLogError {
     #[snafu(display("could not start {target} log writer"))]
@@ -78,7 +68,6 @@ pub enum InitFileLogError {
     },
 }
 
-#[cfg(any(windows, test, feature = "test-support"))]
 impl DataDirectoryLogExt for DataDirectory {
     /// Installs bounded log admission; a dedicated thread writes and rotates files.
     fn init_file_log(&self, target: LogTarget) -> Result<FileLogGuard, InitFileLogError> {
@@ -133,7 +122,6 @@ pub fn init() -> Result<(), InitTracingError> {
 }
 
 /// Logs before unwinding or aborting without including potentially sensitive panic payloads.
-#[cfg(any(windows, test, feature = "test-support"))]
 pub(crate) fn install_core_panic_log(log: PanicLog) {
     std::panic::set_hook(Box::new(move |_info| {
         if let Err(error) = log.record() {
@@ -142,7 +130,6 @@ pub(crate) fn install_core_panic_log(log: PanicLog) {
     }));
 }
 
-#[cfg(any(windows, test, feature = "test-support"))]
 pub trait DataDirectoryLogExt {
     fn init_file_log(&self, target: LogTarget) -> Result<FileLogGuard, InitFileLogError>;
     fn open_file_log(&self, target: LogTarget) -> Result<File, InitFileLogError>;

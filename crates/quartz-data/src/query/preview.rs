@@ -213,7 +213,6 @@ pub struct PreviewJob {
     statistics: BTreeMap<String, wire::rules::RulePreviewStatistics>,
     samples: BTreeMap<SampleOrder, wire::rules::RulePreviewSample>,
     samples_truncated: bool,
-    #[cfg(any(windows, test, feature = "test-support"))]
     progress: super::progress::ProgressSink,
 }
 impl PreviewJob {
@@ -303,7 +302,6 @@ impl PreviewJob {
                     statistics,
                     samples: BTreeMap::new(),
                     samples_truncated: false,
-                    #[cfg(any(windows, test, feature = "test-support"))]
                     progress: super::progress::ProgressSink::disabled(),
                 })
             }
@@ -337,17 +335,13 @@ impl PreviewJob {
             categories: snapshot.categories()?,
         })
     }
-    #[cfg(any(windows, test, feature = "test-support"))]
     /// Attaches the progress sink supplied by the query dispatcher.
     pub fn with_progress(mut self, progress: super::progress::ProgressSink) -> Self {
         self.progress = progress;
         self
     }
     fn report_progress(&mut self, done: u32, total: u32) {
-        #[cfg(any(windows, test, feature = "test-support"))]
         self.progress.report(done, total);
-        #[cfg(not(any(windows, test, feature = "test-support")))]
-        let _ = (done, total);
     }
     pub fn advance(&mut self) -> Result<Option<QueryResponse>, RunQueryError> {
         match std::mem::replace(&mut self.stage, Stage::Complete) {

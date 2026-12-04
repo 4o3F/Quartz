@@ -15,7 +15,6 @@ use crate::core::{
     foreground::CreateForeground,
     sources::{ClockReader, ReadClockError},
 };
-#[cfg(any(windows, test, feature = "test-support"))]
 use crate::logging::DataDirectoryLogExt;
 use quartz_data::{
     DataDirectory,

@@ -1,8 +1,6 @@
 //! Browser Native Messaging host manifest generation and registry management (05 §2.1).
 
-#[cfg(any(windows, test, feature = "test-support"))]
 use std::fs::{self, OpenOptions};
-#[cfg(any(windows, test, feature = "test-support"))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -57,7 +55,6 @@ pub(crate) const FIREFOX_REGISTRY_SUBKEY: &str =
     r"Software\Mozilla\NativeMessagingHosts\dev.4o3f.quartz";
 
 /// Maximum attempts to create a collision-free temporary file in `native-hosts/`.
-#[cfg(any(windows, test, feature = "test-support"))]
 const MAX_TEMP_FILE_ATTEMPTS: usize = 16;
 
 /// Returns the HKCU registry subkey for a browser's Native Messaging host entry.
@@ -204,11 +201,9 @@ pub trait BrowserHostsPort: Send + Sync {
 }
 
 /// Production filesystem backing using `std::fs` with atomic same-directory renames.
-#[cfg(any(windows, test, feature = "test-support"))]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct StdBrowserHostFs;
 
-#[cfg(any(windows, test, feature = "test-support"))]
 impl StdBrowserHostFs {
     fn next_temp_path(target: &Path) -> Result<PathBuf, ManageBrowserHostsError> {
         static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -231,7 +226,6 @@ impl StdBrowserHostFs {
     }
 }
 
-#[cfg(any(windows, test, feature = "test-support"))]
 impl BrowserHostFs for StdBrowserHostFs {
     fn file_presence(&self, path: &Path) -> FilePresence {
         match fs::metadata(path) {
@@ -315,7 +309,6 @@ impl BrowserHostFs for StdBrowserHostFs {
 }
 
 /// Resolves `quartz-host.exe` next to the currently running `quartz.exe`.
-#[cfg(windows)]
 pub fn resolve_host_executable() -> Result<PathBuf, ManageBrowserHostsError> {
     let current = std::env::current_exe()
         .map_err(|source| ManageBrowserHostsError::ResolveCoreExecutable { source })?;

@@ -1,7 +1,6 @@
 //! Resolves the per-user data directory and names its persistent resources.
 
 use snafu::OptionExt;
-#[cfg(any(windows, test, feature = "test-support"))]
 use snafu::ResultExt;
 use snafu::Snafu;
 use std::ffi::OsString;
@@ -11,7 +10,6 @@ use std::path::{Path, PathBuf};
 #[snafu(display("LOCALAPPDATA must name an absolute data directory"))]
 pub struct ResolveDataDirectoryError;
 
-#[cfg(any(windows, test, feature = "test-support"))]
 #[derive(Debug, Snafu)]
 #[snafu(display("could not create data directory"))]
 pub struct CreateDataDirectoryError {
@@ -43,7 +41,6 @@ impl DataDirectory {
     pub fn as_path(&self) -> &Path {
         &self.0
     }
-    #[cfg(any(windows, test, feature = "test-support"))]
     pub fn create(&self) -> Result<(), CreateDataDirectoryError> {
         std::fs::create_dir_all(&self.0).context(CreateDataDirectorySnafu)
     }
@@ -64,7 +61,6 @@ impl DataDirectory {
     pub fn native_hosts(&self) -> PathBuf {
         self.0.join("native-hosts")
     }
-    #[cfg(any(windows, test, feature = "test-support"))]
     pub fn lock_file(&self) -> PathBuf {
         self.0.join("quartz.lock")
     }

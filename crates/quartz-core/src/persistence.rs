@@ -1,17 +1,12 @@
 //! Database-thread persistence shell; all core feedback is returned as values.
 
-#[cfg(any(windows, test, feature = "test-support"))]
 mod categories;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub(crate) mod data;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub(crate) mod diagnostics;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub mod dispatch;
 pub mod query_dispatch;
 pub(crate) mod query_runner;
 mod queue;
-#[cfg(any(windows, test, feature = "test-support"))]
 pub(crate) mod settings;
 pub mod version_dispatch;
 use queue::TransactionPlan;

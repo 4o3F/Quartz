@@ -11,7 +11,6 @@ mod timed;
 mod web;
 mod windows;
 pub use errors::{CaptureColumn, DecodeCaptureRowError, ExecuteCaptureBatchError};
-#[cfg(any(windows, test, feature = "test-support"))]
 pub use recovery::{CaptureStartup, RecoverCaptureError};
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
