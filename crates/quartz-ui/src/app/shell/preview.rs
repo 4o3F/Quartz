@@ -299,7 +299,7 @@ impl AppShell {
         };
         self.preview.scroll = crate::app::preview::initial_scroll_handle(scroll_y);
         self.rules_page().update(cx, |page, cx| {
-            page.prepare_preview(state, self.formatter, self.preview.scroll.clone(), cx)
+            page.prepare_preview(state, self.preview.scroll.clone(), cx)
         });
         let scenario = match state {
             PreviewState::TodayData(scenario) => Some(scenario),
@@ -387,11 +387,13 @@ impl AppShell {
             }
             PreviewState::TodayAnnotations => {
                 self.side_panel = Some(crate::app::shell::side_panel::SidePanel::Annotation);
+                self.sync_panel_context(cx);
                 self.today_page()
                     .update(cx, |page, cx| page.preview_annotations(cx));
             }
             PreviewState::AnnotationEditor => {
                 self.side_panel = Some(crate::app::shell::side_panel::SidePanel::Annotation);
+                self.sync_panel_context(cx);
                 self.today_page()
                     .update(cx, |page, cx| page.preview_annotation_editor(cx));
             }
@@ -405,6 +407,7 @@ impl AppShell {
             }
             PreviewState::ClassifyMenu => {
                 self.side_panel = None;
+                self.sync_panel_context(cx);
                 timeline_overlay = Some(
                     self.today_page()
                         .update(cx, |page, cx| page.configure_classify_menu_preview(cx)),
@@ -413,9 +416,8 @@ impl AppShell {
             PreviewState::Week => {
                 self.rules_page()
                     .update(cx, |page, cx| page.load_fixture_rules_and_categories(cx));
-                let categories = self.categories.read(cx).model().categories().cloned();
                 self.week_screen.update(cx, |page, cx| {
-                    page.preview_ready_week(today, first_weekday, self.formatter, categories, cx)
+                    page.preview_ready_week(today, first_weekday, cx)
                 });
             }
             PreviewState::WeekLoading => {
@@ -424,9 +426,8 @@ impl AppShell {
                 });
             }
             PreviewState::WeekEmpty | PreviewState::WeekError => {
-                let categories = self.categories.read(cx).model().categories().cloned();
                 self.week_screen.update(cx, |page, cx| {
-                    page.preview_unavailable_week(state, today, first_weekday, categories, cx)
+                    page.preview_unavailable_week(state, today, first_weekday, cx)
                 });
             }
             PreviewState::SettingsSaving | PreviewState::SettingsItemFailed => {
@@ -507,14 +508,7 @@ impl AppShell {
         }
 
         self.selfreg_page().update(cx, |page, cx| {
-            page.prepare_preview(
-                state,
-                window,
-                self.preview.scroll.clone(),
-                self.page,
-                self.selfreg_enabled,
-                cx,
-            )
+            page.prepare_preview(state, window, self.preview.scroll.clone(), cx)
         });
 
         self.settings_screen.update(cx, |page, cx| {
@@ -549,9 +543,9 @@ impl AppShell {
             self.settings_screen
                 .update(cx, |page, cx| page.preview_selfreg_catalog(settings, cx));
         }
-        self.selfreg_page().update(cx, |page, cx| {
-            page.preview_snapshot(self.selfreg_enabled, cx)
-        });
+        self.sync_shell_context(cx);
+        self.selfreg_page()
+            .update(cx, |page, cx| page.preview_snapshot(cx));
     }
 }
 

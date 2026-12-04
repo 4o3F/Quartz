@@ -17,19 +17,22 @@ impl SelfRegScreen {
         &self,
         ui: &Widgets<'_>,
         policy: &wire::selfreg::PolicyState,
+        cx: &gpui_kit::App,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let mut chips = div().flex().flex_wrap().gap(ui.metrics.space.xs);
         if policy.definition.strengthenable.is_some() {
             chips = chips.child(ui.chip(
                 ChipTone::Neutral,
-                self.formatter.text_with(
+                shell.formatter.text_with(
                     Msg::PolicyStrengthenLevel,
                     &[Arg::Count.with(&policy.strength.to_string())],
                 ),
             ));
         }
         if policy.group.is_some() {
-            chips = chips.child(ui.chip(ChipTone::Neutral, self.group_caption(policy)));
+            chips = chips.child(ui.chip(ChipTone::Neutral, self.group_caption(policy, cx)));
         }
         let date = self.selfreg.policy_date();
         if let Some(range) = policy
@@ -42,19 +45,22 @@ impl SelfRegScreen {
                 .until
                 .parse::<wire::topic::LocalDate>()
                 .ok()
-                .map(|date| self.formatter.month_day(date))
+                .map(|date| shell.formatter.month_day(date))
                 .unwrap_or_else(|| range.until.clone());
             chips = chips.child(
                 ui.chip(
                     ChipTone::Muted,
-                    self.formatter
+                    shell
+                        .formatter
                         .text_with(Msg::PolicyFreezeFrozenUntil, &[Arg::Value.with(&until)]),
                 ),
             );
         }
         if policy.thaw_on(&date) {
-            chips =
-                chips.child(ui.chip(ChipTone::Accent, self.formatter.text(Msg::PolicyFreezeThaw)));
+            chips = chips.child(ui.chip(
+                ChipTone::Accent,
+                shell.formatter.text(Msg::PolicyFreezeThaw),
+            ));
         }
         chips.into_any_element()
     }
@@ -65,6 +71,8 @@ impl SelfRegScreen {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> Vec<crate::app::widgets::Button> {
+        let shell = self.context.read(cx).clone();
+
         let mut actions = Vec::new();
         if policy.group.is_some() {
             return actions;
@@ -76,7 +84,7 @@ impl SelfRegScreen {
                 ui.button_in_state(
                     "policy-strengthen",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::PolicyStrengthenAction)),
+                    ButtonContent::Label(shell.formatter.text(Msg::PolicyStrengthenAction)),
                     ButtonStyle::Standard,
                     if reason.is_some() || self.selfreg.busy {
                         ControlState::Disabled
@@ -100,6 +108,8 @@ impl SelfRegScreen {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> crate::app::widgets::Button {
+        let shell = self.context.read(cx).clone();
+
         let date = self.selfreg.policy_date();
         let frozen = policy.frozen_on(&date);
         let ended = policy
@@ -110,7 +120,7 @@ impl SelfRegScreen {
         ui.button_in_state(
             "policy-freeze",
             Density::Standard,
-            ButtonContent::Label(self.formatter.text(if ended {
+            ButtonContent::Label(shell.formatter.text(if ended {
                 Msg::PolicyFreezeUnfreezePending
             } else if frozen {
                 Msg::PolicyFreezeUnfreeze
@@ -194,21 +204,35 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
+        let shell = self.context.read(cx).clone();
+
         let PolicyPanel::Freeze(object) = self.selfreg.policies.panel.as_ref()? else {
             return None;
         };
         let from = self.selfreg.policy_date();
         let valid = self.selfreg.freeze_valid();
-        let body = self.policy_freeze_body(ui, &from);
+        let body = self.policy_freeze_body(ui, &from, cx);
         let actions = self.policy_freeze_actions(ui, object.clone(), valid, cx);
         Some(
-            ui.dialog_smoke(ui.dialog(&self.formatter.text(Msg::PolicyFreezeTitle), body, actions))
-                .into_any_element(),
+            ui.dialog_smoke(ui.dialog(
+                &shell.formatter.text(Msg::PolicyFreezeTitle),
+                body,
+                actions,
+            ))
+            .into_any_element(),
         )
     }
-    fn policy_freeze_body(&self, ui: &Widgets<'_>, from: &str) -> gpui_kit::Div {
+    fn policy_freeze_body(
+        &self,
+        ui: &Widgets<'_>,
+        from: &str,
+        cx: &gpui_kit::App,
+    ) -> gpui_kit::Div {
+        let shell = self.context.read(cx).clone();
+
         let mut body = div().flex().flex_col().gap(ui.metrics.space.m).child(
-            self.formatter
+            shell
+                .formatter
                 .text_with(Msg::PolicyFreezeFrom, &[Arg::Value.with(from)]),
         );
         for (input, label) in [
@@ -225,7 +249,7 @@ impl SelfRegScreen {
                 body = body.child(
                     ui.field(
                         FieldOptions {
-                            label: Some(&self.formatter.text(label)),
+                            label: Some(&shell.formatter.text(label)),
                             required: true,
                             ..Default::default()
                         },
@@ -246,7 +270,7 @@ impl SelfRegScreen {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_secondary)
-                .child(self.formatter.text(Msg::PolicyFreezeHelp)),
+                .child(shell.formatter.text(Msg::PolicyFreezeHelp)),
         );
         if let Some(error) = &self.selfreg.page_error {
             body = body.child(
@@ -264,11 +288,13 @@ impl SelfRegScreen {
         valid: bool,
         cx: &Context<Self>,
     ) -> Vec<crate::app::widgets::Button> {
+        let shell = self.context.read(cx).clone();
+
         vec![
             ui.button(
                 "policy-freeze-cancel",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
+                ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.selfreg.busy {
@@ -279,7 +305,7 @@ impl SelfRegScreen {
             ui.button_in_state(
                 "policy-freeze-confirm",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::PolicyFreezeConfirm)),
+                ButtonContent::Label(shell.formatter.text(Msg::PolicyFreezeConfirm)),
                 ButtonStyle::Accent,
                 if valid {
                     ControlState::Rest

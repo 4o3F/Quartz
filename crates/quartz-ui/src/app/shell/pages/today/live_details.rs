@@ -86,8 +86,9 @@ impl LivePanel {
 }
 impl TodayScreen {
     pub(in crate::app::shell) fn cancel_details(&mut self, cx: &mut Context<Self>) {
-        if self.side_panel == Some(crate::app::shell::side_panel::SidePanel::Details) {
-            self.side_panel = None;
+        let shell = self.context.read(cx).clone();
+
+        if shell.panel == Some(crate::app::shell::side_panel::SidePanel::Details) {
             cx.emit(crate::app::shell::pages::today::host::TodayEvent::Panel(
                 None,
             ));
@@ -174,9 +175,11 @@ impl TodayScreen {
         placement: PanelPlacement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let shell = self.context.read(cx).clone();
+
         let body = match &panel.phase {
             DetailPhase::Loading(progress) => {
-                crate::app::shell::progress::query_progress_view(ui, self.formatter, *progress)
+                crate::app::shell::progress::query_progress_view(ui, shell.formatter, *progress)
                     .unwrap_or_else(|| {
                         div().flex().flex_col().gap(ui.metrics.space.m).children(
                             (0..SKELETON_ROWS).map(|_| {
@@ -196,13 +199,13 @@ impl TodayScreen {
                 .child(
                     div()
                         .ramp(ui, Ramp::BodyStrong)
-                        .child(self.formatter.text(Msg::DetailsFailed)),
+                        .child(shell.formatter.text(Msg::DetailsFailed)),
                 )
                 .child(
                     div()
                         .ramp(ui, Ramp::Body)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(if error.is_busy() {
+                        .child(shell.formatter.text(if error.is_busy() {
                             Msg::DayBusy
                         } else {
                             Msg::DetailsFailedMessage
@@ -218,11 +221,11 @@ impl TodayScreen {
                     ui.button(
                         "retry-details",
                         Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
+                        ButtonContent::Label(shell.formatter.text(Msg::RetryDay)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.retry_details(cx))),
                 ),
-            DetailPhase::Ready(data) => self.live_detail_body(ui, measure, panel, data),
+            DetailPhase::Ready(data) => self.live_detail_body(ui, measure, panel, data, cx),
         };
         let header_icon = match &panel.request.target {
             DetailTarget::Document { .. } => IconName::FileText,
@@ -233,9 +236,9 @@ impl TodayScreen {
             },
         };
         let header_text = match &panel.heading {
-            PanelHeading::Intervals => self.formatter.text(Msg::DetailsIntervals),
+            PanelHeading::Intervals => shell.formatter.text(Msg::DetailsIntervals),
             PanelHeading::Text(text) => text.clone(),
-            PanelHeading::HiddenDocument => self.formatter.text(Msg::RankingHiddenDocument),
+            PanelHeading::HiddenDocument => shell.formatter.text(Msg::RankingHiddenDocument),
         };
         let header = ui.panel_head(
             crate::app::widgets::HeaderOptions {
@@ -260,7 +263,7 @@ impl TodayScreen {
                 "details-close",
                 Density::Standard,
                 IconName::Close,
-                self.formatter.text(Msg::SelfregClose),
+                shell.formatter.text(Msg::SelfregClose),
                 crate::app::widgets::ControlState::Rest,
             )
             .on_click(cx.listener(|this, _, window, cx| this.close_side_panel(window, cx))),
@@ -309,7 +312,14 @@ impl TodayScreen {
             None => body.bg(ui.palette.accent_fill),
         }
     }
-    pub(super) fn detail_category(&self, ui: &Widgets<'_>, category: &CategoryDisplay) -> Div {
+    pub(super) fn detail_category(
+        &self,
+        ui: &Widgets<'_>,
+        category: &CategoryDisplay,
+        cx: &gpui_kit::App,
+    ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         div()
             .flex()
             .min_w(px(0.))
@@ -325,7 +335,7 @@ impl TodayScreen {
                 div()
                     .min_w(px(0.))
                     .whitespace_normal()
-                    .child(self.formatter.category_name(&category.name)),
+                    .child(shell.formatter.category_name(&category.name)),
             )
     }
     pub(super) fn live_detail_body(
@@ -334,7 +344,10 @@ impl TodayScreen {
         measure: &crate::app::measure::TextMeasure<'_>,
         panel: &LivePanel,
         data: &LiveDetails,
+        cx: &gpui_kit::App,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let mut body = div().flex().flex_col().gap(ui.metrics.space.l);
         if matches!(panel.request.target, DetailTarget::Segment { .. }) {
             let rows = div().flex().flex_col().gap(ui.metrics.space.s).children(
@@ -355,10 +368,10 @@ impl TodayScreen {
                                 .ramp(ui, Ramp::BodyStrong)
                                 .child(format!(
                                     "{} – {}",
-                                    self.clock_utc(interval.range.start),
-                                    self.clock_utc(interval.range.end)
+                                    self.clock_utc(interval.range.start, cx),
+                                    self.clock_utc(interval.range.end, cx)
                                 ))
-                                .child(self.formatter.detail_duration(interval.duration)),
+                                .child(shell.formatter.detail_duration(interval.duration)),
                         )
                         .children(interval.app.as_ref().map(|app| {
                             div()
@@ -386,7 +399,7 @@ impl TodayScreen {
                                         .flex_1()
                                         .min_w(px(0.))
                                         .whitespace_normal()
-                                        .child(self.formatter.rank_label(domain)),
+                                        .child(shell.formatter.rank_label(domain)),
                                 )
                         }))
                         .children(interval.title.as_ref().map(|title| {
@@ -397,7 +410,7 @@ impl TodayScreen {
                                 .ramp(ui, Ramp::Caption)
                                 .child(title.clone())
                         }))
-                        .child(self.detail_category(ui, &interval.category))
+                        .child(self.detail_category(ui, &interval.category, cx))
                         .child(
                             div()
                                 .ramp(ui, Ramp::Caption)
@@ -405,7 +418,7 @@ impl TodayScreen {
                                 .min_w(px(0.))
                                 .w_full()
                                 .whitespace_normal()
-                                .child(self.formatter.detail_source(&interval.source)),
+                                .child(shell.formatter.detail_source(&interval.source)),
                         )
                 }),
             );
@@ -416,10 +429,11 @@ impl TodayScreen {
                     div()
                         .ramp(ui, Ramp::Body)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::DetailsEmpty))
+                        .child(shell.formatter.text(Msg::DetailsEmpty))
                 } else {
                     rows
                 },
+                cx,
             ));
         }
         if let Some(entity) = &data.entity {
@@ -458,9 +472,9 @@ impl TodayScreen {
                         .as_ref()
                         .is_some_and(|live| day.date == live.snapshot.logical_date)
                     {
-                        self.formatter.text(Msg::DetailsToday)
+                        shell.formatter.text(Msg::DetailsToday)
                     } else {
-                        self.formatter.weekday(day.date.weekday())
+                        shell.formatter.weekday(day.date.weekday())
                     };
                     div()
                         .flex_1()
@@ -476,6 +490,7 @@ impl TodayScreen {
                     div()
                         .child(ui.plot_area().p(ui.metrics.space.s).child(bars))
                         .child(labels),
+                    cx,
                 ),
             );
             let title_max = entity
@@ -487,7 +502,7 @@ impl TodayScreen {
             let durations: Vec<_> = entity
                 .titles
                 .iter()
-                .map(|row| self.formatter.duration(row.duration))
+                .map(|row| shell.formatter.duration(row.duration))
                 .collect();
             let value_width = crate::app::shell::pages::today::details::TITLE_VALUE_RANGE
                 .select(measure.widths(durations.iter().map(String::as_str), Ramp::Caption));
@@ -547,10 +562,11 @@ impl TodayScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::DetailsNoTitles))
+                        .child(shell.formatter.text(Msg::DetailsNoTitles))
                 } else {
                     titles
                 },
+                cx,
             ));
             let rules = div()
                 .flex()
@@ -569,7 +585,7 @@ impl TodayScreen {
                                 .min_w(px(0.))
                                 .w_full()
                                 .whitespace_normal()
-                                .child(self.formatter.rule_label(&rule.label)),
+                                .child(shell.formatter.rule_label(&rule.label)),
                         )
                         .child(
                             div()
@@ -581,7 +597,7 @@ impl TodayScreen {
                                 .whitespace_normal()
                                 .child(rule.identity.as_str().to_owned()),
                         )
-                        .child(self.detail_category(ui, &rule.category))
+                        .child(self.detail_category(ui, &rule.category, cx))
                 }));
             body = body.child(self.section(
                 ui,
@@ -590,10 +606,11 @@ impl TodayScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::DetailsNoRule))
+                        .child(shell.formatter.text(Msg::DetailsNoRule))
                 } else {
                     rules
                 },
+                cx,
             ));
         }
         body

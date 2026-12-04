@@ -3,7 +3,7 @@ use crate::{
     app::{
         shell::{
             AppShell, Page, QueryGenerations,
-            pages::today::{TodayContext, TodayScreen, state::TodayState},
+            pages::today::{TodayScreen, state::TodayState},
             side_panel::SidePanel,
         },
         widgets::Widgets,
@@ -34,6 +34,7 @@ impl TodayHost {
                 let accepted = shell.accept_side_panel_change(Some(panel), cx);
                 if accepted {
                     shell.side_panel = Some(panel);
+                    shell.sync_panel_context(cx);
                 }
                 cx.notify();
                 accepted
@@ -98,10 +99,11 @@ impl TodayLayer {
 impl Render for TodayLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.page.update(cx, |page, cx| {
+            let shared = page.context.read(cx).clone();
             page.sync_annotation_inputs_if_needed(window, cx);
             page.sync_selection_inputs(window, cx);
-            let tokens = page.tokens.clone();
-            let ui = Widgets::new(&tokens, page.mode, page.text_scale);
+            let tokens = shared.tokens.clone();
+            let ui = Widgets::new(&tokens, shared.mode, shared.text_scale);
             if matches!(self.surface, TodaySurface::Panel) {
                 div()
                     .flex()
@@ -114,13 +116,12 @@ impl Render for TodayLayer {
                         .state
                         .range_select
                         .is_some_and(crate::timeline_scale::RangeSelectGesture::is_dragging);
-                let tooltip = (page.active
+                let tooltip = ((page.context.read(cx).page == crate::app::shell::Page::Today)
                     && !suppressed
-                    && page.placement != crate::layout::PanelPlacement::Overlay)
+                    && shared.placement != crate::layout::PanelPlacement::Overlay)
                     .then(|| page.render_tooltip(&ui, cx))
                     .flatten();
-                let menu = page
-                    .active
+                let menu = (page.context.read(cx).page == crate::app::shell::Page::Today)
                     .then(|| page.render_segment_context_menu(&ui, cx))
                     .flatten();
                 div()
@@ -144,7 +145,7 @@ impl AppShell {
     }
     pub(in crate::app::shell) fn new_today(
         state: TodayState,
-        context: TodayContext,
+        context: Entity<crate::app::shell::shell_context::ShellContext>,
         categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
         app_icons: Entity<crate::app::shell::app_icons::AppIcons>,
         cx: &mut Context<Self>,
@@ -185,9 +186,7 @@ impl AppShell {
                 }
                 TodayEvent::Privacy(condition) => this.open_privacy_rule(condition.clone(), cx),
             }
-            let panel = this.side_panel;
-            this.today_page()
-                .update(cx, |page, cx| page.sync_panel(panel, cx));
+            this.sync_panel_context(cx);
             cx.notify();
         })
         .detach();
@@ -245,8 +244,9 @@ impl AppShell {
         app_icons.update(cx, |icons, _| icons.link = Some(link.clone()));
         self.today_page()
             .update(cx, |page, cx| page.connect(link.clone(), snapshot, cx));
+        self.sync_shell_context(cx);
         self.settings_screen.update(cx, |page, cx| {
-            page.connect(link, cx);
+            page.connect(cx);
         });
         match self.page {
             Page::Rules => self.open_rules_page(cx),
@@ -271,7 +271,7 @@ impl AppShell {
             page.observe_recording_snapshot(&snapshot, previous_today != new_today, cx);
         });
         self.today_page()
-            .update(cx, |page, cx| page.state_changed(snapshot, formatter, cx));
+            .update(cx, |page, cx| page.state_changed(snapshot, cx));
         self.on_week_snapshot_changed(previous_today, cx);
         cx.notify();
     }
@@ -283,13 +283,13 @@ impl AppShell {
         self.rules_page().update(cx, |page, _| {
             page.prepare_hide();
         });
-        self.today_page()
-            .update(cx, |page, cx| page.prepare_hide(cx));
+        self.today_page().update(cx, |page, _| page.prepare_hide());
         if matches!(
             self.side_panel,
             Some(SidePanel::Details | SidePanel::SignalSourceCreate)
         ) {
             self.side_panel = None;
+            self.sync_panel_context(cx);
         }
     }
     pub(crate) fn on_shown(&mut self, cx: &mut Context<Self>) {
@@ -351,6 +351,7 @@ impl AppShell {
     pub(in crate::app::shell) fn cancel_details(&mut self, cx: &mut Context<Self>) {
         if self.side_panel == Some(SidePanel::Details) {
             self.side_panel = None;
+            self.sync_panel_context(cx);
         }
         self.today_page()
             .update(cx, |page, cx| page.cancel_details(cx));

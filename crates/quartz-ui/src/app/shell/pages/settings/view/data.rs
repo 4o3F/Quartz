@@ -21,6 +21,8 @@ impl SettingsScreen {
         error: &LoadDataError,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
         ui.card()
@@ -52,13 +54,15 @@ impl SettingsScreen {
                                 div()
                                     .ramp(ui, Ramp::BodyStrong)
                                     .text_color(palette.text_primary)
-                                    .child(self.formatter.text(Msg::SettingsDataLoadFailedTitle)),
+                                    .child(shell.formatter.text(Msg::SettingsDataLoadFailedTitle)),
                             )
                             .child(
                                 div()
                                     .ramp(ui, Ramp::Body)
                                     .text_color(palette.text_secondary)
-                                    .child(self.formatter.text(Msg::SettingsDataLoadFailedMessage)),
+                                    .child(
+                                        shell.formatter.text(Msg::SettingsDataLoadFailedMessage),
+                                    ),
                             )
                             .child(
                                 div()
@@ -72,7 +76,7 @@ impl SettingsScreen {
                         ui.button(
                             "retry-data-info",
                             Density::Standard,
-                            ButtonContent::Label(self.formatter.text(Msg::SettingsRetry)),
+                            ButtonContent::Label(shell.formatter.text(Msg::SettingsRetry)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.retry_data_info(cx))),
                     ),
@@ -110,17 +114,19 @@ impl SettingsScreen {
         info: &DataInfoView,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let copy = info.database_path.clone();
         let open = info.database_path.clone();
         ui.setting(
             SettingOptions {
                 icon: Some(IconName::Database),
-                title: &self.formatter.text(Msg::SettingsDataDbLocationLabel),
+                title: &shell.formatter.text(Msg::SettingsDataDbLocationLabel),
                 mono_description: true,
                 description: Some(&format!(
                     "{} · {}",
                     info.database_path,
-                    self.formatter.bytes(info.database_bytes)
+                    shell.formatter.bytes(info.database_bytes)
                 )),
                 ..Default::default()
             },
@@ -144,7 +150,7 @@ impl SettingsScreen {
                         Density::Compact,
                         ButtonContent::IconLabel(
                             IconName::FolderOpen,
-                            self.formatter.text(Msg::SettingsDataOpenFolder),
+                            shell.formatter.text(Msg::SettingsDataOpenFolder),
                         ),
                     )
                     .on_click(cx.listener(move |_, _, _, _| open_folder(parent_directory(&open)))),
@@ -159,6 +165,8 @@ impl SettingsScreen {
         backup_count: usize,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let data_op = self.settings.data_operation();
@@ -169,21 +177,21 @@ impl SettingsScreen {
                     ui,
                     "settings-backup-now",
                     Density::Standard,
-                    self.formatter.text(Msg::SettingsDataBackupRunning),
+                    shell.formatter.text(Msg::SettingsDataBackupRunning),
                 )
                 .into_any_element(),
             DataOperation::Compacting | DataOperation::Deleting => ui
                 .disabled_button(
                     "settings-backup-now",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::SettingsDataBackupNow)),
+                    ButtonContent::Label(shell.formatter.text(Msg::SettingsDataBackupNow)),
                 )
                 .into_any_element(),
             DataOperation::Idle => ui
                 .button(
                     "settings-backup-now",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::SettingsDataBackupNow)),
+                    ButtonContent::Label(shell.formatter.text(Msg::SettingsDataBackupNow)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.start_manual_backup(cx)))
                 .into_any_element(),
@@ -196,11 +204,11 @@ impl SettingsScreen {
             } else {
                 Msg::SettingsDataBackupFailed
             };
-            self.render_inline_error(ui, msg, error)
+            self.render_inline_error(ui, msg, error, cx)
         });
 
         let zone = self.backup_time_zone();
-        let hour_cycle = self.hour_cycle;
+        let hour_cycle = shell.hour_cycle;
 
         let latest = backups
             .first()
@@ -210,16 +218,17 @@ impl SettingsScreen {
                     .ok()?
                     .to_zoned_datetime(zone.clone());
                 let timestamp =
-                    self.formatter
+                    shell
+                        .formatter
                         .backup_timestamp(entry.created_utc_ms, zone, hour_cycle)?;
                 let (_, clock) = timestamp.split_once(' ')?;
                 Some(format!(
                     "{} {clock}",
-                    self.formatter.month_day(local.date())
+                    shell.formatter.month_day(local.date())
                 ))
             })
-            .unwrap_or_else(|| self.formatter.text(Msg::SettingsDataBackupEmpty));
-        let summary = self.formatter.text_with(
+            .unwrap_or_else(|| shell.formatter.text(Msg::SettingsDataBackupEmpty));
+        let summary = shell.formatter.text_with(
             Msg::SettingsBackupSummary,
             &[
                 Arg::Count.with(&backup_count.to_string()),
@@ -230,7 +239,7 @@ impl SettingsScreen {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(palette.text_tertiary)
-                .child(self.formatter.text(Msg::SettingsDataBackupEmpty))
+                .child(shell.formatter.text(Msg::SettingsDataBackupEmpty))
                 .into_any_element()
         } else {
             div()
@@ -239,12 +248,13 @@ impl SettingsScreen {
                 .w_full()
                 .bg(palette.fill_card_secondary)
                 .children(backups.iter().enumerate().map(|(index, entry)| {
-                    let kind_text = self.formatter.text(match entry.kind {
+                    let kind_text = shell.formatter.text(match entry.kind {
                         wire::data::BackupKind::Manual => Msg::SettingsDataBackupKindManual,
                         wire::data::BackupKind::Migration => Msg::SettingsDataBackupKindMigration,
                     });
                     let timestamp = zone.as_ref().and_then(|zone| {
-                        self.formatter
+                        shell
+                            .formatter
                             .backup_timestamp(entry.created_utc_ms, zone, hour_cycle)
                             .and_then(|text| text.split_once('-').map(|(_, rest)| rest.to_owned()))
                     });
@@ -290,7 +300,7 @@ impl SettingsScreen {
                                     .ramp(ui, Ramp::Caption)
                                     .tabular_figures()
                                     .text_color(palette.text_secondary)
-                                    .child(self.formatter.bytes(entry.bytes)),
+                                    .child(shell.formatter.bytes(entry.bytes)),
                             )
                             .children(timestamp.map(|text| {
                                 div()
@@ -335,8 +345,11 @@ impl SettingsScreen {
                             })),
                         )
                         .into_any_element(),
-                    RowIndent::TopLevel,
-                    RowDivider::None,
+                    RowLayout {
+                        indent: RowIndent::TopLevel,
+                        divider: RowDivider::None,
+                    },
+                    cx,
                 ),
             )
             .children(backup_error)
@@ -350,6 +363,8 @@ impl SettingsScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let palette = ui.palette;
         let data_op = self.settings.data_operation();
 
@@ -359,21 +374,21 @@ impl SettingsScreen {
                     ui,
                     "settings-compact-db",
                     Density::Standard,
-                    self.formatter.text(Msg::SettingsDataCompactRunning),
+                    shell.formatter.text(Msg::SettingsDataCompactRunning),
                 )
                 .into_any_element(),
             DataOperation::BackingUp | DataOperation::Deleting => ui
                 .disabled_button(
                     "settings-compact-db",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::SettingsDataCompactAction)),
+                    ButtonContent::Label(shell.formatter.text(Msg::SettingsDataCompactAction)),
                 )
                 .into_any_element(),
             DataOperation::Idle => ui
                 .button(
                     "settings-compact-db",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::SettingsDataCompactAction)),
+                    ButtonContent::Label(shell.formatter.text(Msg::SettingsDataCompactAction)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.start_database_compact(cx)))
                 .into_any_element(),
@@ -382,14 +397,14 @@ impl SettingsScreen {
         let notice: Option<AnyElement> = match self.settings.compact_notice() {
             CompactNotice::None => None,
             CompactNotice::Succeeded(response) => {
-                let before = self.formatter.bytes(response.before_bytes);
-                let after = self.formatter.bytes(response.after_bytes);
+                let before = shell.formatter.bytes(response.before_bytes);
+                let after = shell.formatter.bytes(response.after_bytes);
                 Some(
                     div()
                         .ramp(ui, Ramp::Body)
                         .tabular_figures()
                         .text_color(palette.text_secondary)
-                        .child(self.formatter.text_with(
+                        .child(shell.formatter.text_with(
                             Msg::SettingsDataCompactSuccess,
                             &[Arg::Start.with(&before), Arg::End.with(&after)],
                         ))
@@ -397,7 +412,7 @@ impl SettingsScreen {
                 )
             }
             CompactNotice::Failed(error) => Some(
-                self.render_inline_error(ui, Msg::SettingsDataCompactFailed, error)
+                self.render_inline_error(ui, Msg::SettingsDataCompactFailed, error, cx)
                     .into_any_element(),
             ),
         };
@@ -410,10 +425,13 @@ impl SettingsScreen {
             .child(self.render_setting_row(
                 ui,
                 Msg::SettingsDataCompactTitle,
-                self.formatter.text(Msg::SettingsDataCompactDescription),
+                shell.formatter.text(Msg::SettingsDataCompactDescription),
                 compact_button,
-                RowIndent::TopLevel,
-                RowDivider::None,
+                RowLayout {
+                    indent: RowIndent::TopLevel,
+                    divider: RowDivider::None,
+                },
+                cx,
             ))
             .children(notice)
     }
@@ -423,11 +441,13 @@ impl SettingsScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let today = self.today;
+        let today = shell.today;
         let yesterday = max_deletable_date(today);
-        let first_weekday = self.first_weekday;
+        let first_weekday = shell.first_weekday;
         let data_op = self.settings.data_operation();
         let busy = data_op.is_busy();
         let can_pick = first_weekday.is_some() && yesterday.is_some() && !busy;
@@ -439,7 +459,7 @@ impl SettingsScreen {
             ui,
             DeleteDateFieldSpec {
                 field: DeleteDateField::Start,
-                label: self.formatter.text(Msg::SettingsDataDeleteStartLabel),
+                label: shell.formatter.text(Msg::SettingsDataDeleteStartLabel),
                 selected: self.settings.delete_start(),
                 enabled: can_pick,
                 today,
@@ -453,7 +473,7 @@ impl SettingsScreen {
             ui,
             DeleteDateFieldSpec {
                 field: DeleteDateField::End,
-                label: self.formatter.text(Msg::SettingsDataDeleteEndLabel),
+                label: shell.formatter.text(Msg::SettingsDataDeleteEndLabel),
                 selected: self.settings.delete_end(),
                 enabled: can_pick,
                 today,
@@ -468,7 +488,7 @@ impl SettingsScreen {
                 ui,
                 "settings-delete-range",
                 Density::Standard,
-                self.formatter.text(Msg::SettingsDataDeleteRunning),
+                shell.formatter.text(Msg::SettingsDataDeleteRunning),
             )
             .into_any_element()
         } else if validation.is_ok() && !busy && !confirm_open {
@@ -477,7 +497,7 @@ impl SettingsScreen {
                 Density::Standard,
                 ButtonContent::IconLabel(
                     IconName::Trash,
-                    self.formatter.text(Msg::SettingsDataDeleteAction),
+                    shell.formatter.text(Msg::SettingsDataDeleteAction),
                 ),
             )
             .on_click(cx.listener(|this, _, _, cx| this.request_delete_range(cx)))
@@ -488,7 +508,7 @@ impl SettingsScreen {
                 Density::Standard,
                 ButtonContent::IconLabel(
                     IconName::Trash,
-                    self.formatter.text(Msg::SettingsDataDeleteAction),
+                    shell.formatter.text(Msg::SettingsDataDeleteAction),
                 ),
             )
             .into_any_element()
@@ -500,7 +520,7 @@ impl SettingsScreen {
                     .ramp(ui, Ramp::Caption)
                     .tabular_figures()
                     .text_color(palette.text_secondary)
-                    .child(self.formatter.text_with(
+                    .child(shell.formatter.text_with(
                         Msg::SettingsDataDeleteSpanDays,
                         &[Arg::Count.with(&validated.days.to_string())],
                     ))
@@ -511,21 +531,21 @@ impl SettingsScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.status_critical)
-                    .child(self.formatter.text(Msg::SettingsDataDeleteValidationOrder))
+                    .child(shell.formatter.text(Msg::SettingsDataDeleteValidationOrder))
                     .into_any_element(),
             ),
             Err(ValidateDeleteRangeError::EndAfterYesterday) => Some(
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.status_critical)
-                    .child(self.formatter.text(Msg::SettingsDataDeleteValidationToday))
+                    .child(shell.formatter.text(Msg::SettingsDataDeleteValidationToday))
                     .into_any_element(),
             ),
             Err(ValidateDeleteRangeError::ExceedsMaxSpan) => Some(
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.status_critical)
-                    .child(self.formatter.text_with(
+                    .child(shell.formatter.text_with(
                         Msg::SettingsDataDeleteValidationSpan,
                         &[Arg::Count.with(&MAX_DELETE_RANGE_DAYS.to_string())],
                     ))
@@ -540,7 +560,7 @@ impl SettingsScreen {
                     .ramp(ui, Ramp::Body)
                     .tabular_figures()
                     .text_color(palette.text_secondary)
-                    .child(self.formatter.deleted_foreground_summary(*deleted_ms))
+                    .child(shell.formatter.deleted_foreground_summary(*deleted_ms))
                     .into_any_element(),
             ),
             DeleteNotice::Failed(error) => {
@@ -550,7 +570,10 @@ impl SettingsScreen {
                     } else {
                         Msg::SettingsDataDeleteFailed
                     };
-                Some(self.render_inline_error(ui, msg, error).into_any_element())
+                Some(
+                    self.render_inline_error(ui, msg, error, cx)
+                        .into_any_element(),
+                )
             }
         };
 
@@ -562,7 +585,7 @@ impl SettingsScreen {
             .child(
                 ui.setting(
                     SettingOptions {
-                        title: &self.formatter.text(Msg::SettingsDataDeleteTitle),
+                        title: &shell.formatter.text(Msg::SettingsDataDeleteTitle),
                         ..Default::default()
                     },
                     div()
@@ -586,6 +609,8 @@ impl SettingsScreen {
         spec: DeleteDateFieldSpec,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let field = spec.field;
         let id = match field {
             DeleteDateField::Start => "settings-delete-start",
@@ -594,7 +619,7 @@ impl SettingsScreen {
         let value_text = spec
             .selected
             .map(|date| date.to_string())
-            .unwrap_or_else(|| self.formatter.text(Msg::SettingsDataDeletePickDate));
+            .unwrap_or_else(|| shell.formatter.text(Msg::SettingsDataDeletePickDate));
         let content = ButtonContent::Label(value_text);
         let button = if spec.enabled {
             ui.button(id, Density::Standard, content)
@@ -618,7 +643,7 @@ impl SettingsScreen {
             .filter(|open| open.field == field)
             .and_then(|open| {
                 Some(crate::app::shell::calendar::render_calendar_popover(
-                    self.formatter,
+                    shell.formatter,
                     ui,
                     CalendarPopover {
                         month: open.month,

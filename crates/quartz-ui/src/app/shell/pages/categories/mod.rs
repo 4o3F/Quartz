@@ -42,7 +42,6 @@ mod preview;
 
 #[derive(Debug)]
 pub(in crate::app::shell) enum CategoryEvent {
-    Changed,
     Panel(bool),
 }
 impl EventEmitter<CategoryEvent> for CategoryStore {}
@@ -53,7 +52,7 @@ enum CategoryMenu {
         position: gpui_kit::Point<gpui_kit::Pixels>,
     },
 }
-/// Shared category catalog, requests and editor. Both pages observe this entity.
+/// Shared category catalog, requests and editor. Pages observe this entity.
 #[derive(Debug)]
 pub(in crate::app::shell) struct CategoryStore {
     model: Categories,
@@ -93,20 +92,23 @@ impl CategoryStore {
         }
     }
 
-    pub(in crate::app::shell) fn new(formatter: Formatter, cx: &mut Context<Self>) -> Self {
+    pub(in crate::app::shell) fn new(
+        context: &crate::app::shell::shell_context::ShellContext,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             model: Categories::new(),
             category_name_focused: false,
             category_name_input: None,
             category_drag_gap: None,
             menu: None,
-            formatter,
-            tokens: crate::app::system_theme::SystemTheme::tokens(cx),
-            mode: cx.theme().mode,
+            formatter: context.formatter,
+            tokens: context.tokens.clone(),
+            mode: context.mode,
             text_scale: crate::text_scale::TextScale::UNSCALED,
             arrangement: ChartArrangement::Stacked,
-            link: None,
-            active: false,
+            link: context.link.clone(),
+            active: context.page == crate::app::shell::Page::Rules,
             panel_focus: cx.focus_handle(),
             hovered_category: None,
         }
@@ -354,14 +356,12 @@ impl CategoryStore {
                 generation,
                 Err(LoadDataError::from(RequestCoreError::Disconnected)),
             );
-            cx.emit(CategoryEvent::Changed);
             return;
         };
         cx.spawn(async move |this, cx| {
             let result = link.list_categories().await;
             let _ = this.update(cx, |this, cx| {
                 this.model.apply_categories_loaded(generation, result);
-                cx.emit(CategoryEvent::Changed);
                 cx.notify();
             });
         })
@@ -369,7 +369,6 @@ impl CategoryStore {
     }
 
     fn run_effect(&mut self, effect: CategoryEffect, cx: &mut Context<Self>) {
-        cx.emit(CategoryEvent::Changed);
         match effect {
             CategoryEffect::None => {}
             CategoryEffect::LoadCategories { generation } => {

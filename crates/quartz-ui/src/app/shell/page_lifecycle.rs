@@ -10,23 +10,29 @@ pub(super) enum LeaveOutcome {
     BlockAndPrompt,
 }
 
-/// Values shared with page bodies and the separately rendered page surfaces.
-#[derive(Debug)]
-pub(super) struct PageFrame {
-    pub(super) formatter: crate::format::Formatter,
-    pub(super) tokens: std::rc::Rc<crate::app::tokens::Tokens>,
-    pub(super) text_scale: crate::text_scale::TextScale,
-    pub(super) mode: gpui_kit::component::ThemeMode,
-    pub(super) today: quartz_protocol::topic::LocalDate,
-    pub(super) first_weekday: Option<jiff::civil::Weekday>,
-    pub(super) hour_cycle: Option<quartz_protocol::state::HourCycle>,
-    pub(super) page: Page,
-    pub(super) panel: Option<super::side_panel::SidePanel>,
-    pub(super) placement: crate::layout::PanelPlacement,
-    pub(super) arrangement: crate::layout::ChartArrangement,
-    pub(super) focus_two_columns: bool,
-    pub(super) categories: Option<crate::model::CategoryCatalog>,
-    pub(super) link: Option<crate::link::Link>,
+/// A busy self-regulation write blocks navigation; a dirty form blocks leaving its page.
+pub(super) fn selfreg_leave_outcome(
+    page: &crate::model::selfreg::chains::SelfRegPage,
+    dirty: bool,
+    target: Page,
+) -> LeaveOutcome {
+    if page.busy || (target != Page::SelfReg && dirty) {
+        LeaveOutcome::BlockAndPrompt
+    } else {
+        LeaveOutcome::Allow
+    }
+}
+
+pub(super) fn selfreg_panel_can_close(
+    page: &crate::model::selfreg::chains::SelfRegPage,
+    panel: Option<super::side_panel::SidePanel>,
+) -> bool {
+    use super::side_panel::SidePanel;
+    !page.busy
+        || !matches!(
+            panel,
+            Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
+        )
 }
 
 // Each arm supplies the page's own GPUI context to the same inherent method call.
@@ -45,47 +51,6 @@ macro_rules! dispatch_page {
 }
 
 impl AppShell {
-    pub(super) fn sync_page_contexts(
-        &mut self,
-        placement: crate::layout::PanelPlacement,
-        arrangement: crate::layout::ChartArrangement,
-        focus_two_columns: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.sync_selfreg_data_context(cx);
-        let frame = PageFrame {
-            formatter: self.formatter,
-            tokens: crate::app::system_theme::SystemTheme::tokens(cx),
-            text_scale: self.text_scale.current(),
-            mode: {
-                use gpui_kit::component::ActiveTheme as _;
-                cx.theme().mode
-            },
-            today: self.current_logical_today(cx),
-            first_weekday: self.effective_first_weekday(cx),
-            hour_cycle: self
-                .day_snapshot(cx)
-                .and_then(|snapshot| snapshot.locale.as_ref())
-                .map(|locale| locale.hour_cycle),
-            page: self.page,
-            panel: self.side_panel,
-            placement,
-            arrangement,
-            focus_two_columns,
-            categories: self.categories.read(cx).model().categories().cloned(),
-            link: self.live_link(cx),
-        };
-        for page in [
-            Page::Today,
-            Page::Settings,
-            Page::Week,
-            Page::Rules,
-            Page::SelfReg,
-        ] {
-            dispatch_page!(self, page, cx, |screen, cx| screen.sync_context(&frame, cx));
-        }
-    }
-
     pub(super) fn page_element(&mut self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         dispatch_page!(self, self.page, cx, |_page, cx| cx
             .entity()
@@ -93,9 +58,7 @@ impl AppShell {
     }
 
     pub(super) fn activate_page(&mut self, cx: &mut Context<Self>) {
-        self.sync_rules_data_context(cx);
-        self.sync_week_context(cx);
-        self.sync_selfreg_data_context(cx);
+        self.sync_shell_context(cx);
         dispatch_page!(self, self.page, cx, |page, cx| page.activate(cx));
     }
 
@@ -125,5 +88,64 @@ impl AppShell {
         }
         dispatch_page!(self, self.page, cx, |page, cx| page
             .handle_page_key(event, window, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::side_panel::SidePanel;
+    use super::*;
+    use crate::model::selfreg::chains::SelfRegPage;
+
+    #[test]
+    fn dirty_forms_block_leaving_and_busy_writes_also_block_reselecting() {
+        let mut page = SelfRegPage::default();
+        assert_eq!(
+            selfreg_leave_outcome(&page, false, Page::Today),
+            LeaveOutcome::Allow
+        );
+        assert_eq!(
+            selfreg_leave_outcome(&page, true, Page::Settings),
+            LeaveOutcome::BlockAndPrompt
+        );
+        assert_eq!(
+            selfreg_leave_outcome(&page, true, Page::SelfReg),
+            LeaveOutcome::Allow
+        );
+        page.busy = true;
+        for target in [
+            Page::Today,
+            Page::Week,
+            Page::Rules,
+            Page::SelfReg,
+            Page::Settings,
+        ] {
+            assert_eq!(
+                selfreg_leave_outcome(&page, false, target),
+                LeaveOutcome::BlockAndPrompt
+            );
+            assert_eq!(
+                selfreg_leave_outcome(&page, true, target),
+                LeaveOutcome::BlockAndPrompt
+            );
+        }
+    }
+
+    #[test]
+    fn busy_selfreg_panels_cannot_close_or_be_replaced() {
+        let mut page = SelfRegPage::default();
+        for panel in [
+            SidePanel::SelfregForm,
+            SidePanel::Adjudication,
+            SidePanel::PolicySettle,
+        ] {
+            assert!(selfreg_panel_can_close(&page, Some(panel)));
+            page.busy = true;
+            assert!(!selfreg_panel_can_close(&page, Some(panel)));
+            page.busy = false;
+        }
+        page.busy = true;
+        assert!(selfreg_panel_can_close(&page, None));
+        assert!(selfreg_panel_can_close(&page, Some(SidePanel::Details)));
     }
 }

@@ -6,7 +6,9 @@ impl crate::app::shell::pages::settings::SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let name = self
+        let shell = self.context.read(cx).clone();
+
+        let name = shell
             .formatter
             .text(crate::format::preview::Msg::SampleFocusPhoneSource.into());
         if let Some(input) = &self.selfreg_inputs.name {

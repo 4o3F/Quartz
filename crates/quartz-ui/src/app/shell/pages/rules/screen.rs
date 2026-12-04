@@ -3,139 +3,59 @@
 #[cfg(feature = "preview")]
 use gpui_kit::ScrollHandle;
 use gpui_kit::{
-    Context, FocusHandle, IntoElement, ParentElement as _, Render, Styled as _, Window,
-    component::ThemeMode, div,
-};
-use quartz_protocol::topic::LocalDate;
-
-use crate::{
-    app::{
-        shell::{Page, pages::rules::state::RulesState},
-        tokens::Tokens,
-        widgets::Widgets,
-    },
-    format::Formatter,
-    layout::{ChartArrangement, PanelPlacement},
-    link::Link,
-    text_scale::TextScale,
+    Context, FocusHandle, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
 };
 
-#[derive(Debug)]
-pub(in crate::app::shell) struct RulesContext {
-    pub(in crate::app::shell) formatter: Formatter,
-    pub(in crate::app::shell) tokens: std::rc::Rc<Tokens>,
-    pub(in crate::app::shell) text_scale: TextScale,
-    pub(in crate::app::shell) today: LocalDate,
-    pub(in crate::app::shell) mode: ThemeMode,
-}
+use crate::app::{
+    shell::{Page, pages::rules::state::RulesState},
+    widgets::Widgets,
+};
 
 #[derive(Debug)]
 pub(crate) struct RulesScreen {
+    pub(in crate::app::shell) context:
+        gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
     pub(super) state: RulesState,
     pub(super) categories: gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
     pub(super) app_icons: gpui_kit::Entity<crate::app::shell::app_icons::AppIcons>,
-    pub(super) formatter: Formatter,
-    pub(super) tokens: std::rc::Rc<Tokens>,
-    pub(super) text_scale: TextScale,
-    pub(super) today: LocalDate,
-    pub(super) mode: ThemeMode,
-    pub(super) active: bool,
-    pub(super) arrangement: ChartArrangement,
-    pub(super) placement: PanelPlacement,
-    pub(super) link: Option<Link>,
+
     pub(super) focus: FocusHandle,
     #[cfg(feature = "preview")]
     pub(super) preview_scroll: Option<ScrollHandle>,
 }
 
 impl RulesScreen {
-    pub(in crate::app::shell) fn sync_context(
-        &mut self,
-        frame: &crate::app::shell::page_lifecycle::PageFrame,
-        cx: &mut gpui_kit::Context<Self>,
-    ) {
-        let active = frame.page == crate::app::shell::Page::Rules;
-
-        let changed = !std::rc::Rc::ptr_eq(&self.tokens, &frame.tokens)
-            || self.mode != frame.mode
-            || self.active != active
-            || self.formatter != frame.formatter
-            || self.text_scale != frame.text_scale
-            || self.today != frame.today
-            || self.arrangement != frame.arrangement
-            || self.placement != frame.placement;
-        self.tokens = frame.tokens.clone();
-        self.mode = frame.mode;
-        self.active = active;
-        self.formatter = frame.formatter;
-        self.text_scale = frame.text_scale;
-        self.today = frame.today;
-        self.arrangement = frame.arrangement;
-        self.placement = frame.placement;
-        self.categories.update(cx, |store, cx| {
-            store.sync_layout(frame.text_scale, frame.arrangement, cx);
-            store.sync_context(frame.formatter, frame.link.clone(), active, cx)
-        });
-        self.link = frame.link.clone();
-        if changed {
-            cx.notify();
-        }
-    }
-
     pub(in crate::app::shell) fn new(
-        context: RulesContext,
+        context: gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
         app_icons: gpui_kit::Entity<crate::app::shell::app_icons::AppIcons>,
         categories: gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.observe(&context, |_, context, cx| {
+            if crate::app::shell::shell_context::should_refresh_page(
+                context.read(cx).page,
+                crate::app::shell::Page::Rules,
+            ) {
+                cx.notify();
+            }
+        })
+        .detach();
+
         cx.observe(&categories, |_, _, cx| cx.notify()).detach();
         cx.observe(&app_icons, |_, _, cx| cx.notify()).detach();
         Self {
+            context,
             state: RulesState::new(),
             categories,
             app_icons,
-            formatter: context.formatter,
-            tokens: context.tokens,
-            text_scale: context.text_scale,
-            today: context.today,
-            mode: context.mode,
-            active: false,
-            arrangement: ChartArrangement::Stacked,
-            placement: PanelPlacement::Closed,
-            link: None,
+
             focus: cx.focus_handle(),
             #[cfg(feature = "preview")]
             preview_scroll: None,
         }
     }
 
-    pub(in crate::app::shell) fn sync_data_context(
-        &mut self,
-        today: LocalDate,
-        formatter: Formatter,
-        link: Option<Link>,
-        current_page: Page,
-    ) {
-        self.today = today;
-        self.formatter = formatter;
-        self.link = link;
-        self.active = current_page == Page::Rules;
-    }
-
-    pub(in crate::app::shell) fn sync_day_context(
-        &mut self,
-        today: LocalDate,
-        current_page: Page,
-        date: LocalDate,
-        cx: &mut Context<Self>,
-    ) {
-        self.today = today;
-        self.active = current_page == Page::Rules;
-        self.on_day_changed(date, cx);
-    }
-
     pub(in crate::app::shell) fn activate(&mut self, cx: &mut gpui_kit::Context<Self>) {
-        self.active = true;
         self.open_rules_page(cx);
     }
 
@@ -164,7 +84,6 @@ impl RulesScreen {
                 store.close_panel(cx);
             });
         }
-        self.active = false;
         cx.notify();
     }
 
@@ -179,11 +98,13 @@ impl RulesScreen {
 
 impl Render for RulesScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shell = self.context.read(cx).clone();
+
         self.sync_rule_editor_inputs_if_needed(window, cx);
         self.sync_rule_import_input_if_needed(window, cx);
         self.sync_unclassified_search_input_if_needed(window, cx);
-        let tokens = self.tokens.clone();
-        let ui = Widgets::new(&tokens, self.mode, self.text_scale);
+        let tokens = shell.tokens.clone();
+        let ui = Widgets::new(&tokens, shell.mode, shell.text_scale);
         div()
             .flex()
             .flex_col()

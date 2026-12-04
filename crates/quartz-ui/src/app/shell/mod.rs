@@ -10,6 +10,7 @@ mod pages;
 #[cfg(feature = "preview")]
 mod preview;
 mod progress;
+mod shell_context;
 mod side_panel;
 mod synced_input;
 
@@ -189,6 +190,7 @@ impl OpenDetails {
 pub(crate) struct AppShell {
     #[cfg(feature = "preview")]
     preview: preview::ShellPreview,
+    context: Entity<shell_context::ShellContext>,
     today_layers: crate::app::shell::pages::today::host::TodayLayers,
     formatter: Formatter,
     tokens: Rc<Tokens>,
@@ -224,61 +226,35 @@ impl AppShell {
         let side_panel = today_state
             .has_details()
             .then_some(side_panel::SidePanel::Details);
-        let (settings_screen, settings_layers) = Self::new_settings(
-            crate::app::shell::pages::settings::SettingsContext {
-                formatter: init.formatter,
-                tokens: init.tokens.clone(),
-                text_scale: init.text_scale.current(),
-                today: today_state.date(),
-                first_weekday: None,
-                hour_cycle: None,
-                mode: cx.theme().mode,
-            },
-            cx,
-        );
-        let week_screen = Self::new_week(
-            crate::app::shell::pages::week::WeekContext {
-                formatter: init.formatter,
-                tokens: init.tokens.clone(),
-                text_scale: init.text_scale.current(),
-                today: today_state.date(),
-                first_weekday: None,
-                mode: cx.theme().mode,
-            },
-            cx,
-        );
+        let context = cx.new(|cx| shell_context::ShellContext {
+            formatter: init.formatter,
+            tokens: init.tokens.clone(),
+            text_scale: init.text_scale.current(),
+            mode: cx.theme().mode,
+            today: today_state.date(),
+            first_weekday: None,
+            hour_cycle: None,
+            page: init.page,
+            panel: side_panel,
+            placement: PanelPlacement::Closed,
+            arrangement: crate::layout::ChartArrangement::Stacked,
+            focus_two_columns: false,
+            enabled: None,
+            link: None,
+        });
         let app_icons = cx.new(app_icons::AppIcons::new);
-        let categories = cx
-            .new(|cx| crate::app::shell::pages::categories::CategoryStore::new(init.formatter, cx));
-        let rules_layers = Self::new_rules(
-            crate::app::shell::pages::rules::RulesContext {
-                formatter: init.formatter,
-                tokens: init.tokens.clone(),
-                text_scale: init.text_scale.current(),
-                today: today_state.date(),
-                mode: cx.theme().mode,
-            },
-            app_icons.clone(),
-            categories.clone(),
-            cx,
-        );
-        let selfreg_layers = Self::new_selfreg(
-            crate::app::shell::pages::selfreg::SelfRegContext {
-                formatter: init.formatter,
-                tokens: init.tokens.clone(),
-                text_scale: init.text_scale.current(),
-                mode: cx.theme().mode,
-            },
-            cx,
-        );
+        let initial_context = context.read(cx).clone();
+        let categories = cx.new(|cx| {
+            crate::app::shell::pages::categories::CategoryStore::new(&initial_context, cx)
+        });
+        let (settings_screen, settings_layers) = Self::new_settings(context.clone(), cx);
+        let week_screen = Self::new_week(context.clone(), categories.clone(), cx);
+        let rules_layers =
+            Self::new_rules(context.clone(), app_icons.clone(), categories.clone(), cx);
+        let selfreg_layers = Self::new_selfreg(context.clone(), categories.clone(), cx);
         let today_layers = Self::new_today(
             today_state,
-            crate::app::shell::pages::today::TodayContext {
-                formatter: init.formatter,
-                tokens: init.tokens.clone(),
-                text_scale: init.text_scale.current(),
-                mode: cx.theme().mode,
-            },
+            context.clone(),
             categories.clone(),
             app_icons,
             cx,
@@ -286,6 +262,7 @@ impl AppShell {
         Self {
             #[cfg(feature = "preview")]
             preview: Default::default(),
+            context,
             today_layers,
             formatter: init.formatter,
             tokens: init.tokens,
@@ -392,7 +369,7 @@ impl Render for AppShell {
         let focus_two_columns =
             layout.effective_width(width, ui.text_scale.for_gpui(), &ui.metrics.shell_sizes())
                 >= 640.;
-        self.sync_page_contexts(layout.panel, arrangement, focus_two_columns, cx);
+        self.sync_shell_layout(layout.panel, arrangement, focus_two_columns, cx);
         let page = self.page_element(cx);
         use side_panel::SidePanel;
         let panel = self.side_panel.map(|panel| match panel {

@@ -42,6 +42,7 @@ impl TodayScreen {
         measure: &TextMeasure<'_>,
         geometry: &PlotGeometry,
         layer: &LayerCx<'_>,
+        cx: &gpui_kit::App,
     ) -> Div {
         let view = self.state.view();
         let mut intervals = Vec::new();
@@ -58,7 +59,7 @@ impl TodayScreen {
                 MainBlock::Active { category, .. } => {
                     ui.category_mark(body, self.state.day.category(*category).color)
                 }
-                MainBlock::State(state) => self.state_block(ui, measure, body, state, pixels),
+                MainBlock::State(state) => self.state_block(ui, measure, body, state, pixels, cx),
             };
             let tile = tile(("main-block", index), pixels)
                 .child(body)
@@ -107,7 +108,10 @@ impl TodayScreen {
         body: Div,
         state: &StateBlock,
         block: PixelPlacement,
+        cx: &gpui_kit::App,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let palette = ui.palette;
         let metrics = ui.metrics;
         let body = match state.kind {
@@ -120,9 +124,9 @@ impl TodayScreen {
             }
             StateKind::Locked | StateKind::Sleep | StateKind::CoreStopped => {
                 let label = if state.kind == StateKind::Locked {
-                    self.formatter.text(Msg::TimelineLocked)
+                    shell.formatter.text(Msg::TimelineLocked)
                 } else {
-                    self.formatter.state_name(state.kind)
+                    shell.formatter.state_name(state.kind)
                 };
                 ui.block_text(
                     body.bg(palette.fill_subtle_hover),
@@ -133,12 +137,12 @@ impl TodayScreen {
                 .italic()
             }
             kind @ (StateKind::NoForeground | StateKind::Excluded | StateKind::CollectionGap) => {
-                let name = self.formatter.state_name(kind);
-                let full = self.formatter.text_with(
+                let name = shell.formatter.state_name(kind);
+                let full = shell.formatter.text_with(
                     Msg::TimelineStateLabel,
                     &[
                         Arg::State.with(&name),
-                        Arg::Duration.with(&self.formatter.duration(state.span.duration())),
+                        Arg::Duration.with(&shell.formatter.duration(state.span.duration())),
                     ],
                 );
                 ui.block_text(
@@ -191,12 +195,13 @@ impl TodayScreen {
     pub(in crate::app::shell::pages::today) fn lane_row(
         &self,
         ui: &Widgets<'_>,
-        _measure: &TextMeasure<'_>,
+        measure: &TextMeasure<'_>,
         view: View,
         geometry: &PlotGeometry,
         lane: &Lane,
         layer: &LayerCx<'_>,
     ) -> Div {
+        let cx = layer.app;
         let mut intervals = Vec::new();
         for segment in self.state.day.lane_segments(lane) {
             let Some(placement) = view.place(segment.span) else {
@@ -262,10 +267,11 @@ impl TodayScreen {
             let target = HoverTarget::MainBlock(state.span.start());
             let body = self.state_block(
                 ui,
-                _measure,
+                measure,
                 block_body(ui, self.block_hover(target), pixels),
                 state,
                 pixels,
+                cx,
             );
             intervals.push(Interval {
                 placement: pixels,
@@ -355,6 +361,8 @@ impl TodayScreen {
         segment: &Segment,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let p = ui.palette;
         let app = self.state.day.app(segment.app);
         let category = self.state.day.category(segment.category);
@@ -386,7 +394,7 @@ impl TodayScreen {
                             .ramp(ui, Ramp::Caption)
                             .text_color(p.text_secondary)
                             .tabular_figures()
-                            .child(self.formatter.duration(segment.duration())),
+                            .child(shell.formatter.duration(segment.duration())),
                     ),
             )
             .children(segment.domain.as_deref().map(|domain| {
@@ -402,7 +410,7 @@ impl TodayScreen {
                             .flex_1()
                             .min_w(px(0.))
                             .whitespace_normal()
-                            .child(self.formatter.rank_label(&domain_label(domain))),
+                            .child(shell.formatter.rank_label(&domain_label(domain))),
                     )
             }))
             .children(segment.visible_title().map(|title| {
@@ -419,8 +427,8 @@ impl TodayScreen {
                     .tabular_figures()
                     .child(format!(
                         "{} – {}",
-                        self.clock_label(segment.span.start()),
-                        self.clock_label(segment.span.end())
+                        self.clock_label(segment.span.start(), cx),
+                        self.clock_label(segment.span.end(), cx)
                     )),
             )
             .child(
@@ -437,8 +445,8 @@ impl TodayScreen {
                     .ramp(ui, Ramp::Caption)
                     .text_color(p.text_secondary)
                     .child(ui.category_mark(ui.swatch(p.category(category.color)), category.color))
-                    .child(self.formatter.category_name(&category.name))
-                    .child(self.formatter.classification(
+                    .child(shell.formatter.category_name(&category.name))
+                    .child(shell.formatter.classification(
                         &self.state.day,
                         &segment.source,
                         SourceText::WithCategory(&category.name),
@@ -452,6 +460,8 @@ impl TodayScreen {
         block: &MainBlock,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         if matches!(block, MainBlock::Active { .. })
             && let Some(segment) = self
                 .state
@@ -464,24 +474,27 @@ impl TodayScreen {
             return self.segment_tooltip(ui, segment, cx);
         }
         let head = match block {
-            MainBlock::Active { category, .. } => self.category_chip(ui, *category),
+            MainBlock::Active { category, .. } => self.category_chip(ui, *category, cx),
             MainBlock::State(state) => div()
                 .ramp(ui, Ramp::BodyStrong)
-                .child(self.formatter.state_name(state.kind)),
+                .child(shell.formatter.state_name(state.kind)),
         };
         div()
             .flex()
             .flex_col()
             .gap(ui.metrics.space.xs)
             .child(head)
-            .child(self.span_row(ui, block.span()))
+            .child(self.span_row(ui, block.span(), cx))
     }
 
     pub(in crate::app::shell::pages::today) fn span_row(
         &self,
         ui: &Widgets<'_>,
         span: TimeSpan,
+        cx: &gpui_kit::App,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         div()
             .flex()
             .flex_row()
@@ -490,9 +503,9 @@ impl TodayScreen {
             .text_color(ui.palette.text_primary)
             .child(format!(
                 "{} – {}",
-                self.clock_label(span.start()),
-                self.clock_label(span.end())
+                self.clock_label(span.start(), cx),
+                self.clock_label(span.end(), cx)
             ))
-            .child(self.formatter.duration(span.duration()))
+            .child(shell.formatter.duration(span.duration()))
     }
 }

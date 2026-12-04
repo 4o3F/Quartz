@@ -32,7 +32,7 @@ impl AdjudicationView {
         self.copy = None;
     }
 }
-impl<Focus> SelfRegScreen<Focus> {
+impl SelfRegScreen {
     pub(in crate::app::shell) fn observe_toast_feedback(
         &mut self,
         feedback: Option<wire::selfreg::ToastFeedback>,
@@ -58,14 +58,16 @@ impl SelfRegScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.enabled.is_some() && !self.selfreg_visible() {
+        let shell = self.context.read(cx).clone();
+
+        if shell.enabled.is_some() && !self.selfreg_visible(cx) {
             self.adjudication = AdjudicationView::default();
-            if self.side_panel == Some(crate::app::shell::side_panel::SidePanel::Adjudication) {
+            if shell.panel == Some(crate::app::shell::side_panel::SidePanel::Adjudication) {
                 self.set_panel(None, cx);
             }
             return;
         }
-        if !self.selfreg_visible() {
+        if !self.selfreg_visible(cx) {
             return;
         }
         if !self.selfreg.busy {
@@ -76,7 +78,7 @@ impl SelfRegScreen {
                 self.load_adjudication(Target::Local(target), cx);
             }
         }
-        if self.side_panel == Some(crate::app::shell::side_panel::SidePanel::Adjudication)
+        if shell.panel == Some(crate::app::shell::side_panel::SidePanel::Adjudication)
             && self.adjudication.focus_pending
         {
             window.focus(&self.panel_focus, cx);
@@ -87,7 +89,7 @@ impl SelfRegScreen {
         {
             let input = cx.new(|cx| {
                 TextareaState::new(window, cx)
-                    .placeholder(self.formatter.text(Msg::AdjudicateTextPlaceholder))
+                    .placeholder(shell.formatter.text(Msg::AdjudicateTextPlaceholder))
             });
             cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -128,7 +130,9 @@ impl SelfRegScreen {
         }
     }
     fn load_adjudication(&mut self, target: Target, cx: &mut Context<Self>) {
-        if !self.selfreg.busy && self.link.is_some() {
+        let shell = self.context.read(cx).clone();
+
+        if !self.selfreg.busy && shell.link.is_some() {
             cx.emit(crate::app::shell::pages::selfreg::host::SelfRegEvent::Review(target));
         }
     }
@@ -151,10 +155,12 @@ impl SelfRegScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         let Some(text) = self
             .adjudication
             .state
-            .begin_copy(&self.formatter.text(Msg::AdjudicateMyNeed))
+            .begin_copy(&shell.formatter.text(Msg::AdjudicateMyNeed))
         else {
             return;
         };
@@ -177,6 +183,8 @@ impl SelfRegScreen {
     }
 
     fn run_adjudication_effect(&mut self, effect: Effect, cx: &mut Context<Self>) {
+        let shell = self.context.read(cx).clone();
+
         match effect {
             Effect::None => {}
             Effect::CancelExpiry => self.adjudication.expiry = None,
@@ -207,7 +215,7 @@ impl SelfRegScreen {
                 self.open_selfreg_page(cx);
             }
             Effect::Load(load) => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     return;
                 };
                 cx.spawn(async move |this, cx| {
@@ -219,7 +227,7 @@ impl SelfRegScreen {
                         None => Ok(None),
                     };
                     let _ = this.update(cx, |this, cx| {
-                        if !this.selfreg_visible() {
+                        if !this.selfreg_visible(cx) {
                             return;
                         }
                         let new_id = if matches!(&result, Ok(Some(_))) {
@@ -240,7 +248,7 @@ impl SelfRegScreen {
                 .detach();
             }
             Effect::Preview(load) => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     return;
                 };
                 cx.spawn(async move |this, cx| {
@@ -255,7 +263,7 @@ impl SelfRegScreen {
                 .detach();
             }
             Effect::SendWrite { generation, write } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     return;
                 };
                 cx.spawn(async move |this, cx| {
@@ -280,7 +288,9 @@ impl SelfRegScreen {
     }
 
     fn request_review_preview(&mut self, cx: &mut Context<Self>) {
-        if self.link.is_none() {
+        let shell = self.context.read(cx).clone();
+
+        if shell.link.is_none() {
             return;
         }
         let effect = self
@@ -308,13 +318,15 @@ impl SelfRegScreen {
     }
 
     fn submit_review(&mut self, cx: &mut Context<Self>) {
-        if !self.selfreg_write_ready() {
+        let shell = self.context.read(cx).clone();
+
+        if !self.selfreg_write_ready(cx) {
             return;
         }
         let Some(uuid) = crate::app::shell::pages::selfreg::view::request_uuid() else {
             return;
         };
-        let connection = if self.link.is_some() {
+        let connection = if shell.link.is_some() {
             PageConnection::Available
         } else {
             PageConnection::Unavailable

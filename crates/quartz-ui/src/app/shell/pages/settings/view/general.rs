@@ -7,6 +7,8 @@ impl SettingsScreen {
         values: &SettingsValues,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let saving = self.settings.save_activity() == SaveActivity::Saving;
         let mut card = ui.card().flex().flex_col().w_full().overflow_hidden();
         for (id, message, description, on, change, sub) in [
@@ -57,7 +59,7 @@ impl SettingsScreen {
             {
                 continue;
             }
-            let label = self.formatter.text(if on {
+            let label = shell.formatter.text(if on {
                 Msg::SettingsOn
             } else {
                 Msg::SettingsOff
@@ -100,19 +102,22 @@ impl SettingsScreen {
                     ui,
                     message,
                     description
-                        .map(|message| self.formatter.text(message))
+                        .map(|message| shell.formatter.text(message))
                         .unwrap_or_default(),
                     control.into_any_element(),
-                    if sub {
-                        RowIndent::Nested
-                    } else {
-                        RowIndent::TopLevel
+                    RowLayout {
+                        indent: if sub {
+                            RowIndent::Nested
+                        } else {
+                            RowIndent::TopLevel
+                        },
+                        divider: if id == "settings-autostart" {
+                            RowDivider::None
+                        } else {
+                            RowDivider::Top
+                        },
                     },
-                    if id == "settings-autostart" {
-                        RowDivider::None
-                    } else {
-                        RowDivider::Top
-                    },
+                    cx,
                 ),
             );
         }
@@ -122,7 +127,7 @@ impl SettingsScreen {
                 self.render_select_control(
                     ui,
                     "settings-language-select",
-                    self.formatter.text(Msg::SettingsLanguageLabel),
+                    shell.formatter.text(Msg::SettingsLanguageLabel),
                     self.settings_selects.state.language.as_ref(),
                     self.settings.save_activity(),
                 ),
@@ -132,7 +137,7 @@ impl SettingsScreen {
                 self.render_select_control(
                     ui,
                     "settings-hour-cycle-select",
-                    self.formatter.text(Msg::SettingsHourCycleLabel),
+                    shell.formatter.text(Msg::SettingsHourCycleLabel),
                     self.settings_selects.state.hour_cycle.as_ref(),
                     self.settings.save_activity(),
                 ),
@@ -142,7 +147,7 @@ impl SettingsScreen {
                 self.render_select_control(
                     ui,
                     "settings-first-weekday-select",
-                    self.formatter.text(Msg::SettingsFirstWeekdayLabel),
+                    shell.formatter.text(Msg::SettingsFirstWeekdayLabel),
                     self.settings_selects.state.first_weekday.as_ref(),
                     self.settings.save_activity(),
                 ),
@@ -153,8 +158,11 @@ impl SettingsScreen {
                 label,
                 String::new(),
                 control,
-                RowIndent::TopLevel,
-                RowDivider::Top,
+                RowLayout {
+                    indent: RowIndent::TopLevel,
+                    divider: RowDivider::Top,
+                },
+                cx,
             ));
         }
         card.into_any_element()
@@ -163,16 +171,18 @@ impl SettingsScreen {
     pub(in crate::app::shell::pages::settings) fn render_recording_card(
         &self,
         ui: &Widgets<'_>,
-        _cx: &Context<Self>,
+        cx: &Context<Self>,
     ) -> AnyElement {
-        let label = self.formatter.text(Msg::SettingsTitleRetentionLabel);
+        let shell = self.context.read(cx).clone();
+
+        let label = shell.formatter.text(Msg::SettingsTitleRetentionLabel);
         ui.card()
             .w_full()
             .overflow_hidden()
             .child(self.render_setting_row(
                 ui,
                 Msg::SettingsTitleRetentionLabel,
-                self.formatter.text(Msg::SettingsTitleRetentionDescription),
+                shell.formatter.text(Msg::SettingsTitleRetentionDescription),
                 self.render_select_control(
                     ui,
                     "settings-title-retention-select",
@@ -180,8 +190,11 @@ impl SettingsScreen {
                     self.settings_selects.state.retention.as_ref(),
                     self.settings.save_activity(),
                 ),
-                RowIndent::TopLevel,
-                RowDivider::None,
+                RowLayout {
+                    indent: RowIndent::TopLevel,
+                    divider: RowDivider::None,
+                },
+                cx,
             ))
             .into_any_element()
     }

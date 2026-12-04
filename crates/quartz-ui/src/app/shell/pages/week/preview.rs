@@ -1,11 +1,15 @@
 use crate::app::shell::preview::*;
 
-impl<Focus> WeekScreen<Focus> {
+impl WeekScreen {
     pub(in crate::app::shell) fn configure_week_preview(
         &mut self,
         today: wire::topic::LocalDate,
         first_weekday: jiff::civil::Weekday,
+        categories: Option<&crate::model::CategoryCatalog>,
+        cx: &gpui_kit::App,
     ) {
+        let shell = self.context.read(cx).clone();
+
         let WeekEffect::Query {
             week_start,
             generation,
@@ -19,7 +23,7 @@ impl<Focus> WeekScreen<Focus> {
             week_start,
             today,
             Ok(fixture_week_range_response(week_start)),
-            self.categories.as_ref(),
+            categories,
         );
         debug_assert_eq!(follow_up, WeekEffect::None);
         if let Some(data) = self.week.preview_data_mut() {
@@ -83,7 +87,8 @@ impl<Focus> WeekScreen<Focus> {
             for category in &mut data.categories {
                 if category.name == crate::model::CategoryName::Custom("浏览".into()) {
                     category.name = crate::model::CategoryName::Custom(
-                        self.formatter
+                        shell
+                            .formatter
                             .text(crate::format::preview::Msg::PreviewCategoryBrowsing.into()),
                     );
                 }
@@ -96,6 +101,7 @@ impl<Focus> WeekScreen<Focus> {
         today: wire::topic::LocalDate,
         first_weekday: jiff::civil::Weekday,
         empty: bool,
+        categories: Option<&crate::model::CategoryCatalog>,
     ) {
         let _ = self.week.open(today, first_weekday);
         let effect = if empty {
@@ -118,13 +124,9 @@ impl<Focus> WeekScreen<Focus> {
         } else {
             Err(LoadDataError::from(crate::link::RequestCoreError::Timeout))
         };
-        let _ = self.week.apply_loaded(
-            generation,
-            week_start,
-            today,
-            result,
-            self.categories.as_ref(),
-        );
+        let _ = self
+            .week
+            .apply_loaded(generation, week_start, today, result, categories);
         if !empty {
             self.week
                 .set_failure_total(std::time::Duration::from_secs((32 * 60 + 3) * 60));
@@ -154,13 +156,15 @@ impl WeekScreen {
         &mut self,
         today: wire::topic::LocalDate,
         first_weekday: jiff::civil::Weekday,
-        formatter: Formatter,
-        categories: Option<crate::model::CategoryCatalog>,
         cx: &mut Context<Self>,
     ) {
-        self.formatter = formatter;
-        self.categories = categories;
-        self.configure_week_preview(today, first_weekday);
+        let categories = self.categories.clone();
+        self.configure_week_preview(
+            today,
+            first_weekday,
+            categories.read(cx).model().categories(),
+            cx,
+        );
         cx.notify();
     }
 }
@@ -183,14 +187,14 @@ impl WeekScreen {
         state: PreviewState,
         today: wire::topic::LocalDate,
         first_weekday: jiff::civil::Weekday,
-        categories: Option<crate::model::CategoryCatalog>,
         cx: &mut Context<Self>,
     ) {
-        self.categories = categories;
+        let categories = self.categories.clone();
         self.configure_week_unavailable_preview(
             today,
             first_weekday,
             state == PreviewState::WeekEmpty,
+            categories.read(cx).model().categories(),
         );
         cx.notify();
     }

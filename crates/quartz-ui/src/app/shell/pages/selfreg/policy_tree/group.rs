@@ -16,12 +16,15 @@ impl SelfRegScreen {
     pub(in crate::app::shell) fn group_caption(
         &self,
         policy: &wire::selfreg::PolicyState,
+        cx: &gpui_kit::App,
     ) -> String {
+        let shell = self.context.read(cx).clone();
+
         policy
             .group
             .as_ref()
             .map(|group| {
-                self.formatter.text_with(
+                shell.formatter.text_with(
                     Msg::PolicyGroupCaption,
                     &[
                         Arg::Count.with(
@@ -42,6 +45,7 @@ impl SelfRegScreen {
         &self,
         ui: &Widgets<'_>,
         row: &wire::selfreg::PolicyTreeRow,
+        cx: &gpui_kit::App,
     ) -> AnyElement {
         let policy = &row.policy;
         let mut list = div()
@@ -66,7 +70,7 @@ impl SelfRegScreen {
                         .gap(ui.metrics.space.s)
                         .py(ui.metrics.space.xxs)
                         .child(member.definition.name.clone())
-                        .child(self.group_member_status(ui, member)),
+                        .child(self.group_member_status(ui, member, cx)),
                 );
             }
         }
@@ -76,22 +80,25 @@ impl SelfRegScreen {
         &self,
         ui: &Widgets<'_>,
         member: &wire::selfreg::PolicyState,
+        cx: &gpui_kit::App,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let date = self.selfreg.policy_date();
         let (tone, label) = if member.failed {
             (
                 ChipTone::Outline,
-                self.formatter.text(Msg::PolicyGroupFailed),
+                shell.formatter.text(Msg::PolicyGroupFailed),
             )
         } else if member.frozen_on(&date) {
             (
                 ChipTone::Muted,
-                self.formatter.text(Msg::PolicyFreezeFrozen),
+                shell.formatter.text(Msg::PolicyFreezeFrozen),
             )
         } else if member.strength > 0 {
             (
                 ChipTone::Neutral,
-                self.formatter.text_with(
+                shell.formatter.text_with(
                     Msg::PolicyStrengthenLevel,
                     &[Arg::Count.with(&member.strength.to_string())],
                 ),
@@ -100,7 +107,7 @@ impl SelfRegScreen {
             let satisfied = self.selfreg.group_member_satisfied(member);
             (
                 ChipTone::Neutral,
-                self.formatter.text(if satisfied {
+                shell.formatter.text(if satisfied {
                     Msg::SelfregSatisfied
                 } else {
                     Msg::PolicyTodayPending
@@ -156,6 +163,8 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
+        let shell = self.context.read(cx).clone();
+
         let input = self.selfreg_view.group_name_input.as_ref()?;
         let valid = self.selfreg.policies.group_valid();
         let enabled = valid && !self.selfreg.busy && !self.selfreg.policies.lit_today;
@@ -163,7 +172,7 @@ impl SelfRegScreen {
             .flex()
             .flex_col()
             .gap(ui.metrics.space.s)
-            .child(self.formatter.text(Msg::PolicyGroupName))
+            .child(shell.formatter.text(Msg::PolicyGroupName))
             .child(
                 ui.input(
                     "group-name",
@@ -175,7 +184,7 @@ impl SelfRegScreen {
                         .disabled(self.selfreg.busy),
                 ),
             )
-            .child(self.formatter.text(Msg::PolicyGroupMembers));
+            .child(shell.formatter.text(Msg::PolicyGroupMembers));
         body = body.child(self.render_group_member_picker(ui, cx));
         body = body.child(self.group_tolerance_stepper(ui, cx));
         if self.selfreg.policies.lit_today || !valid {
@@ -183,7 +192,7 @@ impl SelfRegScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(if self.selfreg.policies.lit_today {
+                    .child(shell.formatter.text(if self.selfreg.policies.lit_today {
                         Msg::PolicyJoinReason
                     } else {
                         Msg::PolicyGroupValid
@@ -197,7 +206,7 @@ impl SelfRegScreen {
             ui.button(
                 "group-cancel",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
+                ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.selfreg.busy {
@@ -208,7 +217,7 @@ impl SelfRegScreen {
             ui.button_in_state(
                 "group-create",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::PolicyGroupCreate)),
+                ButtonContent::Label(shell.formatter.text(Msg::PolicyGroupCreate)),
                 ButtonStyle::Accent,
                 if enabled {
                     ControlState::Rest
@@ -224,7 +233,7 @@ impl SelfRegScreen {
         ];
         Some(
             ui.dialog_smoke(ui.dialog(
-                &self.formatter.text(Msg::PolicyGroupDialogTitle),
+                &shell.formatter.text(Msg::PolicyGroupDialogTitle),
                 body,
                 actions,
             ))
@@ -262,12 +271,14 @@ impl SelfRegScreen {
         list
     }
     fn group_tolerance_stepper(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> gpui_kit::Div {
+        let shell = self.context.read(cx).clone();
+
         let mut row =
             div()
                 .flex()
                 .items_center()
                 .gap(ui.metrics.space.s)
-                .child(self.formatter.text_with(
+                .child(shell.formatter.text_with(
                     Msg::PolicyGroupTolerance,
                     &[Arg::Count.with(&self.selfreg.policies.group_tolerance.to_string())],
                 ));

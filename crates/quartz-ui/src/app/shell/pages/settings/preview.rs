@@ -6,11 +6,15 @@ impl crate::app::shell::pages::settings::SettingsScreen {
         resident: wire::settings::ResidentEnabled,
         first_day_of_week: wire::state::Weekday,
         autostart: wire::settings::AutostartEnabled,
+        cx: &gpui_kit::App,
     ) {
+        let shell = self.context.read(cx).clone();
+
         let crate::model::SettingsEffect::LoadSettings { generation } = self.settings.open() else {
             unreachable!("opening SettingsPage emits LoadSettings");
         };
-        let ui_language = if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
+        let ui_language = if shell.formatter.language() == quartz_i18n::Language::SimplifiedChinese
+        {
             wire::state::UiLanguage::SimplifiedChinese
         } else {
             wire::state::UiLanguage::English
@@ -83,6 +87,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             wire::settings::ResidentEnabled::Disabled,
             first_day_of_week,
             wire::settings::AutostartEnabled::Disabled,
+            cx,
         );
         let effect = self
             .settings
@@ -117,6 +122,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             wire::settings::ResidentEnabled::Disabled,
             first_day_of_week,
             wire::settings::AutostartEnabled::Enabled,
+            cx,
         );
         let _ = self
             .settings
@@ -140,6 +146,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             wire::settings::ResidentEnabled::Disabled,
             first_day_of_week,
             wire::settings::AutostartEnabled::Enabled,
+            cx,
         );
         *settings_section = SettingsPreviewSection::Selfreg;
         if state == PreviewState::SettingsHotkeyRecording {
@@ -194,6 +201,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             wire::settings::ResidentEnabled::Disabled,
             first_day_of_week,
             wire::settings::AutostartEnabled::Enabled,
+            cx,
         );
 
         cx.notify();
@@ -210,6 +218,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             wire::settings::ResidentEnabled::Disabled,
             first_day_of_week,
             wire::settings::AutostartEnabled::Enabled,
+            cx,
         );
 
         cx.notify();
@@ -228,6 +237,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             wire::settings::ResidentEnabled::Disabled,
             first_day_of_week,
             wire::settings::AutostartEnabled::Enabled,
+            cx,
         );
         self.settings
             .set_delete_start(jiff::civil::date(2026, 11, 10), today);
@@ -251,6 +261,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             wire::settings::ResidentEnabled::Disabled,
             first_day_of_week,
             wire::settings::AutostartEnabled::Enabled,
+            cx,
         );
         let delete_start = jiff::civil::date(2026, 11, 10);
         let delete_end = jiff::civil::date(2026, 11, 14);
@@ -274,6 +285,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             wire::settings::ResidentEnabled::Disabled,
             first_day_of_week,
             wire::settings::AutostartEnabled::Enabled,
+            cx,
         );
         *settings_section = SettingsPreviewSection::Browser;
 
@@ -292,6 +304,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             wire::settings::ResidentEnabled::Disabled,
             first_day_of_week,
             wire::settings::AutostartEnabled::Enabled,
+            cx,
         );
         *settings_section = SettingsPreviewSection::About;
 

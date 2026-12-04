@@ -15,23 +15,15 @@ use crate::{
 
 /// SelfReg page state, effects and independently rendered view.
 #[derive(Debug)]
-pub(in crate::app::shell) struct SelfRegScreen<Focus = gpui_kit::FocusHandle> {
-    pub(super) formatter: crate::format::Formatter,
-    pub(super) tokens: std::rc::Rc<crate::app::tokens::Tokens>,
-    pub(super) text_scale: crate::text_scale::TextScale,
-    pub(super) mode: gpui_kit::component::ThemeMode,
-    focus: Focus,
-    pub(super) panel_focus: Focus,
-    pub(super) active: bool,
-    pub(super) enabled: Option<bool>,
-    pub(super) link: Option<crate::link::Link>,
-    pub(super) hour_cycle: Option<quartz_protocol::state::HourCycle>,
-    pub(super) categories: Option<crate::model::CategoryCatalog>,
-    pub(super) arrangement: crate::layout::ChartArrangement,
-    pub(super) focus_two_columns: bool,
-    pub(super) placement: crate::layout::PanelPlacement,
-    /// Current host selection, supplied by the shell before rendering or dispatching actions.
-    pub(super) side_panel: Option<crate::app::shell::side_panel::SidePanel>,
+pub(in crate::app::shell) struct SelfRegScreen {
+    pub(in crate::app::shell) context:
+        gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+
+    focus: gpui_kit::FocusHandle,
+    pub(super) panel_focus: gpui_kit::FocusHandle,
+
+    pub(super) categories: gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
+
     #[cfg(feature = "preview")]
     pub(super) preview_scroll: Option<gpui_kit::ScrollHandle>,
     pub(super) selfreg: SelfRegPage,
@@ -39,46 +31,7 @@ pub(in crate::app::shell) struct SelfRegScreen<Focus = gpui_kit::FocusHandle> {
     pub(super) adjudication: AdjudicationView,
 }
 
-impl<Focus> SelfRegScreen<Focus> {
-    pub(in crate::app::shell) fn with_focus(
-        context: SelfRegContext,
-        focus: Focus,
-        panel_focus: Focus,
-    ) -> Self {
-        Self {
-            formatter: context.formatter,
-            tokens: context.tokens,
-            text_scale: context.text_scale,
-            mode: context.mode,
-            focus,
-            panel_focus,
-            active: false,
-            enabled: None,
-            link: None,
-            categories: None,
-            hour_cycle: None,
-            arrangement: crate::layout::ChartArrangement::Stacked,
-            focus_two_columns: false,
-            placement: crate::layout::PanelPlacement::Closed,
-            side_panel: None,
-            #[cfg(feature = "preview")]
-            preview_scroll: None,
-            selfreg: Default::default(),
-            selfreg_view: Default::default(),
-            adjudication: Default::default(),
-        }
-    }
-    pub(in crate::app::shell) fn leave_outcome(
-        &self,
-        target: Page,
-    ) -> crate::app::shell::page_lifecycle::LeaveOutcome {
-        if self.selfreg.busy || (target != Page::SelfReg && self.selfreg_view.dirty) {
-            crate::app::shell::page_lifecycle::LeaveOutcome::BlockAndPrompt
-        } else {
-            crate::app::shell::page_lifecycle::LeaveOutcome::Allow
-        }
-    }
-
+impl SelfRegScreen {
     pub(in crate::app::shell) fn sync_selfreg_instance(&mut self) -> bool {
         if !self.selfreg.sync_instance() {
             return false;
@@ -122,78 +75,7 @@ impl<Focus> SelfRegScreen<Focus> {
     }
 }
 
-#[derive(Debug)]
-pub(in crate::app::shell) struct SelfRegContext {
-    pub(in crate::app::shell) formatter: crate::format::Formatter,
-    pub(in crate::app::shell) tokens: std::rc::Rc<crate::app::tokens::Tokens>,
-    pub(in crate::app::shell) text_scale: crate::text_scale::TextScale,
-    pub(in crate::app::shell) mode: gpui_kit::component::ThemeMode,
-}
-
-#[derive(Debug)]
-pub(in crate::app::shell) struct SelfRegDataContext {
-    pub(in crate::app::shell) link: Option<crate::link::Link>,
-    pub(in crate::app::shell) enabled: Option<bool>,
-    pub(in crate::app::shell) active: bool,
-    pub(in crate::app::shell) panel: Option<crate::app::shell::side_panel::SidePanel>,
-    pub(in crate::app::shell) formatter: crate::format::Formatter,
-    pub(in crate::app::shell) hour_cycle: Option<wire::state::HourCycle>,
-}
-
 impl SelfRegScreen {
-    pub(in crate::app::shell) fn sync_data_context(
-        &mut self,
-        context: SelfRegDataContext,
-        cx: &mut gpui_kit::Context<Self>,
-    ) {
-        let SelfRegDataContext {
-            link,
-            enabled,
-            active,
-            panel,
-            formatter,
-            hour_cycle,
-        } = context;
-        let changed = self.enabled != enabled
-            || self.active != active
-            || self.side_panel != panel
-            || self.formatter != formatter
-            || self.hour_cycle != hour_cycle;
-        self.link = link;
-        self.enabled = enabled;
-        self.active = active;
-        self.side_panel = panel;
-        self.formatter = formatter;
-        self.hour_cycle = hour_cycle;
-        if changed {
-            cx.notify();
-        }
-    }
-
-    pub(in crate::app::shell) fn sync_context(
-        &mut self,
-        frame: &crate::app::shell::page_lifecycle::PageFrame,
-        cx: &mut gpui_kit::Context<Self>,
-    ) {
-        let changed = !std::rc::Rc::ptr_eq(&self.tokens, &frame.tokens)
-            || self.mode != frame.mode
-            || self.text_scale != frame.text_scale
-            || self.placement != frame.placement
-            || self.arrangement != frame.arrangement
-            || self.focus_two_columns != frame.focus_two_columns
-            || self.categories != frame.categories;
-        self.tokens = frame.tokens.clone();
-        self.mode = frame.mode;
-        self.text_scale = frame.text_scale;
-        self.categories = frame.categories.clone();
-        self.placement = frame.placement;
-        self.arrangement = frame.arrangement;
-        self.focus_two_columns = frame.focus_two_columns;
-        if changed {
-            cx.notify();
-        }
-    }
-
     pub(in crate::app::shell) fn activate(&mut self, cx: &mut gpui_kit::Context<Self>) {
         if self.selfreg_view.form.is_some() {
             self.open_side_panel(crate::app::shell::side_panel::SidePanel::SelfregForm, cx);
@@ -214,7 +96,11 @@ impl SelfRegScreen {
         cx: &mut gpui_kit::Context<Self>,
     ) -> crate::app::shell::page_lifecycle::LeaveOutcome {
         use crate::app::shell::page_lifecycle::LeaveOutcome;
-        let outcome = self.leave_outcome(target);
+        let outcome = crate::app::shell::page_lifecycle::selfreg_leave_outcome(
+            &self.selfreg,
+            self.selfreg_view.dirty,
+            target,
+        );
         if outcome == LeaveOutcome::BlockAndPrompt && !self.selfreg.busy {
             let page = cx.entity();
             cx.defer(move |cx| {
@@ -248,11 +134,8 @@ impl SelfRegScreen {
         if self.dismiss_global_transient(cx) {
             return true;
         }
-        let previous = self.side_panel;
-        if self.tree_key("escape") {
-            if self.side_panel != previous {
-                self.set_panel(self.side_panel, cx);
-            }
+        if self.tree_key("escape", cx) {
+            self.sync_tree_panel(cx);
             cx.notify();
             return true;
         }
@@ -260,10 +143,36 @@ impl SelfRegScreen {
     }
 
     pub(in crate::app::shell) fn new(
-        context: SelfRegContext,
+        context: gpui_kit::Entity<crate::app::shell::shell_context::ShellContext>,
+        categories: gpui_kit::Entity<crate::app::shell::pages::categories::CategoryStore>,
         cx: &mut gpui_kit::Context<Self>,
     ) -> Self {
-        Self::with_focus(context, cx.focus_handle(), cx.focus_handle())
+        cx.observe(&context, |_, context, cx| {
+            if crate::app::shell::shell_context::should_refresh_page(
+                context.read(cx).page,
+                crate::app::shell::Page::SelfReg,
+            ) {
+                cx.notify();
+            }
+        })
+        .detach();
+
+        cx.observe(&categories, |_, _, cx| cx.notify()).detach();
+
+        Self {
+            context,
+
+            focus: cx.focus_handle(),
+            panel_focus: cx.focus_handle(),
+
+            categories,
+
+            #[cfg(feature = "preview")]
+            preview_scroll: None,
+            selfreg: Default::default(),
+            selfreg_view: Default::default(),
+            adjudication: Default::default(),
+        }
     }
 }
 
@@ -273,11 +182,13 @@ impl gpui_kit::Render for SelfRegScreen {
         window: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) -> impl gpui_kit::IntoElement {
+        let shell = self.context.read(cx).clone();
+
         use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _};
         self.sync_adjudication(window, cx);
         self.sync_selfreg_inputs(window, cx);
-        let tokens = self.tokens.clone();
-        let ui = crate::app::widgets::Widgets::new(&tokens, self.mode, self.text_scale);
+        let tokens = shell.tokens.clone();
+        let ui = crate::app::widgets::Widgets::new(&tokens, shell.mode, shell.text_scale);
         gpui_kit::div()
             .flex()
             .flex_col()
@@ -287,22 +198,25 @@ impl gpui_kit::Render for SelfRegScreen {
     }
 }
 
-impl<Focus> SelfRegScreen<Focus> {
-    pub(in crate::app::shell) fn selfreg_visible(&self) -> bool {
-        self.enabled == Some(true)
+impl SelfRegScreen {
+    pub(in crate::app::shell) fn selfreg_visible(&self, cx: &gpui_kit::App) -> bool {
+        let shell = self.context.read(cx).clone();
+
+        shell.enabled == Some(true)
     }
-    pub(in crate::app::shell) fn selfreg_write_ready(&self) -> bool {
-        self.selfreg_visible() && self.selfreg.write_ready()
+    pub(in crate::app::shell) fn selfreg_write_ready(&self, cx: &gpui_kit::App) -> bool {
+        self.selfreg_visible(cx) && self.selfreg.write_ready()
     }
-    pub(in crate::app::shell) fn abandon_ready(&self) -> bool {
-        self.selfreg_visible() && self.selfreg.abandon_ready()
+    pub(in crate::app::shell) fn abandon_ready(&self, cx: &gpui_kit::App) -> bool {
+        self.selfreg_visible(cx) && self.selfreg.abandon_ready()
     }
     pub(in crate::app::shell) fn light_write(
         &self,
         object: wire::selfreg::ProtocolObjectId,
         uuid: wire::selfreg::SelfregRequestUuid,
+        cx: &gpui_kit::App,
     ) -> Option<crate::app::shell::pages::selfreg::view::Write> {
-        if !self.selfreg_visible() {
+        if !self.selfreg_visible(cx) {
             return None;
         }
         self.selfreg
@@ -313,8 +227,9 @@ impl<Focus> SelfRegScreen<Focus> {
         &self,
         uuid: wire::selfreg::SelfregRequestUuid,
         now: i64,
+        cx: &gpui_kit::App,
     ) -> Option<crate::app::shell::pages::selfreg::view::Write> {
-        if !self.selfreg_visible() {
+        if !self.selfreg_visible(cx) {
             return None;
         }
         self.selfreg
@@ -336,11 +251,7 @@ impl<Focus> SelfRegScreen<Focus> {
         panel: Option<crate::app::shell::side_panel::SidePanel>,
     ) -> bool {
         use crate::app::shell::side_panel::SidePanel;
-        if matches!(
-            panel,
-            Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
-        ) && self.selfreg.busy
-        {
+        if !crate::app::shell::page_lifecycle::selfreg_panel_can_close(&self.selfreg, panel) {
             return false;
         }
         match panel {
@@ -359,19 +270,18 @@ impl<Focus> SelfRegScreen<Focus> {
             _ => true,
         }
     }
-    pub(in crate::app::shell) fn tree_key(&mut self, key: &str) -> bool {
+    pub(in crate::app::shell) fn tree_key(&mut self, key: &str, cx: &gpui_kit::App) -> bool {
+        let shell = self.context.read(cx).clone();
+
         if self.selfreg.busy {
             return false;
         }
         if key == "escape" && self.selfreg.policies.panel.is_some() {
             self.close_policy_state();
-            if self.side_panel == Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
-                self.side_panel = None;
-            }
             return true;
         }
         if self.selfreg_view.tab != Tab::Policies
-            || self.side_panel == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
+            || shell.panel == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
             || self.selfreg.policies.panel.is_some()
         {
             return false;
@@ -380,13 +290,13 @@ impl<Focus> SelfRegScreen<Focus> {
             "up" | "down" => self.selfreg.policies.move_selection(key == "up"),
             "enter" => {
                 if let Some(object) = self.selfreg.policies.tree_selected.clone() {
-                    if !self.cancel_panel(self.side_panel) {
+                    if !self.cancel_panel(shell.panel) {
                         return false;
                     }
                     self.close_policy_state();
                     self.selfreg.policies.panel =
                         Some(crate::app::shell::pages::selfreg::view::PolicyPanel::Settle(object));
-                    self.side_panel = Some(crate::app::shell::side_panel::SidePanel::PolicySettle);
+
                     true
                 } else {
                     false
@@ -404,12 +314,25 @@ impl SelfRegScreen {
             .refresh_snapshot(crate::app::shell::pages::selfreg::view::now());
         self.run_focus_effect(effect, cx);
     }
+    fn sync_tree_panel(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        let shell = self.context.read(cx).clone();
+
+        use crate::app::shell::side_panel::SidePanel;
+        let current = shell.panel;
+        let next = matches!(
+            self.selfreg.policies.panel,
+            Some(crate::app::shell::pages::selfreg::view::PolicyPanel::Settle(_))
+        )
+        .then_some(SidePanel::PolicySettle);
+        if next != current && (next.is_some() || current == Some(SidePanel::PolicySettle)) {
+            self.set_panel(next, cx);
+        }
+    }
     pub(in crate::app::shell) fn set_panel(
         &mut self,
         next: Option<crate::app::shell::side_panel::SidePanel>,
         cx: &mut gpui_kit::Context<Self>,
     ) {
-        self.side_panel = next;
         cx.emit(crate::app::shell::pages::selfreg::host::SelfRegEvent::Panel(next));
         cx.notify();
     }
@@ -418,7 +341,9 @@ impl SelfRegScreen {
         next: crate::app::shell::side_panel::SidePanel,
         cx: &mut gpui_kit::Context<Self>,
     ) -> bool {
-        if self.side_panel != Some(next) && !self.cancel_panel(self.side_panel) {
+        let shell = self.context.read(cx).clone();
+
+        if shell.panel != Some(next) && !self.cancel_panel(shell.panel) {
             cx.notify();
             return false;
         }
@@ -430,14 +355,18 @@ impl SelfRegScreen {
         _window: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) {
-        if self.cancel_panel(self.side_panel) {
+        let shell = self.context.read(cx).clone();
+
+        if self.cancel_panel(shell.panel) {
             self.set_panel(None, cx);
         }
         cx.notify();
     }
     pub(in crate::app::shell) fn close_policy_panel(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        let shell = self.context.read(cx).clone();
+
         self.close_policy_state();
-        if self.side_panel == Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
+        if shell.panel == Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
             self.set_panel(None, cx);
         }
     }
@@ -458,7 +387,9 @@ impl SelfRegScreen {
         &mut self,
         cx: &mut gpui_kit::Context<Self>,
     ) {
-        if self.side_panel != Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
+        let shell = self.context.read(cx).clone();
+
+        if shell.panel != Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
             return;
         }
         let available = self.settlement_available();
@@ -508,11 +439,8 @@ impl SelfRegScreen {
         _: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) -> bool {
-        let previous = self.side_panel;
-        if self.tree_key(&event.keystroke.key) {
-            if self.side_panel != previous {
-                self.set_panel(self.side_panel, cx);
-            }
+        if self.tree_key(&event.keystroke.key, cx) {
+            self.sync_tree_panel(cx);
             cx.notify();
             return true;
         }
@@ -534,25 +462,27 @@ impl SelfRegScreen {
         ui: &crate::app::widgets::Widgets<'_>,
         cx: &gpui_kit::Context<Self>,
     ) -> Option<gpui_kit::AnyElement> {
+        let shell = self.context.read(cx).clone();
+
         use crate::app::shell::side_panel::SidePanel;
         use gpui_kit::{InteractiveElement as _, IntoElement as _};
-        match self.side_panel {
+        match shell.panel {
             Some(SidePanel::SelfregForm) => {
                 self.selfreg_view.form.as_ref().map(|form| match form {
                     Form::Chain(_) => self
-                        .render_chain_panel(ui, self.placement, cx)
+                        .render_chain_panel(ui, shell.placement, cx)
                         .track_focus(&self.panel_focus)
                         .into_any_element(),
                     Form::Policy(_) => self
-                        .render_policy_form_panel(ui, self.placement, cx)
+                        .render_policy_form_panel(ui, shell.placement, cx)
                         .into_any_element(),
                 })
             }
             Some(SidePanel::PolicySettle) => self
-                .render_policy_panel(ui, self.placement, cx)
+                .render_policy_panel(ui, shell.placement, cx)
                 .map(|panel| panel.into_any_element()),
             Some(SidePanel::Adjudication) => Some(
-                self.render_adjudicate_panel(ui, self.placement, cx)
+                self.render_adjudicate_panel(ui, shell.placement, cx)
                     .into_any_element(),
             ),
             _ => None,

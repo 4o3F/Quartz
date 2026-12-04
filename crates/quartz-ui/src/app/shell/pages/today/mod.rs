@@ -10,7 +10,6 @@ mod stat_grid;
 pub(in crate::app::shell) mod state;
 pub(in crate::app::shell) mod timeline;
 mod view;
-pub(in crate::app::shell) use screen::TodayContext;
 pub(in crate::app::shell) use screen::TodayScreen;
 mod app_icons;
 mod calendar;

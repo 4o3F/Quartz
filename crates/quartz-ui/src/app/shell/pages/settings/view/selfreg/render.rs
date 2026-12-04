@@ -6,6 +6,8 @@ impl SettingsScreen {
         ui: &Widgets<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let busy = self.selfreg_settings.saving || self.selfreg_settings.loading;
         let enabled = self.selfreg_settings.enabled();
@@ -14,7 +16,7 @@ impl SettingsScreen {
         } else {
             ControlState::Rest
         };
-        let label = self.formatter.text(if enabled {
+        let label = shell.formatter.text(if enabled {
             Msg::SettingsOn
         } else {
             Msg::SettingsOff
@@ -29,8 +31,8 @@ impl SettingsScreen {
                 ui.setting(
                     SettingOptions {
                         icon: Some(IconName::Target),
-                        title: &self.formatter.text(Msg::SelfregEnabled),
-                        description: Some(&self.formatter.text(Msg::SelfregEnabledHelp)),
+                        title: &shell.formatter.text(Msg::SelfregEnabled),
+                        description: Some(&shell.formatter.text(Msg::SelfregEnabledHelp)),
                         ..Default::default()
                     },
                     ui.toggle(
@@ -73,7 +75,7 @@ impl SettingsScreen {
                         .find(|(candidate, _)| candidate == id)
                 })
                 .map(|(_, name)| name.clone())
-                .unwrap_or_else(|| self.formatter.text(Msg::SelfregNoChain));
+                .unwrap_or_else(|| shell.formatter.text(Msg::SelfregNoChain));
             let mut hotkeys = ui
                 .card()
                 .flex()
@@ -84,8 +86,8 @@ impl SettingsScreen {
                     ui.setting(
                         SettingOptions {
                             icon: Some(IconName::Keyboard),
-                            title: &self.formatter.text(Msg::SelfregHotkeys),
-                            description: Some(&self.formatter.text(Msg::SelfregChainHelp)),
+                            title: &shell.formatter.text(Msg::SelfregHotkeys),
+                            description: Some(&shell.formatter.text(Msg::SelfregChainHelp)),
                             ..Default::default()
                         },
                         ui.select("selfreg-chain", Density::Standard, &chain, state)
@@ -104,7 +106,7 @@ impl SettingsScreen {
                     ui.button(
                         "selfreg-chain-none",
                         Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::SelfregNoChain)),
+                        ButtonContent::Label(shell.formatter.text(Msg::SelfregNoChain)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.selfreg_inputs.choosing_chain = false;
@@ -155,7 +157,7 @@ impl SettingsScreen {
                                     Density::Standard,
                                     ui.palette.text_secondary,
                                 ))
-                                .child(self.formatter.text(Msg::SelfregPress)),
+                                .child(shell.formatter.text(Msg::SelfregPress)),
                         )
                         .min_w(px(220.)),
                     );
@@ -167,14 +169,14 @@ impl SettingsScreen {
                     } else {
                         div()
                             .text_color(ui.palette.text_tertiary)
-                            .child(self.formatter.text(Msg::SelfregNoShortcut))
+                            .child(shell.formatter.text(Msg::SelfregNoShortcut))
                             .into_any_element()
                     });
                     control = control.child(
                         ui.button_in_state(
                             ("selfreg-key", index),
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::SelfregChange)),
+                            ButtonContent::Label(shell.formatter.text(Msg::SelfregChange)),
                             crate::app::widgets::ButtonStyle::Standard,
                             state,
                         )
@@ -190,7 +192,7 @@ impl SettingsScreen {
                             ui.button_in_state(
                                 ("selfreg-clear", index),
                                 Density::Compact,
-                                ButtonContent::Label(self.formatter.text(Msg::SelfregClear)),
+                                ButtonContent::Label(shell.formatter.text(Msg::SelfregClear)),
                                 crate::app::widgets::ButtonStyle::Subtle,
                                 state,
                             )
@@ -212,9 +214,9 @@ impl SettingsScreen {
                 hotkeys = hotkeys.child(
                     ui.setting(
                         SettingOptions {
-                            title: &self.formatter.text(action_message(action)),
+                            title: &shell.formatter.text(action_message(action)),
                             error: failed
-                                .then(|| self.formatter.text(Msg::SelfregConflict))
+                                .then(|| shell.formatter.text(Msg::SelfregConflict))
                                 .as_deref(),
                             sub: true,
                             ..Default::default()
@@ -229,16 +231,16 @@ impl SettingsScreen {
             card = card.child(hotkeys);
         }
         if self.selfreg_settings.conflicted {
-            card = card.child(self.formatter.text(Msg::SelfregStale));
+            card = card.child(shell.formatter.text(Msg::SelfregStale));
         }
         if let Some(error) = &self.selfreg_settings.error {
             card = card
-                .child(self.render_inline_error(ui, Msg::SelfregFailed, error))
+                .child(self.render_inline_error(ui, Msg::SelfregFailed, error, cx))
                 .child(
                     ui.button(
                         "selfreg-retry",
                         Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::SelfregRetry)),
+                        ButtonContent::Label(shell.formatter.text(Msg::SelfregRetry)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.load_selfreg_settings(cx))),
                 );
@@ -253,8 +255,8 @@ impl SettingsScreen {
                 ui.setting(
                     SettingOptions {
                         icon: Some(IconName::Bot),
-                        title: &self.formatter.text(Msg::SelfregSources),
-                        description: Some(&self.formatter.text(Msg::SelfregSourcesHelp)),
+                        title: &shell.formatter.text(Msg::SelfregSources),
+                        description: Some(&shell.formatter.text(Msg::SelfregSourcesHelp)),
                         ..Default::default()
                     },
                     ui.button_in_state(
@@ -262,7 +264,7 @@ impl SettingsScreen {
                         Density::Standard,
                         ButtonContent::IconLabel(
                             IconName::Plus,
-                            self.formatter.text(Msg::SelfregSourceAdd),
+                            shell.formatter.text(Msg::SelfregSourceAdd),
                         ),
                         crate::app::widgets::ButtonStyle::Standard,
                         if matches!(self.selfreg_settings.dialog, SourceDialog::Create(_)) {
@@ -279,7 +281,7 @@ impl SettingsScreen {
                 ),
             );
         if !enabled {
-            sources = sources.child(self.formatter.text(Msg::SelfregSourcesDisabled));
+            sources = sources.child(shell.formatter.text(Msg::SelfregSourcesDisabled));
         } else if self.selfreg_settings.sources_loading {
             sources = sources.child(
                 ui.skeleton_block(crate::app::widgets::SkeletonTone::Subtle)
@@ -290,7 +292,7 @@ impl SettingsScreen {
                 div()
                     .p(space.l)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::SelfregSourcesEmpty)),
+                    .child(shell.formatter.text(Msg::SelfregSourcesEmpty)),
             );
         }
         for (index, source) in self.selfreg_settings.sources.iter().enumerate() {
@@ -312,10 +314,10 @@ impl SettingsScreen {
                 .scopes
                 .kinds
                 .iter()
-                .map(|kind| self.formatter.text(kind_message(*kind)))
+                .map(|kind| shell.formatter.text(kind_message(*kind)))
                 .collect::<Vec<_>>()
                 .join(
-                    if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
+                    if shell.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
                         "、"
                     } else {
                         ", "
@@ -330,9 +332,9 @@ impl SettingsScreen {
                         .to_zoned_datetime(zone);
                     Some(format!("{:02}:{:02}", at.hour(), at.minute()))
                 })
-                .unwrap_or_else(|| self.formatter.text(Msg::SelfregSourceNever));
+                .unwrap_or_else(|| shell.formatter.text(Msg::SelfregSourceNever));
             let summary = if source.rate.window_seconds.get() == 60 {
-                self.formatter.text_with(
+                shell.formatter.text_with(
                     Msg::SelfregSourceSummary,
                     &[
                         Arg::Name.with(&kinds),
@@ -343,7 +345,7 @@ impl SettingsScreen {
             } else {
                 format!(
                     "{kinds} · {scope} · {}",
-                    self.formatter.text_with(
+                    shell.formatter.text_with(
                         Msg::SelfregSourceRateStatus,
                         &[
                             Arg::Count.with(&source.rate.max_requests.to_string()),
@@ -352,7 +354,7 @@ impl SettingsScreen {
                     )
                 )
             };
-            let secret_status = self.formatter.text_with(
+            let secret_status = shell.formatter.text_with(
                 Msg::SelfregSourceSecretStatus,
                 &[
                     Arg::Count.with(&source.generation.0.to_string()),
@@ -421,7 +423,7 @@ impl SettingsScreen {
                                     } else {
                                         ChipTone::Neutral
                                     },
-                                    self.formatter.text(if source.enabled {
+                                    shell.formatter.text(if source.enabled {
                                         Msg::SelfregSourceOn
                                     } else {
                                         Msg::SelfregSourceOff
@@ -474,7 +476,7 @@ impl SettingsScreen {
                                 index,
                             ),
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(message)),
+                            ButtonContent::Label(shell.formatter.text(message)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.selfreg_inputs.source_menu = None;
@@ -500,6 +502,8 @@ impl SettingsScreen {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let shell = self.context.read(cx).clone();
+
         if matches!(self.selfreg_settings.dialog, SourceDialog::Closed) {
             return None;
         }
@@ -515,7 +519,7 @@ impl SettingsScreen {
                     InfoBarOptions {
                         style: InfoBarStyle::Info,
                         title: None,
-                        body: &self.formatter.text(Msg::SelfregSourcePermissions),
+                        body: &shell.formatter.text(Msg::SelfregSourcePermissions),
                         code: None,
                         page: false,
                     },
@@ -531,7 +535,7 @@ impl SettingsScreen {
                     content = content.child(
                         ui.field(
                             FieldOptions {
-                                label: Some(&self.formatter.text(Msg::SelfregSourceName)),
+                                label: Some(&shell.formatter.text(Msg::SelfregSourceName)),
                                 required: true,
                                 ..Default::default()
                             },
@@ -572,7 +576,7 @@ impl SettingsScreen {
                             ChoiceOptions {
                                 on: draft.kinds.contains(&kind),
                                 state: control_state,
-                                label: Some(&self.formatter.text(kind_message(kind))),
+                                label: Some(&shell.formatter.text(kind_message(kind))),
                                 ..Default::default()
                             },
                         )
@@ -593,7 +597,7 @@ impl SettingsScreen {
                 }
                 content = content.child(ui.field(
                     FieldOptions {
-                        label: Some(&self.formatter.text(Msg::SelfregSourceKinds)),
+                        label: Some(&shell.formatter.text(Msg::SelfregSourceKinds)),
                         ..Default::default()
                     },
                     signals,
@@ -606,7 +610,7 @@ impl SettingsScreen {
                     .map(|(_, name)| name.as_str())
                     .collect::<Vec<_>>()
                     .join(
-                        if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
+                        if shell.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
                             "、"
                         } else {
                             ", "
@@ -659,8 +663,8 @@ impl SettingsScreen {
                 }
                 content = content.child(ui.field(
                     FieldOptions {
-                        label: Some(&self.formatter.text(Msg::SelfregSourceObjects)),
-                        help: Some(&self.formatter.text(Msg::SelfregSourceObjectsHelp)),
+                        label: Some(&shell.formatter.text(Msg::SelfregSourceObjects)),
+                        help: Some(&shell.formatter.text(Msg::SelfregSourceObjectsHelp)),
                         ..Default::default()
                     },
                     objects,
@@ -669,7 +673,7 @@ impl SettingsScreen {
                     content = content.child(
                         ui.field(
                             FieldOptions {
-                                label: Some(&self.formatter.text(Msg::SelfregSourceRate)),
+                                label: Some(&shell.formatter.text(Msg::SelfregSourceRate)),
                                 ..Default::default()
                             },
                             ui.input(
@@ -691,7 +695,7 @@ impl SettingsScreen {
                                 div()
                                     .ramp(ui, Ramp::Caption)
                                     .text_color(ui.palette.text_tertiary)
-                                    .child(self.formatter.text(Msg::SelfregSourceRateUnit)),
+                                    .child(shell.formatter.text(Msg::SelfregSourceRateUnit)),
                             )
                             .w(px(96.)),
                         ),
@@ -702,13 +706,13 @@ impl SettingsScreen {
                     ui.accent_button(
                         "selfreg-source-create",
                         Density::Standard,
-                        ButtonContent::Label(self.formatter.text(Msg::SelfregSourceSave)),
+                        ButtonContent::Label(shell.formatter.text(Msg::SelfregSourceSave)),
                     )
                 } else {
                     ui.disabled_button(
                         "selfreg-source-create",
                         Density::Standard,
-                        ButtonContent::Label(self.formatter.text(Msg::SelfregSourceSave)),
+                        ButtonContent::Label(shell.formatter.text(Msg::SelfregSourceSave)),
                     )
                 };
                 action_button =
@@ -738,7 +742,7 @@ impl SettingsScreen {
                     ui.button(
                         "selfreg-source-confirm",
                         Density::Standard,
-                        ButtonContent::Label(self.formatter.text(Msg::SelfregConfirm)),
+                        ButtonContent::Label(shell.formatter.text(Msg::SelfregConfirm)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.confirm_source_action(cx))),
                 );
@@ -751,7 +755,7 @@ impl SettingsScreen {
                     .iter()
                     .find(|item| item.id == *source)
                     .map(|item| {
-                        self.formatter.text_with(
+                        shell.formatter.text_with(
                             Msg::SelfregSecretIdentity,
                             &[
                                 Arg::Name.with(&item.name),
@@ -785,7 +789,7 @@ impl SettingsScreen {
                                             Density::Standard,
                                             ButtonContent::IconLabel(
                                                 IconName::Copy,
-                                                self.formatter.text(Msg::SelfregSourceCopy),
+                                                shell.formatter.text(Msg::SelfregSourceCopy),
                                             ),
                                         )
                                         .on_click(
@@ -804,7 +808,7 @@ impl SettingsScreen {
                     )
                     .child({
                         let command = "quartz signal --secret-file";
-                        let text = self
+                        let text = shell
                             .formatter
                             .text_with(Msg::SelfregSourceSecretHelp, &[Arg::Value.with(command)]);
                         let start = text.find(command).unwrap_or(0);
@@ -824,7 +828,7 @@ impl SettingsScreen {
                             "selfreg-secret-saved",
                             ChoiceOptions {
                                 on: self.selfreg_settings.secret_saved,
-                                label: Some(&self.formatter.text(Msg::SelfregSecretSaved)),
+                                label: Some(&shell.formatter.text(Msg::SelfregSecretSaved)),
                                 ..Default::default()
                             },
                         )
@@ -838,7 +842,7 @@ impl SettingsScreen {
                     ui.button_in_state(
                         "selfreg-secret-close",
                         Density::Standard,
-                        ButtonContent::Label(self.formatter.text(Msg::SelfregSecretClose)),
+                        ButtonContent::Label(shell.formatter.text(Msg::SelfregSecretClose)),
                         crate::app::widgets::ButtonStyle::Accent,
                         if self.selfreg_settings.secret_saved {
                             ControlState::Rest
@@ -851,9 +855,9 @@ impl SettingsScreen {
             }
         }
         if let Some(error) = &self.selfreg_settings.error {
-            content = content.child(self.render_inline_error(ui, Msg::SelfregFailed, error));
+            content = content.child(self.render_inline_error(ui, Msg::SelfregFailed, error, cx));
         }
-        let label = ButtonContent::Label(self.formatter.text(
+        let label = ButtonContent::Label(shell.formatter.text(
             if matches!(self.selfreg_settings.dialog, SourceDialog::Secret { .. }) {
                 Msg::SelfregClose
             } else {
@@ -870,7 +874,7 @@ impl SettingsScreen {
         if matches!(self.selfreg_settings.dialog, SourceDialog::Create(_)) {
             let head = ui.panel_head(
                 HeaderOptions {
-                    title: &self.formatter.text(title),
+                    title: &shell.formatter.text(title),
                     description: None,
                     meta: None,
                 },
@@ -909,7 +913,7 @@ impl SettingsScreen {
         Some(
             ui.dialog_smoke(
                 ui.dialog(
-                    &self.formatter.text(title),
+                    &shell.formatter.text(title),
                     content,
                     (!secret).then_some(close).into_iter().chain(action_button),
                 )

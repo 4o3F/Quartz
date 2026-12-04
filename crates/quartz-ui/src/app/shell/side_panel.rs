@@ -164,6 +164,7 @@ impl AppShell {
             return false;
         };
         self.side_panel = None;
+        self.sync_panel_context(cx);
         if matches!(panel, SidePanel::Details | SidePanel::Annotation) {
             return self
                 .today_page()
@@ -185,6 +186,7 @@ impl AppShell {
             return false;
         }
         self.side_panel = next;
+        self.sync_panel_context(cx);
         true
     }
 }

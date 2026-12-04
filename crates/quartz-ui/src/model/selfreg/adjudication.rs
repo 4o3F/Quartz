@@ -99,7 +99,6 @@ pub(crate) enum Panel {
     Handled,
     Failed,
 }
-#[derive(Debug)]
 pub(crate) struct Ready {
     pub model: AdjudicatePanel,
     pub target: wire::selfreg::FocusSuspectRef,
@@ -118,6 +117,20 @@ pub(crate) struct Ready {
     pub cumulative: String,
     pub activity_rows: Vec<ActivityRow>,
     pub activity_summary: Option<String>,
+}
+impl std::fmt::Debug for Ready {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ready")
+            .field("target", &self.target)
+            .field("node_number", &self.node_number)
+            .field("outcome", &self.outcome)
+            .field("evidence_loading", &self.evidence_loading)
+            .field("new_id", &self.new_id)
+            .field("new_text", &"[redacted]")
+            .field("machine", &self.machine)
+            .field("previewing", &self.previewing)
+            .finish_non_exhaustive()
+    }
 }
 /// A display row in the affected-activity summary. Debug redacts titles.
 #[derive(Clone)]
@@ -311,7 +324,7 @@ pub(crate) enum CapField {
     Cumulative,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Adjudication {
     pub panel: Panel,
     pub intent: Option<wire::selfreg::SelfregOpenReview>,
@@ -321,6 +334,19 @@ pub(crate) struct Adjudication {
     pub error: Option<LoadDataError>,
     pub notice: Option<Msg>,
     last_feedback: Option<wire::selfreg::ToastFeedback>,
+}
+
+impl std::fmt::Debug for Adjudication {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Adjudication")
+            .field("panel", &self.panel)
+            .field("target", &self.target)
+            .field("generation", &self.generation)
+            .field("copy_text", &self.copy_text.as_ref().map(|_| "[redacted]"))
+            .field("error", &self.error)
+            .field("notice", &self.notice)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Adjudication {

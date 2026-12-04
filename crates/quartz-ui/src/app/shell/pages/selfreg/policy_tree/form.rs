@@ -24,18 +24,21 @@ impl SelfRegScreen {
         placement: PanelPlacement,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        let shell = self.context.read(cx).clone();
+
         let Some(Form::Policy(form)) = &self.selfreg_view.form else {
             return div().id("policy-form-closed");
         };
         let mut content = ui
             .panel_content("policy-form-scroll")
             .gap(ui.metrics.space.l)
-            .child(self.policy_form_field(ui, Field::Name, Msg::SelfregFormName, true))
+            .child(self.policy_form_field(ui, Field::Name, Msg::SelfregFormName, true, cx))
             .child(self.policy_form_field(
                 ui,
                 Field::Description,
                 Msg::SelfregFormDescription,
                 false,
+                cx,
             ))
             .child(self.render_policy_kind(ui, form, cx))
             .child(self.render_policy_evaluation(ui, form, cx));
@@ -46,6 +49,7 @@ impl SelfRegScreen {
                 Field::StrengthDescription,
                 Msg::PolicyStrengthenDescription,
                 true,
+                cx,
             ));
         }
         if form.evaluation != Evaluation::Manual {
@@ -56,7 +60,7 @@ impl SelfRegScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.status_critical)
-                    .child(self.formatter.text(validation)),
+                    .child(shell.formatter.text(validation)),
             );
         }
         let footer = div()
@@ -67,7 +71,7 @@ impl SelfRegScreen {
                 ui.button(
                     "policy-form-cancel",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
+                    ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !this.selfreg.busy {
@@ -79,7 +83,7 @@ impl SelfRegScreen {
                 ui.accent_button(
                     "policy-form-save",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(if form.existing {
+                    ButtonContent::Label(shell.formatter.text(if form.existing {
                         Msg::SelfregSavePolicy
                     } else {
                         Msg::PolicySaveToLibrary
@@ -88,7 +92,7 @@ impl SelfRegScreen {
                 .on_click(cx.listener(|this, _, _, cx| this.save_policy_form(cx))),
             )
             .into_any_element();
-        let title = self.formatter.text(if form.existing {
+        let title = shell.formatter.text(if form.existing {
             Msg::PolicyEditTitle
         } else {
             Msg::SelfregNewPolicy
@@ -118,12 +122,14 @@ impl SelfRegScreen {
         form: &PolicyForm,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let toggle = ui
             .toggle(
                 "policy-strengthenable",
                 ToggleOptions {
                     on: form.strengthenable,
-                    label: Some(&self.formatter.text(if form.strengthenable {
+                    label: Some(&shell.formatter.text(if form.strengthenable {
                         Msg::SettingsOn
                     } else {
                         Msg::SettingsOff
@@ -143,7 +149,7 @@ impl SelfRegScreen {
             }));
         ui.field(
             FieldOptions {
-                label: Some(&self.formatter.text(Msg::PolicyStrengthenField)),
+                label: Some(&shell.formatter.text(Msg::PolicyStrengthenField)),
                 ..Default::default()
             },
             div()
@@ -151,7 +157,7 @@ impl SelfRegScreen {
                 .items_center()
                 .justify_start()
                 .gap(ui.metrics.space.m)
-                .child(self.formatter.text(Msg::PolicyStrengthenEnabled))
+                .child(shell.formatter.text(Msg::PolicyStrengthenEnabled))
                 .child(toggle),
         )
         .into_any_element()
@@ -162,7 +168,10 @@ impl SelfRegScreen {
         field: Field,
         label: Msg,
         required: bool,
+        cx: &gpui_kit::App,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let invalid = field == Field::Name
             && matches!(&self.selfreg_view.form,Some(Form::Policy(form)) if form.name.trim().is_empty())
             && self.selfreg.validation.is_some();
@@ -213,10 +222,10 @@ impl SelfRegScreen {
         } else {
             div().into_any_element()
         };
-        let error = invalid.then(|| self.formatter.text(Msg::SelfregFormNameError));
+        let error = invalid.then(|| shell.formatter.text(Msg::SelfregFormNameError));
         ui.field(
             FieldOptions {
-                label: Some(&self.formatter.text(label)),
+                label: Some(&shell.formatter.text(label)),
                 required,
                 error: error.as_deref(),
                 help: None,
@@ -231,6 +240,8 @@ impl SelfRegScreen {
         form: &PolicyForm,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let control = ui.segmented(
             "policy-kind",
             [
@@ -253,7 +264,7 @@ impl SelfRegScreen {
             .map(|(id, value, label)| Segment {
                 id,
                 value,
-                label: self.formatter.text(label),
+                label: shell.formatter.text(label),
             }),
             form.kind,
             |kind| {
@@ -271,8 +282,8 @@ impl SelfRegScreen {
         );
         ui.field(
             FieldOptions {
-                label: Some(&self.formatter.text(Msg::RulesMetaKind)),
-                help: Some(&self.formatter.text(Msg::PolicyKindHelp)),
+                label: Some(&shell.formatter.text(Msg::RulesMetaKind)),
+                help: Some(&shell.formatter.text(Msg::PolicyKindHelp)),
                 ..Default::default()
             },
             control,
@@ -285,6 +296,8 @@ impl SelfRegScreen {
         form: &PolicyForm,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let mut controls = div().flex().flex_col();
         for (index, mode, label, help) in [
             (
@@ -311,8 +324,8 @@ impl SelfRegScreen {
                     ("policy-evaluation", index),
                     ChoiceOptions {
                         on: form.evaluation == mode,
-                        label: Some(&self.formatter.text(label)),
-                        description: Some(&self.formatter.text(help)),
+                        label: Some(&shell.formatter.text(label)),
+                        description: Some(&shell.formatter.text(help)),
                         state: if self.selfreg.busy {
                             ControlState::Disabled
                         } else {
@@ -334,7 +347,7 @@ impl SelfRegScreen {
         }
         ui.field(
             FieldOptions {
-                label: Some(&self.formatter.text(Msg::PolicyCheckMode)),
+                label: Some(&shell.formatter.text(Msg::PolicyCheckMode)),
                 ..Default::default()
             },
             controls,
@@ -347,6 +360,8 @@ impl SelfRegScreen {
         form: &PolicyForm,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let selected = self
             .selfreg
             .policies
@@ -357,7 +372,8 @@ impl SelfRegScreen {
             })
             .map(|(label, _, _)| label.clone())
             .unwrap_or_else(|| {
-                self.formatter
+                shell
+                    .formatter
                     .text(if self.selfreg.policies.rule_choices_loading {
                         Msg::PolicyRuleLoading
                     } else {
@@ -398,7 +414,7 @@ impl SelfRegScreen {
                 .border_color(ui.palette.stroke_surface)
                 .rounded(ui.metrics.radius.control);
             if self.selfreg.policies.rule_choices.is_empty() {
-                menu = menu.child(self.formatter.text(Msg::PolicyChooseRule));
+                menu = menu.child(shell.formatter.text(Msg::PolicyChooseRule));
             }
             for (index, (label, name, version)) in
                 self.selfreg.policies.rule_choices.iter().enumerate()
@@ -429,8 +445,8 @@ impl SelfRegScreen {
         }
         let field = ui.field(
             FieldOptions {
-                label: Some(&self.formatter.text(Msg::PolicyCheckRule)),
-                help: Some(&self.formatter.text(Msg::PolicyRuleHelp)),
+                label: Some(&shell.formatter.text(Msg::PolicyCheckRule)),
+                help: Some(&shell.formatter.text(Msg::PolicyRuleHelp)),
                 ..Default::default()
             },
             choice,
@@ -446,7 +462,7 @@ impl SelfRegScreen {
             .child(
                 div()
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::PolicyRecordedAs)),
+                    .child(shell.formatter.text(Msg::PolicyRecordedAs)),
             )
             .child(
                 div()
@@ -456,13 +472,13 @@ impl SelfRegScreen {
             .child(
                 div()
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::PolicyRuleUpgrade)),
+                    .child(shell.formatter.text(Msg::PolicyRuleUpgrade)),
             );
         let new = ui
             .button_in_state(
                 "policy-create-rule",
                 Density::Compact,
-                ButtonContent::Label(self.formatter.text(Msg::PolicyNewRule)),
+                ButtonContent::Label(shell.formatter.text(Msg::PolicyNewRule)),
                 ButtonStyle::Link,
                 ControlState::Rest,
             )
@@ -479,7 +495,9 @@ impl SelfRegScreen {
             .into_any_element()
     }
     pub(in crate::app::shell) fn load_policy_rule_choices(&mut self, cx: &mut Context<Self>) {
-        let Some(link) = self.link.clone() else {
+        let shell = self.context.read(cx).clone();
+
+        let Some(link) = shell.link.clone() else {
             return;
         };
         let Some(Form::Policy(form)) = &self.selfreg_view.form else {
@@ -487,7 +505,7 @@ impl SelfRegScreen {
         };
         let object = form.id.clone();
         let instance = self.selfreg.instance.clone();
-        let formatter = self.formatter;
+        let formatter = shell.formatter;
         self.selfreg.policies.begin_rule_choices();
         cx.spawn(async move |this, cx| {
             let result = async {

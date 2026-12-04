@@ -39,31 +39,41 @@ impl TodayScreen {
         placement: PanelPlacement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let shell = self.context.read(cx).clone();
+
         let category = self.state.day.category(details.category).color;
-        let body =
-            ui.panel_content("details-scroll")
-                .track_scroll(&self.state.details_scroll)
-                .child(self.section(ui, Msg::DetailsWeek, self.week_chart(ui, details, category)))
-                .child(self.detail_segments(ui, details, cx))
-                .child(self.section(
-                    ui,
-                    Msg::DetailsTitles,
-                    self.titles(ui, measure, details, category),
-                ))
-                .child(
-                    ui.panel_section(
-                        Some(self.formatter.text_with(
+        let body = ui
+            .panel_content("details-scroll")
+            .track_scroll(&self.state.details_scroll)
+            .child(self.section(
+                ui,
+                Msg::DetailsWeek,
+                self.week_chart(ui, details, category, cx),
+                cx,
+            ))
+            .child(self.detail_segments(ui, details, cx))
+            .child(self.section(
+                ui,
+                Msg::DetailsTitles,
+                self.titles(ui, measure, details, category, cx),
+                cx,
+            ))
+            .child(
+                ui.panel_section(
+                    Some(
+                        shell.formatter.text_with(
                             crate::format::preview::Msg::DetailsWhyCategory.into(),
-                            &[
-                                Arg::Name.with(&self.formatter.category_name(
-                                    &self.state.day.category(details.category).name,
-                                )),
-                            ],
-                        )),
-                        None,
-                    )
-                    .child(self.explanation(ui, details.explanation.as_ref())),
-                );
+                            &[Arg::Name.with(
+                                &shell
+                                    .formatter
+                                    .category_name(&self.state.day.category(details.category).name),
+                            )],
+                        ),
+                    ),
+                    None,
+                )
+                .child(self.explanation(ui, details.explanation.as_ref(), cx)),
+            );
         ui.panel(
             "details-panel",
             placement,
@@ -83,6 +93,8 @@ impl TodayScreen {
         details: &Details,
         cx: &mut Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let app = self.state.day.app(details.app);
         ui.panel_head(
             crate::app::widgets::HeaderOptions {
@@ -90,8 +102,8 @@ impl TodayScreen {
                 description: Some(&format!(
                     "{} · {} {}",
                     app.exe,
-                    self.formatter.text(Msg::DetailsToday),
-                    self.formatter.duration(
+                    shell.formatter.text(Msg::DetailsToday),
+                    shell.formatter.duration(
                         details
                             .week
                             .last()
@@ -117,7 +129,7 @@ impl TodayScreen {
                 "details-close",
                 Density::Standard,
                 IconName::Close,
-                self.formatter.text(Msg::SelfregClose),
+                shell.formatter.text(Msg::SelfregClose),
                 crate::app::widgets::ControlState::Rest,
             )
             .on_click(
@@ -132,6 +144,8 @@ impl TodayScreen {
         details: &Details,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let segments: Vec<_> = self
             .state
             .day
@@ -141,12 +155,12 @@ impl TodayScreen {
             .flat_map(|lane| self.state.day.lane_segments(lane))
             .collect();
         ui.panel_section(
-            Some(self.formatter.text(Msg::DetailsIntervals)),
+            Some(shell.formatter.text(Msg::DetailsIntervals)),
             Some(
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text_with(
+                    .child(shell.formatter.text_with(
                         crate::format::preview::Msg::DetailsSegmentCount.into(),
                         &[Arg::Count.with(&segments.len().to_string())],
                     ))
@@ -175,13 +189,13 @@ impl TodayScreen {
                         .tabular_figures()
                         .child(format!(
                             "{} – {}",
-                            self.clock_label(segment.span.start()),
-                            self.clock_label(segment.span.end())
+                            self.clock_label(segment.span.start(), cx),
+                            self.clock_label(segment.span.end(), cx)
                         ))
                         .child(
                             div()
                                 .text_color(ui.palette.text_secondary)
-                                .child(self.formatter.duration(segment.duration())),
+                                .child(shell.formatter.duration(segment.duration())),
                         ),
                 )
                 .child(
@@ -204,8 +218,8 @@ impl TodayScreen {
                         ))
                         .child(format!(
                             "{} · {}",
-                            self.formatter.category_name(&category.name),
-                            self.formatter.classification(
+                            shell.formatter.category_name(&category.name),
+                            shell.formatter.classification(
                                 &self.state.day,
                                 &segment.source,
                                 SourceText::Short
@@ -218,7 +232,8 @@ impl TodayScreen {
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_secondary)
                 .child(
-                    self.formatter
+                    shell
+                        .formatter
                         .text(crate::format::preview::Msg::DetailsMergedHint.into()),
                 ),
         )
@@ -227,8 +242,11 @@ impl TodayScreen {
     pub(in crate::app::shell::pages::today) fn mini_bar_weekday(
         &self,
         weekday: jiff::civil::Weekday,
+        cx: &gpui_kit::App,
     ) -> String {
-        if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
+        let shell = self.context.read(cx).clone();
+
+        if shell.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
             match weekday {
                 jiff::civil::Weekday::Monday => "一",
                 jiff::civil::Weekday::Tuesday => "二",
@@ -240,7 +258,7 @@ impl TodayScreen {
             }
             .into()
         } else {
-            self.formatter.weekday(weekday)
+            shell.formatter.weekday(weekday)
         }
     }
 
@@ -249,6 +267,7 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         details: &Details,
         category: CategoryColor,
+        cx: &gpui_kit::App,
     ) -> Div {
         let palette = ui.palette;
         let longest = details
@@ -293,8 +312,8 @@ impl TodayScreen {
             .pt(ui.metrics.space.xs)
             .children(details.week.iter().map(|day| {
                 let name = match day.day {
-                    BarDay::Earlier(weekday) => self.mini_bar_weekday(weekday),
-                    BarDay::Today => self.mini_bar_weekday(self.state.day.date().weekday()),
+                    BarDay::Earlier(weekday) => self.mini_bar_weekday(weekday, cx),
+                    BarDay::Today => self.mini_bar_weekday(self.state.day.date().weekday(), cx),
                 };
                 let text_color = match day.day {
                     BarDay::Earlier(_) => palette.text_secondary,
@@ -321,7 +340,10 @@ impl TodayScreen {
         measure: &TextMeasure<'_>,
         details: &Details,
         category: CategoryColor,
+        cx: &gpui_kit::App,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let palette = ui.palette;
         let bar_radius = ui.metrics.timeline.block_radius;
         let longest = details
@@ -332,7 +354,7 @@ impl TodayScreen {
             .unwrap_or_default();
         let rows = || details.titles.iter().take(TITLE_ROWS);
         let durations: Vec<String> = rows()
-            .map(|row| self.formatter.duration(row.total))
+            .map(|row| shell.formatter.duration(row.total))
             .collect();
         let value_width = TITLE_VALUE_RANGE
             .select(measure.widths(durations.iter().map(String::as_str), Ramp::Caption));
@@ -406,14 +428,17 @@ impl TodayScreen {
         &self,
         ui: &Widgets<'_>,
         explanation: Option<&Explanation>,
+        cx: &gpui_kit::App,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let palette = ui.palette;
         let space = &ui.metrics.space;
         let Some(why) = explanation else {
             return div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(palette.text_secondary)
-                .child(self.formatter.text(Msg::DetailsNoRule));
+                .child(shell.formatter.text(Msg::DetailsNoRule));
         };
         // Lines under a check icon start where the text beside the icon starts.
         let text_indent = ui.metrics.density(Density::Compact).icon_size + space.s;
@@ -445,7 +470,7 @@ impl TodayScreen {
                                     .max_w_full()
                                     .whitespace_normal()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(self.formatter.text_with(
+                                    .child(shell.formatter.text_with(
                                         crate::format::preview::Msg::DetailsRulePriority.into(),
                                         &[
                                             Arg::Rule.with(&why.rule.name),
@@ -462,7 +487,7 @@ impl TodayScreen {
                                     .rounded(ui.metrics.radius.control)
                                     .bg(palette.status_success_bg)
                                     .text_color(palette.status_success)
-                                    .child(self.formatter.text(
+                                    .child(shell.formatter.text(
                                         crate::format::preview::Msg::DetailsEffective.into(),
                                     )),
                             ),
@@ -475,7 +500,7 @@ impl TodayScreen {
                     .whitespace_normal()
                     .pl(text_indent)
                     .text_color(palette.text_secondary)
-                    .child(self.formatter.text_with(
+                    .child(shell.formatter.text_with(
                         crate::format::preview::Msg::DetailsRuleSet.into(),
                         &[Arg::Name.with(&why.rule.rule_set)],
                     )),
@@ -504,7 +529,7 @@ impl TodayScreen {
                                     .whitespace_normal()
                                     .font(ui.mono_font())
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(self.formatter.rule_condition(&why.rule.condition)),
+                                    .child(shell.formatter.rule_condition(&why.rule.condition)),
                             ),
                     )
                     .child(
@@ -514,7 +539,7 @@ impl TodayScreen {
                             .whitespace_normal()
                             .pl(text_indent)
                             .text_color(palette.text_secondary)
-                            .child(self.formatter.text_with(
+                            .child(shell.formatter.text_with(
                                 crate::format::preview::Msg::DetailsActual.into(),
                                 &[Arg::Value.with(&why.actual)],
                             )),
@@ -527,7 +552,8 @@ impl TodayScreen {
                     .whitespace_normal()
                     .text_color(palette.text_secondary)
                     .child(
-                        self.formatter
+                        shell
+                            .formatter
                             .text(crate::format::preview::Msg::DetailsNoShadowed.into()),
                     ),
             )

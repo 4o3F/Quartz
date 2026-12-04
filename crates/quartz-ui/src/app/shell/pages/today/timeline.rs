@@ -740,7 +740,7 @@ impl TodayScreen {
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let label_width = self.label_column_width(ui, frame.measure);
+        let label_width = self.label_column_width(ui, frame.measure, cx);
         div()
             .flex()
             .flex_col()
@@ -754,7 +754,7 @@ impl TodayScreen {
                     .child(self.label_column(ui, label_width, cx))
                     .child(self.plot(ui, cx)),
             )
-            .child(self.timeline_legend(ui))
+            .child(self.timeline_legend(ui, cx))
             .children(self.selection_actions(ui, cx))
     }
 
@@ -764,8 +764,11 @@ impl TodayScreen {
         &self,
         ui: &Widgets<'_>,
         measure: &TextMeasure<'_>,
+        cx: &gpui_kit::App,
     ) -> f32 {
-        let main = measure.width(&self.formatter.text(Msg::TimelineMainTrack), Ramp::Caption);
+        let shell = self.context.read(cx).clone();
+
+        let main = measure.width(&shell.formatter.text(Msg::TimelineMainTrack), Ramp::Caption);
         let icon = f32::from(ui.metrics.density(Density::Compact).icon_size)
             + f32::from(ui.metrics.space.s);
         let lanes = self.state.visible_lanes().into_iter().map(|lane| {
@@ -775,6 +778,8 @@ impl TodayScreen {
     }
 
     pub(super) fn timeline_header(&self, ui: &Widgets<'_>, cx: &mut Context<Self>) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let density = Density::Compact;
         div()
             .flex()
@@ -791,7 +796,7 @@ impl TodayScreen {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .ramp(ui, Ramp::Subtitle)
-                    .child(self.formatter.text(Msg::TimelineTitle)),
+                    .child(shell.formatter.text(Msg::TimelineTitle)),
             )
             .child(
                 // The span the plot shows, which is not the activity range after a zoom, in
@@ -805,8 +810,8 @@ impl TodayScreen {
                     .mr(ui.metrics.space.s)
                     .child(format!(
                         "{} – {}",
-                        self.clock_label(self.state.view().span().start()),
-                        self.clock_label(self.state.view().span().end())
+                        self.clock_label(self.state.view().span().start(), cx),
+                        self.clock_label(self.state.view().span().end(), cx)
                     )),
             )
             .child(div().flex_1())
@@ -814,7 +819,7 @@ impl TodayScreen {
                 "timeline-drag-mode",
                 DRAG_MODES.map(|option| SegmentedItem {
                     id: option.id,
-                    label: self.formatter.text(option.label),
+                    label: shell.formatter.text(option.label),
                     value: option.mode,
                 }),
                 self.state.drag_mode,
@@ -861,7 +866,7 @@ impl TodayScreen {
                     density,
                     ButtonContent::IconLabel(
                         IconName::Menu,
-                        self.formatter.text(Msg::TimelineView),
+                        shell.formatter.text(Msg::TimelineView),
                     ),
                 )
                 .child(ui.icon(IconName::ChevronDown, density, ui.palette.text_secondary))
@@ -875,7 +880,9 @@ impl TodayScreen {
             )
     }
 
-    pub(super) fn timeline_legend(&self, ui: &Widgets<'_>) -> Div {
+    pub(super) fn timeline_legend(&self, ui: &Widgets<'_>, cx: &gpui_kit::App) -> Div {
+        let shell = self.context.read(cx).clone();
+
         div()
             .flex()
             .flex_wrap()
@@ -920,12 +927,19 @@ impl TodayScreen {
                         } else {
                             mark
                         })
-                        .child(self.formatter.text(message))
+                        .child(shell.formatter.text(message))
                 }),
             )
     }
 
-    pub(in crate::app::shell) fn category_chip(&self, ui: &Widgets<'_>, id: CategoryId) -> Div {
+    pub(in crate::app::shell) fn category_chip(
+        &self,
+        ui: &Widgets<'_>,
+        id: CategoryId,
+        cx: &gpui_kit::App,
+    ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let category = self.state.day.category(id);
         div()
             .flex()
@@ -948,7 +962,7 @@ impl TodayScreen {
                 div()
                     .min_w(px(0.))
                     .whitespace_normal()
-                    .child(self.formatter.category_name(&category.name)),
+                    .child(shell.formatter.category_name(&category.name)),
             )
     }
 }

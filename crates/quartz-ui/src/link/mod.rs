@@ -330,6 +330,10 @@ impl LinkBridge {
 }
 #[cfg(windows)]
 impl Link {
+    pub(crate) fn same_connection(&self, other: &Self) -> bool {
+        self.commands.same_channel(&other.commands)
+    }
+
     #[cfg(test)]
     pub(crate) fn closed_for_test() -> Self {
         let (commands, receiver) = mpsc::channel(BRIDGE_CAPACITY);

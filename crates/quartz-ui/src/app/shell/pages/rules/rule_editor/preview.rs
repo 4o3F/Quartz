@@ -8,13 +8,15 @@ impl RulesScreen {
         preview_range: Option<(LocalDate, LocalDate)>,
         cx: &Context<Self>,
     ) -> Option<Div> {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
 
         match preview {
             PreviewState::Idle => None,
             PreviewState::Loading(progress) => Some(
-                crate::app::shell::progress::query_progress_view(ui, self.formatter, *progress)
+                crate::app::shell::progress::query_progress_view(ui, shell.formatter, *progress)
                     .unwrap_or_else(|| {
                         div()
                             .p(space.m)
@@ -24,7 +26,7 @@ impl RulesScreen {
                             .border_color(palette.stroke_card)
                             .ramp(ui, Ramp::Body)
                             .text_color(palette.text_secondary)
-                            .child(self.formatter.text(Msg::RulesPreviewLoading))
+                            .child(shell.formatter.text(Msg::RulesPreviewLoading))
                     }),
             ),
             PreviewState::Failed(error) => {
@@ -45,7 +47,7 @@ impl RulesScreen {
                                 .flex()
                                 .flex_col()
                                 .gap(space.xxs)
-                                .child(div().ramp(ui, Ramp::Body).child(self.formatter.text(
+                                .child(div().ramp(ui, Ramp::Body).child(shell.formatter.text(
                                     if error.is_busy() {
                                         Msg::DayBusy
                                     } else {
@@ -75,21 +77,23 @@ impl RulesScreen {
         report: &crate::model::rule_editor::RulePreviewReport,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let response = report;
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let range_label = match preview_range {
             Some((start, end)) => {
                 let last_day = end.yesterday().unwrap_or(end);
-                self.formatter.week_range(start, last_day)
+                shell.formatter.week_range(start, last_day)
             }
             None => String::new(),
         };
 
-        let before_dur = self
+        let before_dur = shell
             .formatter
             .detail_duration(ms_to_duration(response.totals.before.active_ms));
-        let after_dur = self
+        let after_dur = shell
             .formatter
             .detail_duration(ms_to_duration(response.totals.after.active_ms));
 
@@ -101,15 +105,15 @@ impl RulesScreen {
             .children(
                 [
                     (
-                        self.formatter.text(Msg::RulesPreviewActive),
+                        shell.formatter.text(Msg::RulesPreviewActive),
                         format!("{before_dur} → {after_dur}"),
                     ),
                     (
-                        self.formatter.text(Msg::RulesPreviewDocuments),
+                        shell.formatter.text(Msg::RulesPreviewDocuments),
                         response.document_change_count.to_string(),
                     ),
                     (
-                        self.formatter.text(Msg::RulesPreviewHidden),
+                        shell.formatter.text(Msg::RulesPreviewHidden),
                         response.further_hidden_count.to_string(),
                     ),
                 ]
@@ -128,11 +132,11 @@ impl RulesScreen {
                 }),
             );
         let category_rows = self.render_preview_category_totals(ui, response, cx);
-        let rules_block = self.render_preview_rules(ui, &response.rules);
+        let rules_block = self.render_preview_rules(ui, &response.rules, cx);
         let samples_block = report
             .samples
             .as_ref()
-            .map(|samples| self.render_preview_samples(ui, &samples.rows, samples.truncated));
+            .map(|samples| self.render_preview_samples(ui, &samples.rows, samples.truncated, cx));
 
         div()
             .flex()
@@ -148,7 +152,8 @@ impl RulesScreen {
                     .ramp(ui, Ramp::BodyStrong)
                     .text_color(palette.text_primary)
                     .child(
-                        self.formatter
+                        shell
+                            .formatter
                             .text_with(Msg::RulesPreviewHeading, &[Arg::Range.with(&range_label)]),
                     ),
             )
@@ -156,7 +161,7 @@ impl RulesScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.text_tertiary)
-                    .child(self.formatter.text(Msg::RulesPreviewUnsaved)),
+                    .child(shell.formatter.text(Msg::RulesPreviewUnsaved)),
             )
             .child(summary_row)
             .children(category_rows)
@@ -170,6 +175,8 @@ impl RulesScreen {
         response: &crate::model::rule_editor::RulePreviewReport,
         cx: &Context<Self>,
     ) -> Option<Div> {
+        let shell = self.context.read(cx).clone();
+
         let mut totals: BTreeMap<String, (i64, i64)> = BTreeMap::new();
         let mut order = Vec::new();
         for (before, ranks) in [
@@ -177,7 +184,7 @@ impl RulesScreen {
             (false, &response.totals.after.categories),
         ] {
             for rank in ranks {
-                let name = self.formatter.preview_category_ref(&rank.category);
+                let name = shell.formatter.preview_category_ref(&rank.category);
                 if !totals.contains_key(&name) {
                     order.push(name.clone());
                 }
@@ -202,7 +209,7 @@ impl RulesScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::RulesPreviewCategoriesHeading)),
+                        .child(shell.formatter.text(Msg::RulesPreviewCategoriesHeading)),
                 )
                 .children(order.into_iter().filter_map(|name| {
                     let (before, after) = totals.remove(&name)?;
@@ -213,7 +220,7 @@ impl RulesScreen {
                         .categories()
                         .and_then(|catalog| {
                             catalog.items().iter().find(|item| {
-                                self.formatter.category_name(&item.display_name) == name
+                                shell.formatter.category_name(&item.display_name) == name
                             })
                         })
                         .map(|item| item.color);
@@ -221,7 +228,8 @@ impl RulesScreen {
                     let delta = format!(
                         "{}{}",
                         if difference < 0 { "−" } else { "+" },
-                        self.formatter
+                        shell
+                            .formatter
                             .detail_duration(ms_to_duration(difference.saturating_abs()))
                     );
                     Some(
@@ -248,8 +256,8 @@ impl RulesScreen {
                             )
                             .child(div().flex_1().tabular_figures().child(format!(
                                 "{} → {}",
-                                self.formatter.detail_duration(ms_to_duration(before)),
-                                self.formatter.detail_duration(ms_to_duration(after))
+                                shell.formatter.detail_duration(ms_to_duration(before)),
+                                shell.formatter.detail_duration(ms_to_duration(after))
                             )))
                             .child(div().text_color(ui.palette.text_secondary).child(delta)),
                     )
@@ -261,25 +269,28 @@ impl RulesScreen {
         &self,
         ui: &Widgets<'_>,
         rules: &[RulePreviewStatistics],
+        cx: &gpui_kit::App,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let mut block = div().flex().flex_col().gap(space.xs).child(
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(palette.text_secondary)
-                .child(self.formatter.text(Msg::RulesPreviewRulesHeading)),
+                .child(shell.formatter.text(Msg::RulesPreviewRulesHeading)),
         );
         if rules.is_empty() {
             return block.child(
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.text_tertiary)
-                    .child(self.formatter.text(Msg::RulesPreviewRulesEmpty)),
+                    .child(shell.formatter.text(Msg::RulesPreviewRulesEmpty)),
             );
         }
         block = block.children(rules.iter().enumerate().map(|(index, stat)| {
-            let stats_line = self.formatter.text_with(
+            let stats_line = shell.formatter.text_with(
                 Msg::RulesPreviewHitCount,
                 &[Arg::Count.with(&stat.matched_count.to_string())],
             );
@@ -295,7 +306,7 @@ impl RulesScreen {
                         == Some(stat.rule.as_str())
                 })
             })
-            .map(|entry| self.formatter.rule_entry_label(&entry.label))
+            .map(|entry| shell.formatter.rule_entry_label(&entry.label))
             .unwrap_or_else(|| stat.rule.clone());
             div()
                 .id(("rule-preview-stat", index))
@@ -330,7 +341,10 @@ impl RulesScreen {
         ui: &Widgets<'_>,
         samples: &[RulePreviewSample],
         truncated: bool,
+        cx: &gpui_kit::App,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let visible_count = samples.len().min(PREVIEW_MAX_SAMPLES);
@@ -338,7 +352,7 @@ impl RulesScreen {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(palette.text_secondary)
-                .child(self.formatter.text_with(
+                .child(shell.formatter.text_with(
                     Msg::RulesPreviewSamplesHeading,
                     &[Arg::Count.with(&visible_count.to_string())],
                 )),
@@ -361,7 +375,7 @@ impl RulesScreen {
                         Density::Compact,
                         palette.status_caution,
                     ))
-                    .child(self.formatter.text_with(
+                    .child(shell.formatter.text_with(
                         Msg::RulesPreviewSamplesTruncated,
                         &[Arg::Count.with(&visible_count.to_string())],
                     )),
@@ -372,7 +386,7 @@ impl RulesScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.text_tertiary)
-                    .child(self.formatter.text(Msg::RulesPreviewSamplesEmpty)),
+                    .child(shell.formatter.text(Msg::RulesPreviewSamplesEmpty)),
             );
         }
         block.child(
@@ -388,7 +402,9 @@ impl RulesScreen {
                         .iter()
                         .take(PREVIEW_MAX_SAMPLES)
                         .enumerate()
-                        .map(|(index, sample)| self.render_preview_sample_row(ui, index, sample)),
+                        .map(|(index, sample)| {
+                            self.render_preview_sample_row(ui, index, sample, cx)
+                        }),
                 ),
         )
     }
@@ -398,16 +414,19 @@ impl RulesScreen {
         ui: &Widgets<'_>,
         index: usize,
         sample: &RulePreviewSample,
+        cx: &gpui_kit::App,
     ) -> impl IntoElement {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let duration = self.formatter.detail_duration(ms_to_duration(
+        let duration = shell.formatter.detail_duration(ms_to_duration(
             sample.end_utc_ms.saturating_sub(sample.start_utc_ms),
         ));
         let change = format!(
             "{} → {}",
-            self.formatter.preview_output(&sample.before),
-            self.formatter.preview_output(&sample.after),
+            shell.formatter.preview_output(&sample.before),
+            shell.formatter.preview_output(&sample.after),
         );
         div()
             .id(("rule-preview-sample", index))
@@ -449,7 +468,8 @@ impl RulesScreen {
                     .text_color(palette.text_secondary)
                     .whitespace_normal()
                     .child(
-                        self.formatter
+                        shell
+                            .formatter
                             .text_with(Msg::RulesPreviewSampleChange, &[Arg::Value.with(&change)]),
                     ),
             )

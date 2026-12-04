@@ -120,6 +120,8 @@ impl RulesScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         self.load_fixture_rules_and_categories(cx);
         self.state.rules.set_active_tab(RulesTab::Categories);
         self.categories.update(cx, |store, cx| {
@@ -132,7 +134,7 @@ impl RulesScreen {
             )
         });
         cx.emit(RulesEvent::CategoryPanel(true));
-        let placeholder = self
+        let placeholder = shell
             .formatter
             .text(Msg::RulesCategoriesEditorNamePlaceholder);
         self.categories.update(cx, |store, cx| {
@@ -301,11 +303,9 @@ impl RulesScreen {
     pub(in crate::app::shell) fn prepare_preview(
         &mut self,
         state: PreviewState,
-        formatter: Formatter,
         preview_scroll: Option<gpui_kit::ScrollHandle>,
         cx: &mut Context<Self>,
     ) {
-        self.formatter = formatter;
         self.state.rule_editor.stale_notice = (state == PreviewState::RulesConflict)
             .then_some(crate::model::StaleNotice { current_version: 4 });
         self.preview_scroll = preview_scroll;

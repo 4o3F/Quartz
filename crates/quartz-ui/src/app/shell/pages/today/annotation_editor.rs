@@ -1,12 +1,13 @@
 //! Today saved-annotations side panel and general create/edit/delete annotation editor (M4-H13).
 mod fields;
+mod input_view;
+use input_view::{annotation_input_content, render_readonly_endpoint};
 
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window,
+    AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
     assets::IconName,
-    component::input::{Input, InputEvent, InputState, Textarea, TextareaState},
+    component::input::{InputEvent, InputState, Textarea, TextareaState},
     div,
     prelude::FluentBuilder as _,
     px,
@@ -63,6 +64,8 @@ impl TodayScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         if !self.state.annotation_inputs.take_dirty() {
             return;
         }
@@ -74,13 +77,13 @@ impl TodayScreen {
         let label = draft.label_input.clone();
         let note = draft.note_input.clone();
 
-        let time_placeholder = self
+        let time_placeholder = shell
             .formatter
             .text(Msg::TodayAnnotationsEditorTimePlaceholder);
-        let label_placeholder = self
+        let label_placeholder = shell
             .formatter
             .text(Msg::TodayAnnotationsEditorLabelPlaceholder);
-        let note_placeholder = self
+        let note_placeholder = shell
             .formatter
             .text(Msg::TodayAnnotationsEditorNotePlaceholder);
 
@@ -220,7 +223,9 @@ impl TodayScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.side_panel == Some(crate::app::shell::side_panel::SidePanel::Annotation)
+        let shell = self.context.read(cx).clone();
+
+        if shell.panel == Some(crate::app::shell::side_panel::SidePanel::Annotation)
             && self.state.annotation_editor.draft().is_none()
         {
             if self.state.annotation_editor.mutating() == crate::model::MutationActivity::Busy {
@@ -289,7 +294,7 @@ impl TodayScreen {
         let effect = self
             .state
             .annotation_editor
-            .set_day_context(context, self.annotation_visibility());
+            .set_day_context(context, self.annotation_visibility(cx));
         self.run_annotation_editor_effect(effect, cx);
     }
 
@@ -302,7 +307,7 @@ impl TodayScreen {
         let effect = self
             .state
             .annotation_editor
-            .on_day_changed(date, self.annotation_visibility());
+            .on_day_changed(date, self.annotation_visibility(cx));
         self.run_annotation_editor_effect(effect, cx);
     }
 
@@ -447,7 +452,7 @@ impl TodayScreen {
                         let next = this.state.annotation_editor.apply_write_finished(
                             date,
                             result,
-                            this.annotation_visibility(),
+                            this.annotation_visibility(cx),
                         );
                         this.run_annotation_editor_effect(next, cx);
                         if succeeded && this.state.day.date() == date {
@@ -474,7 +479,7 @@ impl TodayScreen {
                         let next = this.state.annotation_editor.apply_write_finished(
                             date,
                             result,
-                            this.annotation_visibility(),
+                            this.annotation_visibility(cx),
                         );
                         this.run_annotation_editor_effect(next, cx);
                         if succeeded && this.state.day.date() == date {
@@ -501,7 +506,7 @@ impl TodayScreen {
                         let next = this.state.annotation_editor.apply_write_finished(
                             date,
                             result,
-                            this.annotation_visibility(),
+                            this.annotation_visibility(cx),
                         );
                         this.run_annotation_editor_effect(next, cx);
                         if succeeded && this.state.day.date() == date {
@@ -522,12 +527,14 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<Div> {
+        let shell = self.context.read(cx).clone();
+
         if self.state.details.is_none()
             || !matches!(self.state.day.source(), crate::model::DaySource::Live(_))
         {
             return None;
         }
-        let selected = match self.side_panel {
+        let selected = match shell.panel {
             Some(crate::app::shell::side_panel::SidePanel::Annotation) => {
                 TodayPanelTab::Annotations
             }
@@ -544,12 +551,12 @@ impl TodayScreen {
                     [
                         Segment {
                             id: "today-panel-tab-details",
-                            label: self.formatter.text(Msg::TodayAnnotationsTabDetails),
+                            label: shell.formatter.text(Msg::TodayAnnotationsTabDetails),
                             value: TodayPanelTab::Details,
                         },
                         Segment {
                             id: "today-panel-tab-annotations",
-                            label: self.formatter.text(Msg::TodayAnnotationsTabAnnotations),
+                            label: shell.formatter.text(Msg::TodayAnnotationsTabAnnotations),
                             value: TodayPanelTab::Annotations,
                         },
                     ],
@@ -606,21 +613,23 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let count = self
             .state
             .annotation_editor
             .list()
             .map_or(0, |list| list.items.len());
-        let subtitle = self.formatter.text_with(
+        let subtitle = shell.formatter.text_with(
             Msg::TodayAnnotationsSubtitle,
             &[
-                Arg::Value.with(&self.formatter.month_day(self.state.day.date())),
+                Arg::Value.with(&shell.formatter.month_day(self.state.day.date())),
                 Arg::Count.with(&count.to_string()),
             ],
         );
         ui.panel_head(
             crate::app::widgets::HeaderOptions {
-                title: &self.formatter.text(Msg::TodayAnnotationsTitle),
+                title: &shell.formatter.text(Msg::TodayAnnotationsTitle),
                 description: Some(&subtitle),
                 meta: None,
             },
@@ -631,7 +640,7 @@ impl TodayScreen {
                 "annotations-close",
                 Density::Standard,
                 IconName::Close,
-                self.formatter.text(Msg::SelfregClose),
+                shell.formatter.text(Msg::SelfregClose),
                 ControlState::Rest,
             )
             .on_click(cx.listener(|this, _, window, cx| this.close_side_panel(window, cx))),
@@ -643,9 +652,11 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let label = ButtonContent::IconLabel(
             IconName::Plus,
-            self.formatter.text(Msg::TodayAnnotationsActionNew),
+            shell.formatter.text(Msg::TodayAnnotationsActionNew),
         );
         let button = if self.state.annotation_editor.day_context().is_some() {
             ui.accent_button("annotations-new", Density::Standard, label)
@@ -657,6 +668,8 @@ impl TodayScreen {
     }
 
     pub(super) fn render_annotations_list_body(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
 
@@ -683,14 +696,14 @@ impl TodayScreen {
                     div()
                         .ramp(ui, Ramp::Body)
                         .text_color(palette.text_secondary)
-                        .child(self.formatter.text(Msg::TodayAnnotationsStaleMessage)),
+                        .child(shell.formatter.text(Msg::TodayAnnotationsStaleMessage)),
                 )
                 .child(
                     div().child(
                         ui.button(
                             "annotations-retry-stale",
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
+                            ButtonContent::Label(shell.formatter.text(Msg::RetryDay)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.retry_annotations_load(cx))),
                     ),
@@ -704,13 +717,13 @@ impl TodayScreen {
                 .child(
                     div()
                         .ramp(ui, Ramp::BodyStrong)
-                        .child(self.formatter.text(Msg::TodayAnnotationsLoadFailedTitle)),
+                        .child(shell.formatter.text(Msg::TodayAnnotationsLoadFailedTitle)),
                 )
                 .child(
                     div()
                         .ramp(ui, Ramp::Body)
                         .text_color(palette.text_secondary)
-                        .child(self.formatter.text(if error.is_busy() {
+                        .child(shell.formatter.text(if error.is_busy() {
                             Msg::DayBusy
                         } else {
                             Msg::TodayAnnotationsLoadFailedMessage
@@ -728,7 +741,7 @@ impl TodayScreen {
                         ui.button(
                             "annotations-retry-failed",
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
+                            ButtonContent::Label(shell.formatter.text(Msg::RetryDay)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.retry_annotations_load(cx))),
                     ),
@@ -743,6 +756,8 @@ impl TodayScreen {
         list: &AnnotationList,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
 
@@ -770,7 +785,7 @@ impl TodayScreen {
                         .whitespace_normal()
                         .ramp(ui, Ramp::Caption)
                         .text_color(palette.text_primary)
-                        .child(self.formatter.text_with(
+                        .child(shell.formatter.text_with(
                             Msg::TodayAnnotationsTruncated,
                             &[Arg::Count.with(&list.items.len().to_string())],
                         )),
@@ -793,7 +808,7 @@ impl TodayScreen {
                             div()
                                 .ramp(ui, Ramp::Body)
                                 .text_color(palette.text_secondary)
-                                .child(self.formatter.text(Msg::TodayAnnotationsEmpty)),
+                                .child(shell.formatter.text(Msg::TodayAnnotationsEmpty)),
                         )
                         .child(
                             div().child(
@@ -802,7 +817,7 @@ impl TodayScreen {
                                     Density::Compact,
                                     ButtonContent::IconLabel(
                                         IconName::Plus,
-                                        self.formatter.text(Msg::TodayAnnotationsActionNew),
+                                        shell.formatter.text(Msg::TodayAnnotationsActionNew),
                                     ),
                                 )
                                 .on_click(cx.listener(
@@ -837,6 +852,8 @@ impl TodayScreen {
         catalog: Option<&crate::model::CategoryCatalog>,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        let shell = self.context.read(cx).clone();
+
         let palette = ui.palette;
         let category = row.category.as_ref().map(|category| {
             match resolve_annotation_category(category, catalog) {
@@ -847,22 +864,22 @@ impl TodayScreen {
                 } => div()
                     .flex()
                     .gap(ui.metrics.space.xs)
-                    .child(ui.category_chip(color, self.formatter.category_name(&name)))
+                    .child(ui.category_chip(color, shell.formatter.category_name(&name)))
                     .when(archive_state == CategoryArchiveState::Archived, |row| {
                         row.child(ui.chip(
                             ChipTone::Muted,
-                            self.formatter.text(Msg::RulesCategoriesBadgeArchived),
+                            shell.formatter.text(Msg::RulesCategoriesBadgeArchived),
                         ))
                     }),
                 AnnotationCategoryDisplay::Missing => div().child(ui.chip(
                     ChipTone::Caution,
-                    self.formatter.text(Msg::TodayAnnotationsCategoryMissing),
+                    shell.formatter.text(Msg::TodayAnnotationsCategoryMissing),
                 )),
             }
         });
         let label = row.label.clone().or_else(|| {
             row.label_preset
-                .map(|preset| self.formatter.text(Msg::from(preset)))
+                .map(|preset| shell.formatter.text(Msg::from(preset)))
         });
         let uuid = row.uuid.clone();
         div()
@@ -889,11 +906,11 @@ impl TodayScreen {
                         div()
                             .ramp(ui, Ramp::BodyStrong)
                             .tabular_figures()
-                            .child(self.format_annotation_range(row)),
+                            .child(self.format_annotation_range(row, cx)),
                     )
                     .child(ui.chip(
                         ChipTone::Neutral,
-                        self.formatter.text(annotation_kind_msg(row.kind)),
+                        shell.formatter.text(annotation_kind_msg(row.kind)),
                     )),
             )
             .children(label.map(|label| div().truncate().ramp(ui, Ramp::Body).child(label)))
@@ -912,7 +929,11 @@ impl TodayScreen {
             .children(category)
     }
 
-    pub(super) fn format_annotation_range(&self, row: &SavedAnnotationRow) -> String {
+    pub(super) fn format_annotation_range(
+        &self,
+        row: &SavedAnnotationRow,
+        cx: &gpui_kit::App,
+    ) -> String {
         if let Some(ctx) = self.state.annotation_editor.day_context() {
             let start = ctx.format_endpoint_hm(row.range.start, EndpointRole::Start);
             let end = ctx.format_endpoint_hm(row.range.end, EndpointRole::End);
@@ -921,8 +942,8 @@ impl TodayScreen {
         if matches!(self.state.day.source(), crate::model::DaySource::Live(_)) {
             return format!(
                 "{} – {}",
-                self.clock_utc(row.range.start),
-                self.clock_utc(row.range.end)
+                self.clock_utc(row.range.start, cx),
+                self.clock_utc(row.range.end, cx)
             );
         }
         String::new()
@@ -934,6 +955,8 @@ impl TodayScreen {
         draft: &AnnotationDraft,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let busy = self.state.annotation_editor.mutating() == MutationActivity::Busy;
         let title_msg = match &draft.mode {
             AnnotationEditorMode::Create { .. } => Msg::TodayAnnotationsEditorCreateTitle,
@@ -977,8 +1000,8 @@ impl TodayScreen {
 
         ui.panel_head(
             crate::app::widgets::HeaderOptions {
-                title: &self.formatter.text(title_msg),
-                description: Some(&self.formatter.month_day(self.state.day.date())),
+                title: &shell.formatter.text(title_msg),
+                description: Some(&shell.formatter.month_day(self.state.day.date())),
                 meta: None,
             },
             Some(back_button.into_any_element()),
@@ -997,7 +1020,7 @@ impl TodayScreen {
     ) -> Option<Div> {
         let notice = self.state.annotation_editor.quick_notice()?;
         Some(
-            self.render_annotation_write_notice(ui, notice).child(
+            self.render_annotation_write_notice(ui, notice, cx).child(
                 ui.button(
                     "quick-annotation-notice-dismiss",
                     Density::Compact,
@@ -1015,7 +1038,10 @@ impl TodayScreen {
         &self,
         ui: &Widgets<'_>,
         notice: &AnnotationWriteNotice,
+        cx: &gpui_kit::App,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let colors = ui.info_bar_colors(InfoBarStyle::Critical);
         let msg = match notice {
@@ -1049,7 +1075,7 @@ impl TodayScreen {
                         div()
                             .whitespace_normal()
                             .ramp(ui, Ramp::Caption)
-                            .child(self.formatter.text(msg)),
+                            .child(shell.formatter.text(msg)),
                     )
                     .child(
                         div()
@@ -1059,52 +1085,6 @@ impl TodayScreen {
                             .child(notice.code().to_string()),
                     ),
             )
-    }
-}
-
-fn render_readonly_endpoint(ui: &Widgets<'_>, text: &str) -> AnyElement {
-    let space = &ui.metrics.space;
-    let palette = ui.palette;
-    div()
-        .w_full()
-        .min_h(ui.metrics.density(Density::Standard).control_height)
-        .px(space.s)
-        .py(space.xs)
-        .rounded(ui.metrics.radius.control)
-        .bg(palette.fill_card_secondary)
-        .border_1()
-        .border_color(palette.stroke_control)
-        .flex()
-        .items_center()
-        .ramp(ui, Ramp::Body)
-        .text_color(palette.text_secondary)
-        .child(text.to_owned())
-        .into_any_element()
-}
-
-fn annotation_input_content(
-    ui: &Widgets<'_>,
-    input: Option<&gpui_kit::Entity<InputState>>,
-    value: &str,
-    busy: bool,
-    mono: bool,
-) -> AnyElement {
-    match input {
-        Some(state) => Input::new(state)
-            .appearance(false)
-            .bordered(false)
-            .p_0()
-            .h(ui.line_height(Ramp::Body))
-            .ramp(ui, Ramp::Body)
-            .disabled(busy)
-            .when(mono, |input| input.font(ui.mono_font()))
-            .into_any_element(),
-        None => div()
-            .flex_1()
-            .ramp(ui, Ramp::Body)
-            .when(mono, |input| input.font(ui.mono_font()))
-            .child(value.to_owned())
-            .into_any_element(),
     }
 }
 

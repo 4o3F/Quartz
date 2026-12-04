@@ -19,7 +19,13 @@ use crate::app::shell::charts::*;
 
 impl TodayScreen {
     /// 100% stacked category bar with legend; sits on the status card.
-    pub(super) fn render_share_bar(&self, ui: &Widgets<'_>) -> impl IntoElement {
+    pub(super) fn render_share_bar(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &gpui_kit::App,
+    ) -> impl IntoElement {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let categories = self.state.day.category_totals();
         let active: Duration = categories.iter().map(|entry| entry.total).sum();
@@ -61,13 +67,13 @@ impl TodayScreen {
                     .child(
                         div()
                             .text_color(ui.palette.text_primary)
-                            .child(self.formatter.category_name(&category.name)),
+                            .child(shell.formatter.category_name(&category.name)),
                     )
                     .child(
                         div()
                             .text_color(ui.palette.text_secondary)
                             .tabular_figures()
-                            .child(self.formatter.duration(entry.total)),
+                            .child(shell.formatter.duration(entry.total)),
                     ),
             );
         }
@@ -85,6 +91,8 @@ impl TodayScreen {
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let shell = self.context.read(cx).clone();
+
         let bars = self.state.day.hourly();
         let lines = gridlines();
         let chart_lines: Vec<ChartGridline> = lines
@@ -92,7 +100,7 @@ impl TodayScreen {
             .map(|line| ChartGridline {
                 from_top: line.from_top,
                 label: if line.value == CHART_SCALE {
-                    self.formatter.whole_minutes(minutes_of(line.value))
+                    shell.formatter.whole_minutes(minutes_of(line.value))
                 } else {
                     minutes_of(line.value).to_string()
                 },
@@ -126,7 +134,7 @@ impl TodayScreen {
                                 div().flex().flex_row().flex_1().h_full().children(
                                     bars.iter()
                                         .enumerate()
-                                        .map(|(index, bar)| self.hourly_column(ui, index, bar)),
+                                        .map(|(index, bar)| self.hourly_column(ui, index, bar, cx)),
                                 ),
                             ),
                     ),
@@ -147,7 +155,7 @@ impl TodayScreen {
             .child(
                 div()
                     .ramp(ui, Ramp::Subtitle)
-                    .child(self.formatter.text(Msg::HourlyTitle)),
+                    .child(shell.formatter.text(Msg::HourlyTitle)),
             )
             .child(plot)
     }
@@ -201,8 +209,16 @@ impl TodayScreen {
     }
 
     /// One hour's stacked bar, categories bottom to top in category order.
-    fn hourly_column(&self, ui: &Widgets<'_>, index: usize, bar: &HourlyBar) -> impl IntoElement {
-        let label = self.formatter.hourly_bar(bar, &self.state.day);
+    fn hourly_column(
+        &self,
+        ui: &Widgets<'_>,
+        index: usize,
+        bar: &HourlyBar,
+        cx: &gpui_kit::App,
+    ) -> impl IntoElement {
+        let shell = self.context.read(cx).clone();
+
+        let label = shell.formatter.hourly_bar(bar, &self.state.day);
         let scale = bar.chart_scale(CHART_SCALE);
         let segments = bar.visible_parts().map(|part| StackedSegment {
             color: self.state.day.category(part.category).color,

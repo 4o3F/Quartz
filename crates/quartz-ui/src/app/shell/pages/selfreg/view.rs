@@ -131,10 +131,12 @@ impl Write {
 }
 impl SelfRegScreen {
     pub(in crate::app::shell) fn open_selfreg_page(&mut self, cx: &mut Context<Self>) {
-        if !self.selfreg_visible() {
+        let shell = self.context.read(cx).clone();
+
+        if !self.selfreg_visible(cx) {
             return;
         }
-        let effect = self.selfreg.open_page(if self.link.is_some() {
+        let effect = self.selfreg.open_page(if shell.link.is_some() {
             PageConnection::Available
         } else {
             PageConnection::Unavailable
@@ -147,24 +149,26 @@ impl SelfRegScreen {
         effect: Effect,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         match effect {
             Effect::None => {}
             Effect::RefreshReviewTarget => self.finish_review_target(),
             Effect::SendWrite(write) => self.run_selfreg_write(Write::Focus(write), cx),
             Effect::ReloadPage => {
-                if self.active {
+                if shell.page == crate::app::shell::Page::SelfReg {
                     self.open_selfreg_page(cx);
                 }
             }
             Effect::LoadPage(load) => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     return;
                 };
                 cx.spawn(async move |this, cx| {
                     let result =
                         load_page(&link, load.day.clone(), load.after, load.policy_after).await;
                     let _ = this.update(cx, |this, cx| {
-                        if !this.selfreg_visible() {
+                        if !this.selfreg_visible(cx) {
                             return;
                         }
                         let loaded = result.is_ok();
@@ -178,8 +182,8 @@ impl SelfRegScreen {
                         }
                         let effect = this.selfreg.finish_page_load();
                         this.run_focus_effect(effect, cx);
-                        if this.active
-                            && this.selfreg_write_ready()
+                        if (this.context.read(cx).page == crate::app::shell::Page::SelfReg)
+                            && this.selfreg_write_ready(cx)
                             && this.selfreg.page_error.is_none()
                             && let Some(group) =
                                 this.selfreg.policies.pending_group_extinguish.take()
@@ -199,10 +203,12 @@ impl SelfRegScreen {
         write: Write,
         cx: &mut Context<Self>,
     ) {
-        if !self.selfreg_write_ready() {
+        let shell = self.context.read(cx).clone();
+
+        if !self.selfreg_write_ready(cx) {
             return;
         }
-        let Some(link) = self.link.clone() else {
+        let Some(link) = shell.link.clone() else {
             return;
         };
         let chain_commit =
@@ -222,7 +228,7 @@ impl SelfRegScreen {
                 if !this.selfreg.accept_write_completion(&instance) {
                     return;
                 }
-                if !this.selfreg_visible() {
+                if !this.selfreg_visible(cx) {
                     return;
                 }
                 let effect = this.selfreg.finish_write(result);
@@ -245,7 +251,7 @@ impl SelfRegScreen {
                         }
                     }
                     if (policy_commit || chain_commit)
-                        && this.side_panel
+                        && this.context.read(cx).panel
                             == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
                     {
                         this.set_panel(None, cx);
@@ -276,7 +282,7 @@ impl SelfRegScreen {
         action: FocusAction,
         cx: &mut Context<Self>,
     ) {
-        if !self.selfreg_visible() {
+        if !self.selfreg_visible(cx) {
             return;
         }
         if let Some(id) = request_uuid() {
@@ -290,7 +296,7 @@ impl SelfRegScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selfreg.busy || !self.selfreg_visible() {
+        if self.selfreg.busy || !self.selfreg_visible(cx) {
             return;
         }
         let Some(reservation_id) = object_uuid() else {
@@ -401,14 +407,16 @@ impl SelfRegScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.active || !self.selfreg_visible() {
+        let shell = self.context.read(cx).clone();
+
+        if !(shell.page == crate::app::shell::Page::SelfReg) || !self.selfreg_visible(cx) {
             return;
         }
         for state in &self.selfreg.chains {
             let id = object_id(state).clone();
             if !self.selfreg_view.goals.contains_key(&id) {
                 let input = cx.new(|cx| {
-                    InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregGoal))
+                    InputState::new(window, cx).placeholder(shell.formatter.text(Msg::SelfregGoal))
                 });
                 let object = id.clone();
                 cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
@@ -427,7 +435,7 @@ impl SelfRegScreen {
                 && !self.selfreg_view.counts.contains_key(&id)
             {
                 let input = cx.new(|cx| {
-                    InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregCount))
+                    InputState::new(window, cx).placeholder(shell.formatter.text(Msg::SelfregCount))
                 });
                 input.update(cx, |state, cx| state.set_value("1", window, cx));
                 let object = id.clone();
@@ -493,8 +501,10 @@ async fn load_page(
     Ok(page)
 }
 
-impl<Focus> SelfRegScreen<Focus> {
-    pub(in crate::app::shell) fn deadline_time(&self, at: i64) -> String {
+impl SelfRegScreen {
+    pub(in crate::app::shell) fn deadline_time(&self, at: i64, cx: &gpui_kit::App) -> String {
+        let shell = self.context.read(cx).clone();
+
         if let Some(label) = self.selfreg_view.time_labels.get(&at) {
             return label.clone();
         }
@@ -503,19 +513,22 @@ impl<Focus> SelfRegScreen<Focus> {
                 .map(|at| at.strftime(pattern).to_string())
                 .unwrap_or_else(|_| at.to_string());
         }
-        let cycle = self.hour_cycle;
-        self.formatter
+        let cycle = shell.hour_cycle;
+        shell
+            .formatter
             .backup_timestamp(at, &jiff::tz::TimeZone::system(), cycle)
             .unwrap_or_else(|| at.to_string())
     }
-    pub(in crate::app::shell) fn deadline_label(&self, at: i64) -> String {
+    pub(in crate::app::shell) fn deadline_label(&self, at: i64, cx: &gpui_kit::App) -> String {
+        let shell = self.context.read(cx).clone();
+
         let minutes = u64::try_from(at.saturating_sub(self.selfreg.display_at).max(0))
             .unwrap_or(0)
             .div_ceil(60_000);
-        self.formatter.text_with(
+        shell.formatter.text_with(
             Msg::SelfregDeadline,
             &[
-                Arg::End.with(&self.deadline_time(at)),
+                Arg::End.with(&self.deadline_time(at, cx)),
                 Arg::Minutes.with(&minutes.to_string()),
             ],
         )

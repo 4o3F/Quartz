@@ -91,7 +91,7 @@ impl WeekScreen {
     }
 
     pub(in crate::app::shell) fn load_week(&mut self, cx: &mut Context<Self>) {
-        let effect = self.open_week_state();
+        let effect = self.open_week_state(cx);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
@@ -101,15 +101,19 @@ impl WeekScreen {
         date: LocalDate,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         let effect = self
             .week
-            .on_day_changed(date, self.today, self.visibility());
+            .on_day_changed(date, shell.today, self.visibility(cx));
         self.run_week_effect(effect, cx);
         cx.notify();
     }
 
     pub(in crate::app::shell) fn on_rules_mutated(&mut self, cx: &mut Context<Self>) {
-        let effect = self.week.on_rules_mutated(self.today, self.visibility());
+        let shell = self.context.read(cx).clone();
+
+        let effect = self.week.on_rules_mutated(shell.today, self.visibility(cx));
         self.run_week_effect(effect, cx);
         cx.notify();
     }
@@ -119,40 +123,50 @@ impl WeekScreen {
         previous_today: LocalDate,
         cx: &mut Context<Self>,
     ) {
-        let effect = self.snapshot_changed_state(previous_today);
+        let effect = self.snapshot_changed_state(previous_today, cx);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
 
     fn select_previous_week(&mut self, cx: &mut Context<Self>) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         let effect = self.week.previous_week(today);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
 
     fn select_next_week(&mut self, cx: &mut Context<Self>) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         let effect = self.week.next_week(today);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
 
     fn select_this_week(&mut self, cx: &mut Context<Self>) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         let effect = self.week.go_this_week(today);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
 
     fn retry_week(&mut self, cx: &mut Context<Self>) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         let effect = self.week.reload(today);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
 
     fn run_week_effect(&mut self, effect: WeekEffect, cx: &mut Context<Self>) {
+        let shell = self.context.read(cx).clone();
+
         let WeekEffect::Query {
             request,
             week_start,
@@ -162,13 +176,13 @@ impl WeekScreen {
         else {
             return;
         };
-        let Some(link) = self.link.clone() else {
+        let Some(link) = shell.link.clone() else {
             let follow_up = self.week.apply_loaded(
                 generation,
                 week_start,
                 today,
                 Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                self.categories.as_ref(),
+                self.categories.read(cx).model().categories(),
             );
             debug_assert_eq!(follow_up, WeekEffect::None);
             return;
@@ -204,7 +218,7 @@ impl WeekScreen {
                     week_start,
                     today,
                     result,
-                    this.categories.as_ref(),
+                    this.categories.read(cx).model().categories(),
                 );
                 this.run_week_effect(follow_up, cx);
                 cx.notify();
@@ -220,14 +234,16 @@ impl WeekScreen {
         ui: &Widgets<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let today = self.today;
-        let has_locale = self.first_weekday.is_some();
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
+        let has_locale = shell.first_weekday.is_some();
 
         let body: AnyElement = if !has_locale {
-            self.render_week_locale_unavailable(ui)
+            self.render_week_locale_unavailable(ui, cx)
         } else {
             match self.week.state() {
-                WeekLoadState::Loading => self.render_week_loading(ui),
+                WeekLoadState::Loading => self.render_week_loading(ui, cx),
                 WeekLoadState::Failed { error, .. } => self.render_week_failure(ui, error, cx),
                 WeekLoadState::Ready(data) if data.is_empty() => {
                     self.render_week_empty(ui, today, cx)
@@ -236,10 +252,10 @@ impl WeekScreen {
             }
         };
 
-        let subtitle = self.subtitle();
+        let subtitle = self.subtitle(cx);
         let head = ui.page_head(
             crate::app::widgets::HeaderOptions {
-                title: &self.formatter.text(Msg::NavWeek),
+                title: &shell.formatter.text(Msg::NavWeek),
                 description: subtitle.as_deref(),
                 meta: None,
             },
@@ -266,13 +282,15 @@ impl WeekScreen {
         has_locale: bool,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let density = Density::Standard;
         let space = &ui.metrics.space;
         let on_current_week = !has_locale || self.week.is_current_week(today);
 
         let range_text = match (self.week.week_start(), self.week.week_end_inclusive()) {
-            (Some(start), Some(end)) => self.formatter.week_range(start, end),
-            _ => self.formatter.text(Msg::NavWeek),
+            (Some(start), Some(end)) => shell.formatter.week_range(start, end),
+            _ => shell.formatter.text(Msg::NavWeek),
         };
 
         let prev_btn = if has_locale {
@@ -313,13 +331,13 @@ impl WeekScreen {
             ui.disabled_button(
                 "week-current",
                 density,
-                ButtonContent::Label(self.formatter.text(Msg::WeekThisWeek)),
+                ButtonContent::Label(shell.formatter.text(Msg::WeekThisWeek)),
             )
         } else {
             ui.button(
                 "week-current",
                 density,
-                ButtonContent::Label(self.formatter.text(Msg::WeekThisWeek)),
+                ButtonContent::Label(shell.formatter.text(Msg::WeekThisWeek)),
             )
             .on_click(cx.listener(|this, _, _, cx| this.select_this_week(cx)))
         };
@@ -361,11 +379,13 @@ impl WeekScreen {
         today: LocalDate,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let truncation_notice = data.truncated.then(|| {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_secondary)
-                .child(self.formatter.text(Msg::WeekTruncated))
+                .child(shell.formatter.text(Msg::WeekTruncated))
         });
 
         div()
@@ -373,7 +393,7 @@ impl WeekScreen {
             .flex_col()
             .gap(ui.metrics.rhythm.section_gap)
             .children(truncation_notice)
-            .child(self.render_week_columns_card(ui, data, today))
+            .child(self.render_week_columns_card(ui, data, today, cx))
             .child(self.render_week_shares_card(ui, data, today, cx))
             .into_any_element()
     }
@@ -385,6 +405,8 @@ impl WeekScreen {
         today: LocalDate,
         cx: &mut Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let (focus_style, distraction_style) = share_series_styles(ui);
@@ -393,7 +415,7 @@ impl WeekScreen {
             .into_iter()
             .map(|(from_top, pct)| ChartGridline {
                 from_top,
-                label: self
+                label: shell
                     .formatter
                     .text_with(Msg::Percent, &[Arg::Value.with(&pct.to_string())]),
             })
@@ -421,7 +443,8 @@ impl WeekScreen {
                 let mut element = {
                     let page = page.read(app);
                     let tokens = crate::app::system_theme::SystemTheme::tokens(app);
-                    let ui = Widgets::new(&tokens, app.theme().mode, page.text_scale);
+                    let ui =
+                        Widgets::new(&tokens, app.theme().mode, page.context.read(app).text_scale);
                     render_share_points(
                         &ui,
                         f32::from(bounds.size.width),
@@ -463,7 +486,7 @@ impl WeekScreen {
                             .child(points_layer),
                     ),
             )
-            .child(self.render_week_day_axis(ui, &data.days, today, axis_width));
+            .child(self.render_week_day_axis(ui, &data.days, today, axis_width, cx));
 
         let legend = div()
             .flex()
@@ -474,12 +497,12 @@ impl WeekScreen {
             .child(share_legend_item(
                 ui,
                 focus_style,
-                self.formatter.text(Msg::StatFocus),
+                shell.formatter.text(Msg::StatFocus),
             ))
             .child(share_legend_item(
                 ui,
                 distraction_style,
-                self.formatter.text(Msg::StatDistraction),
+                shell.formatter.text(Msg::StatDistraction),
             ));
 
         div()
@@ -489,7 +512,7 @@ impl WeekScreen {
             .gap(space.m)
             .child(ui.section_head(
                 crate::app::widgets::HeaderOptions {
-                    title: &self.formatter.text(Msg::WeekSharesTitle),
+                    title: &shell.formatter.text(Msg::WeekSharesTitle),
                     description: None,
                     meta: None,
                 },
@@ -501,7 +524,7 @@ impl WeekScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.text_tertiary)
-                    .child(self.formatter.text(Msg::WeekSharesNote)),
+                    .child(shell.formatter.text(Msg::WeekSharesNote)),
             )
     }
 
@@ -511,23 +534,25 @@ impl WeekScreen {
         today: LocalDate,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let actions = (!self.week.is_current_week(today)).then(|| {
             ui.accent_button(
                 "week-empty-go-current",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::WeekGoThisWeek)),
+                ButtonContent::Label(shell.formatter.text(Msg::WeekGoThisWeek)),
             )
             .on_click(cx.listener(|this, _, _, cx| this.select_this_week(cx)))
             .into_any_element()
         });
         ui.empty(
             EmptyOptions {
-                title: &self.formatter.text(if self.week.is_current_week(today) {
+                title: &shell.formatter.text(if self.week.is_current_week(today) {
                     Msg::WeekEmptyCurrentTitle
                 } else {
                     Msg::WeekEmptyPastTitle
                 }),
-                description: Some(&self.formatter.text(if self.week.is_current_week(today) {
+                description: Some(&shell.formatter.text(if self.week.is_current_week(today) {
                     Msg::WeekEmptyCurrentMessage
                 } else {
                     Msg::WeekEmptyPastMessage
@@ -550,11 +575,13 @@ impl WeekScreen {
         error: &LoadDataError,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         ui.info_bar(
             InfoBarOptions {
                 style: InfoBarStyle::Critical,
-                title: Some(&self.formatter.text(Msg::WeekFailedTitle)),
-                body: &self.formatter.text(if error.is_busy() {
+                title: Some(&shell.formatter.text(Msg::WeekFailedTitle)),
+                body: &shell.formatter.text(if error.is_busy() {
                     Msg::DayBusy
                 } else if error.code().to_string() == "timeout" {
                     Msg::WeekTimeout
@@ -568,7 +595,7 @@ impl WeekScreen {
                 ui.button(
                     "retry-week",
                     Density::Compact,
-                    ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
+                    ButtonContent::Label(shell.formatter.text(Msg::RetryDay)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.retry_week(cx)))
                 .into_any_element(),
@@ -580,8 +607,16 @@ impl WeekScreen {
 }
 
 impl WeekScreen {
-    fn render_week_columns_card(&self, ui: &Widgets<'_>, data: &WeekData, today: LocalDate) -> Div {
-        let formatter = &self.formatter;
+    fn render_week_columns_card(
+        &self,
+        ui: &Widgets<'_>,
+        data: &WeekData,
+        today: LocalDate,
+        cx: &gpui_kit::App,
+    ) -> Div {
+        let shell = self.context.read(cx).clone();
+
+        let formatter = &shell.formatter;
         let space = &ui.metrics.space;
         let scale = data.chart_scale.max(Duration::from_hours(10));
         let empty_days = data
@@ -682,7 +717,7 @@ impl WeekScreen {
                     .h_full()
                     .justify_center()
                     .when_some(
-                        self.week_day_accessible_label(day, data),
+                        self.week_day_accessible_label(day, data, cx),
                         |column, label| column.aria_label(label),
                     )
                     .child(column)
@@ -710,7 +745,7 @@ impl WeekScreen {
                             .child(columns),
                     ),
             )
-            .child(self.render_week_day_axis(ui, &data.days, today, axis_width));
+            .child(self.render_week_day_axis(ui, &data.days, today, axis_width, cx));
 
         let legend = div()
             .flex()
@@ -761,8 +796,11 @@ impl WeekScreen {
         days: &[WeekDay],
         today: LocalDate,
         axis_width: f32,
+        cx: &gpui_kit::App,
     ) -> Div {
-        let formatter = &self.formatter;
+        let shell = self.context.read(cx).clone();
+
+        let formatter = &shell.formatter;
         let palette = ui.palette;
         let space = &ui.metrics.space;
         div()
@@ -792,8 +830,15 @@ impl WeekScreen {
             }))
     }
 
-    fn week_day_accessible_label(&self, day: &WeekDay, data: &WeekData) -> Option<String> {
-        let formatter = &self.formatter;
+    fn week_day_accessible_label(
+        &self,
+        day: &WeekDay,
+        data: &WeekData,
+        cx: &gpui_kit::App,
+    ) -> Option<String> {
+        let shell = self.context.read(cx).clone();
+
+        let formatter = &shell.formatter;
         if day.kind == WeekDayKind::Future || day.active.is_zero() {
             return None;
         }
@@ -821,8 +866,10 @@ impl WeekScreen {
         ))
     }
 
-    fn render_week_loading(&self, ui: &Widgets<'_>) -> AnyElement {
-        let formatter = &self.formatter;
+    fn render_week_loading(&self, ui: &Widgets<'_>, cx: &gpui_kit::App) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
+        let formatter = &shell.formatter;
         let skeleton = |width: Option<f32>, height| {
             ui.skeleton_block(SkeletonTone::Subtle)
                 .h(px(height))
@@ -875,8 +922,10 @@ impl WeekScreen {
             .into_any_element()
     }
 
-    fn render_week_locale_unavailable(&self, ui: &Widgets<'_>) -> AnyElement {
-        let formatter = &self.formatter;
+    fn render_week_locale_unavailable(&self, ui: &Widgets<'_>, cx: &gpui_kit::App) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
+        let formatter = &shell.formatter;
         ui.card()
             .flex()
             .flex_col()

@@ -8,11 +8,7 @@ use quartz_protocol as wire;
 
 use crate::{
     app::{
-        shell::{
-            AppShell, Page,
-            pages::settings::{SettingsContext, SettingsScreen},
-            side_panel::SidePanel,
-        },
+        shell::{AppShell, Page, pages::settings::SettingsScreen, side_panel::SidePanel},
         widgets::Widgets,
     },
     link::LoadDataErrorCode,
@@ -49,23 +45,24 @@ impl SettingsLayer {
 impl Render for SettingsLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.page.update(cx, |page, cx| {
-            let ui = Widgets::new(&page.tokens, page.mode, page.text_scale);
+            let shared = page.context.read(cx).clone();
+            let ui = Widgets::new(&shared.tokens, shared.mode, shared.text_scale);
             if self.panel {
                 div()
                     .flex()
                     .h_full()
                     .flex_shrink_0()
                     .track_focus(&page.panel_focus)
-                    .children(page.render_source_dialog(&ui, page.placement, window, cx))
+                    .children(page.render_source_dialog(&ui, shared.placement, window, cx))
             } else {
                 let source = (!page.source_panel_open())
-                    .then(|| page.render_source_dialog(&ui, page.placement, window, cx))
+                    .then(|| page.render_source_dialog(&ui, shared.placement, window, cx))
                     .flatten();
                 div()
                     .absolute()
                     .inset_0()
                     .children(
-                        page.active
+                        (page.context.read(cx).page == crate::app::shell::Page::Settings)
                             .then(|| page.render_settings_dialog(&ui, cx))
                             .flatten(),
                     )
@@ -77,7 +74,7 @@ impl Render for SettingsLayer {
 
 impl AppShell {
     pub(in crate::app::shell) fn new_settings(
-        context: SettingsContext,
+        context: Entity<crate::app::shell::shell_context::ShellContext>,
         cx: &mut Context<Self>,
     ) -> (Entity<SettingsScreen>, SettingsLayers) {
         let page = cx.new(|cx| SettingsScreen::new(context, cx));
@@ -109,6 +106,7 @@ impl AppShell {
                         return;
                     }
                     this.side_panel = None;
+                    this.sync_panel_context(cx);
                 }
             }
             cx.notify();
@@ -133,6 +131,7 @@ impl AppShell {
         });
         if closed && self.side_panel == Some(SidePanel::SignalSourceCreate) {
             self.side_panel = None;
+            self.sync_panel_context(cx);
         }
         closed
     }
@@ -156,6 +155,7 @@ impl AppShell {
         });
         if !snapshot.enabled && self.side_panel == Some(SidePanel::SignalSourceCreate) {
             self.side_panel = None;
+            self.sync_panel_context(cx);
         }
         self.selfreg_page().update(cx, |page, cx| {
             page.apply_snapshot(snapshot);

@@ -149,6 +149,11 @@ pub(super) enum RowDivider {
     None,
     Top,
 }
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RowLayout {
+    pub indent: RowIndent,
+    pub divider: RowDivider,
+}
 
 fn language_options(formatter: Formatter) -> Vec<SelectOption<wire::settings::UiLanguageSetting>> {
     vec![
@@ -364,10 +369,12 @@ impl SettingsScreen {
         field: DeleteDateField,
         cx: &mut Context<Self>,
     ) {
-        if self.first_weekday.is_none() {
+        let shell = self.context.read(cx).clone();
+
+        if shell.first_weekday.is_none() {
             return;
         }
-        let today = self.today;
+        let today = shell.today;
         if self.toggle_settings_calendar_state(field, today) {
             cx.notify();
         }
@@ -378,7 +385,9 @@ impl SettingsScreen {
         direction: MonthDirection,
         cx: &mut Context<Self>,
     ) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         if self.move_settings_calendar_state(direction, today) {
             cx.notify();
         }
@@ -390,14 +399,18 @@ impl SettingsScreen {
         date: jiff::civil::Date,
         cx: &mut Context<Self>,
     ) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         self.select_settings_delete_date_state(field, date, today);
         cx.notify();
     }
 
     pub(super) fn request_delete_range(&mut self, cx: &mut Context<Self>) {
+        let shell = self.context.read(cx).clone();
+
         self.settings_calendar = None;
-        let today = self.today;
+        let today = shell.today;
         self.settings.request_delete_range(today);
         cx.notify();
     }
@@ -408,17 +421,21 @@ impl SettingsScreen {
     }
 
     pub(super) fn confirm_delete_range(&mut self, cx: &mut Context<Self>) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         let effect = self.settings.confirm_delete_range(today);
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     pub(super) fn run_settings_effect(&mut self, effect: SettingsEffect, cx: &mut Context<Self>) {
+        let shell = self.context.read(cx).clone();
+
         match effect {
             SettingsEffect::None => {}
             SettingsEffect::LoadSettings { generation } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     self.settings.apply_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -440,7 +457,7 @@ impl SettingsScreen {
                 request,
                 generation,
             } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     self.settings.apply_saved(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -459,7 +476,7 @@ impl SettingsScreen {
                 .detach();
             }
             SettingsEffect::LoadDataInfo { generation } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     self.settings.apply_data_info_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -476,7 +493,7 @@ impl SettingsScreen {
                 .detach();
             }
             SettingsEffect::LoadCoreStatus { generation } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     self.settings.apply_core_status_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -493,7 +510,7 @@ impl SettingsScreen {
                 .detach();
             }
             SettingsEffect::Backup { generation } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     let follow_up = self.settings.apply_backup_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -512,7 +529,7 @@ impl SettingsScreen {
                 .detach();
             }
             SettingsEffect::Compact { generation } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     let follow_up = self.settings.apply_compact_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -534,7 +551,7 @@ impl SettingsScreen {
                 request,
                 generation,
             } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     let follow_up = self.settings.apply_delete_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -553,7 +570,7 @@ impl SettingsScreen {
                 .detach();
             }
             SettingsEffect::LoadBrowserHosts { generation } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     self.settings.apply_browser_hosts_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -579,12 +596,14 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         let Some(values) = self.settings.values().copied() else {
             return;
         };
         let needs_sync = self.settings_selects.is_dirty();
 
-        let language_items = language_options(self.formatter);
+        let language_items = language_options(shell.formatter);
         match &self.settings_selects.state.language {
             None => {
                 let selected = option_index(&language_items, &values.ui.language);
@@ -613,7 +632,7 @@ impl SettingsScreen {
             Some(_) => {}
         }
 
-        let hour_cycle_items = hour_cycle_options(self.formatter);
+        let hour_cycle_items = hour_cycle_options(shell.formatter);
         match &self.settings_selects.state.hour_cycle {
             None => {
                 let selected = option_index(&hour_cycle_items, &values.ui.hour_cycle);
@@ -645,7 +664,7 @@ impl SettingsScreen {
             Some(_) => {}
         }
 
-        let first_weekday_items = first_weekday_options(self.formatter);
+        let first_weekday_items = first_weekday_options(shell.formatter);
         match &self.settings_selects.state.first_weekday {
             None => {
                 let selected = option_index(&first_weekday_items, &values.ui.first_day_of_week);
@@ -684,7 +703,7 @@ impl SettingsScreen {
             .settings
             .displayed_title_retention()
             .unwrap_or(values.title_retention);
-        let retention_items = title_retention_options(self.formatter);
+        let retention_items = title_retention_options(shell.formatter);
         match &self.settings_selects.state.retention {
             None => {
                 let selected = option_index(&retention_items, &displayed_retention);
@@ -730,6 +749,8 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let shell = self.context.read(cx).clone();
+
         let general_card: AnyElement = match self.settings.state() {
             SettingsLoadState::Loading => self.render_settings_loading_card(ui, SKELETON_ROW_COUNT),
             SettingsLoadState::Failed(_) => self.render_settings_loading_card(ui, 4),
@@ -778,7 +799,7 @@ impl SettingsScreen {
                 ui.button_in_state(
                     ("settings-group-link", index),
                     Density::Compact,
-                    ButtonContent::Label(self.formatter.text(*heading)),
+                    ButtonContent::Label(shell.formatter.text(*heading)),
                     crate::app::widgets::ButtonStyle::Subtle,
                     if selected {
                         crate::app::widgets::ControlState::Hover
@@ -821,7 +842,7 @@ impl SettingsScreen {
                         Density::Standard,
                         ButtonContent::IconLabel(
                             IconName::ChevronDown,
-                            self.formatter.text(active),
+                            shell.formatter.text(active),
                         ),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -860,9 +881,11 @@ impl SettingsScreen {
                     .enumerate()
                     .map(|(index, (heading, card))| {
                         let description = match heading {
-                            Msg::SelfregGroup => Some(self.formatter.text(Msg::SelfregDescription)),
+                            Msg::SelfregGroup => {
+                                Some(shell.formatter.text(Msg::SelfregDescription))
+                            }
                             Msg::SettingsGroupBrowser => {
-                                Some(self.formatter.text(Msg::SettingsBrowserHint))
+                                Some(shell.formatter.text(Msg::SettingsBrowserHint))
                             }
                             _ => None,
                         };
@@ -881,7 +904,7 @@ impl SettingsScreen {
                         }
                         ui.settings_group(
                             ("settings-group", index),
-                            &self.formatter.text(heading),
+                            &shell.formatter.text(heading),
                             description.as_deref(),
                         )
                         .relative()
@@ -892,7 +915,7 @@ impl SettingsScreen {
             );
         let head = ui.page_head(
             crate::app::widgets::HeaderOptions {
-                title: &self.formatter.text(Msg::NavSettings),
+                title: &shell.formatter.text(Msg::NavSettings),
                 description: None,
                 meta: None,
             },
@@ -924,11 +947,13 @@ impl SettingsScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
+        let shell = self.context.read(cx).clone();
+
         let cancel = ui
             .button(
                 "settings-confirm-cancel",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::SettingsCancel)),
+                ButtonContent::Label(shell.formatter.text(Msg::SettingsCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.cancel_title_retention(cx);
@@ -945,29 +970,30 @@ impl SettingsScreen {
                         .flex()
                         .flex_col()
                         .gap(ui.metrics.space.m)
-                        .child(self.formatter.text_with(
+                        .child(shell.formatter.text_with(
                             Msg::SettingsRetentionDialogChange,
                             &[
                                 Arg::Start.with(&title_retention_label(
-                                    self.formatter,
+                                    shell.formatter,
                                     self.settings.values().map_or(
                                         wire::settings::TitleRetention::Forever,
                                         |values| values.title_retention,
                                     ),
                                 )),
-                                Arg::End.with(&title_retention_label(self.formatter, target)),
+                                Arg::End.with(&title_retention_label(shell.formatter, target)),
                             ],
                         ))
                         .child(
                             div()
                                 .text_color(ui.palette.text_secondary)
-                                .child(self.formatter.text(Msg::SettingsRetentionDialogHelp)),
+                                .child(shell.formatter.text(Msg::SettingsRetentionDialogHelp)),
                         ),
                     self.destructive_button(
                         ui,
                         "settings-retention-confirm",
                         Density::Standard,
-                        self.formatter
+                        shell
+                            .formatter
                             .text(Msg::SettingsTitleRetentionConfirmAction),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.confirm_title_retention(cx))),
@@ -978,7 +1004,7 @@ impl SettingsScreen {
                         .flex()
                         .flex_col()
                         .gap(ui.metrics.space.m)
-                        .child(self.formatter.text_with(
+                        .child(shell.formatter.text_with(
                             Msg::SettingsDataDeleteConfirmPrompt,
                             &[
                                 Arg::Range.with(&format!(
@@ -991,14 +1017,14 @@ impl SettingsScreen {
                         .child(
                             div()
                                 .text_color(ui.palette.text_secondary)
-                                .child(self.formatter.text(Msg::SettingsDeleteDialogHelp)),
+                                .child(shell.formatter.text(Msg::SettingsDeleteDialogHelp)),
                         ),
                     ui.button_in_state(
                         "settings-delete-confirm",
                         Density::Standard,
                         ButtonContent::IconLabel(
                             IconName::Trash,
-                            self.formatter.text_with(
+                            shell.formatter.text_with(
                                 Msg::SettingsDeleteDialogAction,
                                 &[Arg::Count.with(&range.days.to_string())],
                             ),
@@ -1011,7 +1037,7 @@ impl SettingsScreen {
                 _ => return None,
             };
         Some(
-            ui.dialog_smoke(ui.dialog(&self.formatter.text(title), content, [cancel, confirm]))
+            ui.dialog_smoke(ui.dialog(&shell.formatter.text(title), content, [cancel, confirm]))
                 .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                 .into_any_element(),
         )

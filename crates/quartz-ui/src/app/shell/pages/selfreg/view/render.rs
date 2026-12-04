@@ -21,6 +21,8 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let head = self.render_selfreg_head(ui, cx);
         if self.selfreg_view.tab == Tab::Policies {
             return self.render_policy_page(ui, head, cx);
@@ -31,13 +33,13 @@ impl SelfRegScreen {
                 ui.info_bar(
                     InfoBarOptions {
                         style: InfoBarStyle::Critical,
-                        title: Some(&self.formatter.text(Msg::FocusLoadFailure)),
-                        body: &self.formatter.text(Msg::SettingsLoadFailedMessage),
+                        title: Some(&shell.formatter.text(Msg::FocusLoadFailure)),
+                        body: &shell.formatter.text(Msg::SettingsLoadFailedMessage),
                         code: None,
                         page: true,
                     },
                     Some(
-                        self.selfreg_button(ui, "focus-retry", Msg::SelfregRetry)
+                        self.selfreg_button(ui, "focus-retry", Msg::SelfregRetry, cx)
                             .on_click(cx.listener(|this, _, _, cx| this.open_selfreg_page(cx)))
                             .into_any_element(),
                     ),
@@ -49,8 +51,8 @@ impl SelfRegScreen {
                 ui.info_bar(
                     InfoBarOptions {
                         style: InfoBarStyle::Caution,
-                        title: Some(&self.formatter.text(Msg::FocusStateChanged)),
-                        body: &self.formatter.text(Msg::FocusReviewState),
+                        title: Some(&shell.formatter.text(Msg::FocusStateChanged)),
+                        body: &shell.formatter.text(Msg::FocusReviewState),
                         code: None,
                         page: true,
                     },
@@ -58,7 +60,7 @@ impl SelfRegScreen {
                         ui.button(
                             "focus-latest",
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::FocusShowLatest)),
+                            ButtonContent::Label(shell.formatter.text(Msg::FocusShowLatest)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.open_selfreg_page(cx)))
                         .into_any_element(),
@@ -70,8 +72,8 @@ impl SelfRegScreen {
             banners = banners.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
-                    title: Some(&self.formatter.text(Msg::FocusHistoryDeleted)),
-                    body: &self.formatter.text(Msg::FocusHistoryNotice),
+                    title: Some(&shell.formatter.text(Msg::FocusHistoryDeleted)),
+                    body: &shell.formatter.text(Msg::FocusHistoryNotice),
                     code: None,
                     page: true,
                 },
@@ -86,15 +88,15 @@ impl SelfRegScreen {
                 ui.info_bar_with_icon(
                     InfoBarOptions {
                         style: InfoBarStyle::Info,
-                        title: Some(&self.formatter.text_with(
+                        title: Some(&shell.formatter.text_with(
                             Msg::FocusPendingLabel,
                             &[Arg::Count.with(&count.to_string())],
                         )),
                         body: &format!(
                             "{} {} · {} · {name}",
-                            self.formatter.text(Msg::FocusLatest),
-                            self.deadline_time(pending.at),
-                            self.formatter.text(Msg::SelfregSourceMonitor)
+                            shell.formatter.text(Msg::FocusLatest),
+                            self.deadline_time(pending.at, cx),
+                            shell.formatter.text(Msg::SelfregSourceMonitor)
                         ),
                         code: None,
                         page: true,
@@ -111,7 +113,7 @@ impl SelfRegScreen {
                         ui.accent_button(
                             "focus-open-ruling",
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::FocusOpenRuling)),
+                            ButtonContent::Label(shell.formatter.text(Msg::FocusOpenRuling)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.review_intent(target.clone());
@@ -129,13 +131,13 @@ impl SelfRegScreen {
                     InfoBarOptions {
                         style: InfoBarStyle::Neutral,
                         title: None,
-                        body: &self.formatter.text(notice),
+                        body: &shell.formatter.text(notice),
                         code: None,
                         page: true,
                     },
                     None,
                     Some(
-                        self.selfreg_button(ui, "dismiss-focus-notice", Msg::SelfregClose)
+                        self.selfreg_button(ui, "dismiss-focus-notice", Msg::SelfregClose, cx)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.adjudication.state.notice = None;
                                 cx.notify();
@@ -150,12 +152,12 @@ impl SelfRegScreen {
             || self.selfreg.chains.iter().any(|s| !s.history_complete)
             || self.selfreg.pending_notice.is_some();
         let mut content = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
-        if !self.selfreg_visible() {
-            content = content.child(self.formatter.text(Msg::SelfregPageDisabled));
+        if !self.selfreg_visible(cx) {
+            content = content.child(shell.formatter.text(Msg::SelfregPageDisabled));
         } else if self.selfreg.page_loading && self.selfreg.loaded_version.is_none() {
             let mut cards = div()
                 .grid()
-                .grid_cols(if self.focus_two_columns { 2 } else { 1 })
+                .grid_cols(if shell.focus_two_columns { 2 } else { 1 })
                 .gap(ui.metrics.rhythm.card_gap);
             for _ in 0..3 {
                 cards = cards.child(
@@ -193,13 +195,15 @@ impl SelfRegScreen {
             .into_any_element()
     }
     fn render_selfreg_head(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let new_chain = ui
             .button_in_state(
                 "new-chain",
                 Density::Standard,
                 ButtonContent::IconLabel(
                     gpui_kit::assets::IconName::Plus,
-                    self.formatter.text(Msg::SelfregNewChain),
+                    shell.formatter.text(Msg::SelfregNewChain),
                 ),
                 ButtonStyle::Standard,
                 if matches!(self.selfreg_view.form, Some(Form::Chain(_))) {
@@ -214,12 +218,12 @@ impl SelfRegScreen {
             [
                 crate::app::widgets::Tab {
                     id: "focus-tab",
-                    label: self.formatter.text(Msg::SelfregFocusTab),
+                    label: shell.formatter.text(Msg::SelfregFocusTab),
                     count: None,
                 },
                 crate::app::widgets::Tab {
                     id: "policy-tab",
-                    label: self.formatter.text(Msg::SelfregPoliciesTab),
+                    label: shell.formatter.text(Msg::SelfregPoliciesTab),
                     count: None,
                 },
             ],
@@ -237,8 +241,8 @@ impl SelfRegScreen {
         );
         ui.page_head(
             HeaderOptions {
-                title: &self.formatter.text(Msg::NavSelfreg),
-                description: Some(&self.formatter.text(Msg::FocusSubtitle)),
+                title: &shell.formatter.text(Msg::NavSelfreg),
+                description: Some(&shell.formatter.text(Msg::FocusSubtitle)),
                 meta: None,
             },
             if self.selfreg_view.tab == Tab::Policies {
@@ -251,6 +255,8 @@ impl SelfRegScreen {
         .into_any_element()
     }
     fn render_focus_cards(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let mut list = div()
             .flex()
             .flex_col()
@@ -267,8 +273,8 @@ impl SelfRegScreen {
                 .child(
                     ui.empty(
                         EmptyOptions {
-                            title: &self.formatter.text(Msg::FocusNoChains),
-                            description: Some(&self.formatter.text(Msg::FocusCreateHint)),
+                            title: &shell.formatter.text(Msg::FocusNoChains),
+                            description: Some(&shell.formatter.text(Msg::FocusCreateHint)),
                             compact: false,
                         },
                         ui.icon(
@@ -282,7 +288,7 @@ impl SelfRegScreen {
                                 Density::Standard,
                                 ButtonContent::IconLabel(
                                     gpui_kit::assets::IconName::Plus,
-                                    self.formatter.text(Msg::SelfregNewChain),
+                                    shell.formatter.text(Msg::SelfregNewChain),
                                 ),
                             )
                             .on_click(
@@ -298,7 +304,7 @@ impl SelfRegScreen {
         }
         let mut grid = div()
             .grid()
-            .grid_cols(if self.focus_two_columns { 2 } else { 1 })
+            .grid_cols(if shell.focus_two_columns { 2 } else { 1 })
             .gap(ui.metrics.rhythm.card_gap);
         for (index, state) in self
             .selfreg
@@ -337,6 +343,8 @@ impl SelfRegScreen {
             .rounded(ui.metrics.radius.control)
     }
     fn render_daily_review(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         if let Some(review) = &self.selfreg_view.review_timeline {
             let mut card = ui
@@ -356,7 +364,7 @@ impl SelfRegScreen {
                             div()
                                 .flex_1()
                                 .ramp(ui, Ramp::BodyStrong)
-                                .child(self.formatter.text(Msg::SelfregDailyReview)),
+                                .child(shell.formatter.text(Msg::SelfregDailyReview)),
                         )
                         .child(
                             div()
@@ -369,6 +377,7 @@ impl SelfRegScreen {
                                 ui,
                                 "preview-early-settle",
                                 Msg::SelfregEarlySettleAction,
+                                cx,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.select_selfreg_tab(Tab::Policies);
@@ -394,7 +403,7 @@ impl SelfRegScreen {
                                 .text_color(ui.palette.text_secondary)
                                 .child(time),
                         )
-                        .child(ui.chip(ChipTone::Neutral, self.formatter.text(kind)))
+                        .child(ui.chip(ChipTone::Neutral, shell.formatter.text(kind)))
                         .child(div().flex_1().child(text))
                         .child(
                             div()
@@ -416,7 +425,7 @@ impl SelfRegScreen {
             .child(
                 div()
                     .ramp(ui, Ramp::Subtitle)
-                    .child(self.formatter.text(Msg::SelfregDailyReview)),
+                    .child(shell.formatter.text(Msg::SelfregDailyReview)),
             );
         if let Some(day) = &self.selfreg.policies.review_day {
             card = card.child(day.date.to_string());
@@ -464,9 +473,9 @@ impl SelfRegScreen {
                         .flex()
                         .flex_wrap()
                         .gap(space.s)
-                        .child(self.deadline_time(event.at))
-                        .child(self.formatter.text(kind))
-                        .child(self.formatter.text(source_msg(&event.source))),
+                        .child(self.deadline_time(event.at, cx))
+                        .child(shell.formatter.text(kind))
+                        .child(shell.formatter.text(source_msg(&event.source))),
                 );
             }
         }
@@ -476,7 +485,7 @@ impl SelfRegScreen {
                 .iter()
                 .filter(|p| p.result != wire::selfreg::PolicyCheckResult::Unknown)
                 .count();
-            card = card.child(self.formatter.text_with(
+            card = card.child(shell.formatter.text_with(
                 Msg::SelfregSettlementProgress,
                 &[
                     Arg::Count.with(&settled.to_string()),
@@ -492,7 +501,7 @@ impl SelfRegScreen {
                             .flex_wrap()
                             .gap(space.s)
                             .child(entry.policy.definition.name.clone())
-                            .child(self.formatter.text(
+                            .child(shell.formatter.text(
                                 crate::app::shell::pages::selfreg::policy_tree::result_msg(
                                     entry.result,
                                 ),
@@ -508,6 +517,7 @@ impl SelfRegScreen {
                                     } else {
                                         Msg::SelfregSettle
                                     },
+                                    cx,
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
@@ -527,16 +537,19 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         id: impl Into<ElementId>,
         label: Msg,
+        cx: &gpui_kit::App,
     ) -> crate::app::widgets::Button {
+        let shell = self.context.read(cx).clone();
+
         let label = if label == Msg::SelfregReserve {
             ButtonContent::DesignIconLabel(
                 crate::app::icons::DesignIcon::CalendarClock,
-                self.formatter.text(label),
+                shell.formatter.text(label),
             )
         } else {
-            ButtonContent::Label(self.formatter.text(label))
+            ButtonContent::Label(shell.formatter.text(label))
         };
-        if self.selfreg.busy || !self.selfreg_visible() {
+        if self.selfreg.busy || !self.selfreg_visible(cx) {
             ui.disabled_button(id, Density::Compact, label)
         } else {
             ui.button(id, Density::Compact, label)
@@ -548,19 +561,22 @@ impl SelfRegScreen {
         id: impl Into<ElementId>,
         label: Msg,
         on_click: L,
+        cx: &gpui_kit::App,
     ) -> crate::app::widgets::Button
     where
         L: Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     {
+        let shell = self.context.read(cx).clone();
+
         let label = if label == Msg::SelfregReserve {
             ButtonContent::DesignIconLabel(
                 crate::app::icons::DesignIcon::CalendarClock,
-                self.formatter.text(label),
+                shell.formatter.text(label),
             )
         } else {
-            ButtonContent::Label(self.formatter.text(label))
+            ButtonContent::Label(shell.formatter.text(label))
         };
-        if self.selfreg_write_ready() {
+        if self.selfreg_write_ready(cx) {
             ui.button(id, Density::Compact, label).on_click(on_click)
         } else {
             ui.disabled_button(id, Density::Compact, label)

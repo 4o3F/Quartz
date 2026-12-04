@@ -7,6 +7,8 @@ impl TodayScreen {
         width: f32,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let palette = ui.palette;
         let sizes = &ui.metrics.timeline;
         div()
@@ -22,7 +24,7 @@ impl TodayScreen {
                     .items_center()
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.text_secondary)
-                    .child(self.formatter.text(Msg::TimelineMainTrack)),
+                    .child(shell.formatter.text(Msg::TimelineMainTrack)),
             )
             .children(self.state.visible_lanes().into_iter().map(|lane| {
                 let app = self.state.day.app(lane.app);
@@ -111,13 +113,14 @@ impl TodayScreen {
                     }
                 }),
             )
-            .child(self.bounds_layer(cx, |layer| layer.page.plot_content(layer)))
+            .child(self.bounds_layer(cx, |layer| layer.page.plot_content(layer, layer.app)))
             .child(self.measure_plot(cx))
     }
 
     pub(in crate::app::shell::pages::today) fn plot_content(
         &self,
         layer: &LayerCx<'_>,
+        cx: &gpui_kit::App,
     ) -> AnyElement {
         layer.with_ui(|ui, measure, scale| {
             let view = self.state.view();
@@ -126,7 +129,7 @@ impl TodayScreen {
                 scale,
                 f32::from(ui.metrics.timeline.block_gap),
                 view,
-                |time| self.clock_label(time),
+                |time| self.clock_label(time, cx),
                 |text| measure.width(text, Ramp::Caption),
             ) else {
                 // Narrower than one marker: nothing can be drawn inside (07 section 4.3).
@@ -136,7 +139,7 @@ impl TodayScreen {
                 .flex()
                 .flex_col()
                 .child(self.axis(ui, &geometry))
-                .child(self.main_track(ui, measure, &geometry, layer))
+                .child(self.main_track(ui, measure, &geometry, layer, cx))
                 .children(
                     self.state
                         .visible_lanes()
@@ -148,7 +151,7 @@ impl TodayScreen {
                 .size_full()
                 .children(self.gridlines(ui, &geometry))
                 .child(rows)
-                .children(self.selection_overlay(ui, view, &geometry))
+                .children(self.selection_overlay(ui, view, &geometry, cx))
                 .children(self.drag_selection_overlay(ui, view, &geometry, layer))
                 .into_any_element()
         })
@@ -201,10 +204,13 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         view: View,
         geometry: &PlotGeometry,
+        cx: &gpui_kit::App,
     ) -> Option<Div> {
+        let shell = self.context.read(cx).clone();
+
         let selected = self.state.details.as_ref()?.span(&self.state.day)?;
         let span = geometry.grid.span(view.place(selected)?);
-        if self.side_panel == Some(crate::app::shell::side_panel::SidePanel::Annotation) {
+        if shell.panel == Some(crate::app::shell::side_panel::SidePanel::Annotation) {
             return None;
         }
         Some(
@@ -374,12 +380,14 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<Div> {
+        let shell = self.context.read(cx).clone();
+
         let range = self.current_selection()?;
         let span = self.state.day.span_for_utc(range)?;
         let label = format!(
             "{} · {}",
-            self.format_utc_range_hm(range),
-            self.formatter.duration(span.duration())
+            self.format_utc_range_hm(range, cx),
+            shell.formatter.duration(span.duration())
         );
         let breakdown = self
             .state
@@ -393,8 +401,8 @@ impl TodayScreen {
                     .map(|(name, duration)| {
                         format!(
                             "{} {}",
-                            self.formatter.category_name(name),
-                            self.formatter.duration(*duration)
+                            shell.formatter.category_name(name),
+                            shell.formatter.duration(*duration)
                         )
                     })
                     .collect::<Vec<_>>()
@@ -491,7 +499,7 @@ impl TodayScreen {
                         Density::Compact,
                         ButtonContent::DesignIconLabel(
                             DesignIcon::NoteEdit,
-                            self.formatter.text(Msg::TimelineCreateAnnotation),
+                            shell.formatter.text(Msg::TimelineCreateAnnotation),
                         ),
                         crate::app::widgets::ButtonStyle::Accent,
                         if input_valid {
@@ -512,6 +520,7 @@ impl TodayScreen {
     pub(in crate::app::shell::pages::today) fn format_utc_range_hm(
         &self,
         range: UtcRange,
+        cx: &gpui_kit::App,
     ) -> String {
         if let Some(ctx) = self.state.day.live_time_context() {
             let start = ctx.format_endpoint_hm(range.start, EndpointRole::Start);
@@ -521,8 +530,8 @@ impl TodayScreen {
         if let Some(span) = self.state.day.span_for_utc(range) {
             return format!(
                 "{} – {}",
-                self.clock_label(span.start()),
-                self.clock_label(span.end())
+                self.clock_label(span.start(), cx),
+                self.clock_label(span.end(), cx)
             );
         }
         String::new()
@@ -535,6 +544,8 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
+        let shell = self.context.read(cx).clone();
+
         let menu = self.state.segment_menu.as_ref()?;
         let palette = ui.palette;
         let space = &ui.metrics.space;
@@ -563,7 +574,8 @@ impl TodayScreen {
                 .ramp(ui, Ramp::Caption)
                 .text_color(palette.text_secondary)
                 .child(
-                    self.formatter
+                    shell
+                        .formatter
                         .text(Msg::TodayAnnotationsEditorCategoryLoading),
                 )
                 .into_any_element(),
@@ -578,14 +590,14 @@ impl TodayScreen {
                         .ramp(ui, Ramp::Caption)
                         .text_color(palette.text_secondary)
                         .whitespace_normal()
-                        .child(self.formatter.text(Msg::RulesCategoriesLoadFailedTitle)),
+                        .child(shell.formatter.text(Msg::RulesCategoriesLoadFailedTitle)),
                 )
                 .child(
                     div().child(
                         ui.button(
                             "segment-classify-reload-cats",
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
+                            ButtonContent::Label(shell.formatter.text(Msg::RetryDay)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.reload_rules_categories(cx);
@@ -602,7 +614,7 @@ impl TodayScreen {
                         .py(space.xs)
                         .ramp(ui, Ramp::Caption)
                         .text_color(palette.text_secondary)
-                        .child(self.formatter.text(Msg::RulesCategoriesEmpty))
+                        .child(shell.formatter.text(Msg::RulesCategoriesEmpty))
                         .into_any_element()
                 } else {
                     div()
@@ -661,7 +673,7 @@ impl TodayScreen {
                                         .overflow_hidden()
                                         .whitespace_nowrap()
                                         .text_ellipsis()
-                                        .child(self.formatter.category_name(&item.display_name)),
+                                        .child(shell.formatter.category_name(&item.display_name)),
                                 )
                         }))
                         .into_any_element()
@@ -691,7 +703,7 @@ impl TodayScreen {
                         this.open_create_annotation_range(range, None, window, cx);
                     }))
             })
-            .child(self.formatter.text(Msg::TimelineClassifyMenuOther));
+            .child(shell.formatter.text(Msg::TimelineClassifyMenuOther));
 
         Some(
             anchored()
@@ -717,7 +729,9 @@ impl TodayScreen {
                                 cx.notify();
                             },
                         ))
-                        .child(ui.menu_header(&self.formatter.text(Msg::TimelineClassifyMenuTitle)))
+                        .child(
+                            ui.menu_header(&shell.formatter.text(Msg::TimelineClassifyMenuTitle)),
+                        )
                         .child(category_rows)
                         .child(
                             div()
@@ -727,7 +741,7 @@ impl TodayScreen {
                         )
                         .child(other_row)
                         .children(menu.domain.as_ref().map(|domain| {
-                            let label = self.formatter.text_with(
+                            let label = shell.formatter.text_with(
                                 Msg::TimelineClassifyCreateDomainRule,
                                 &[Arg::Name.with(domain)],
                             );

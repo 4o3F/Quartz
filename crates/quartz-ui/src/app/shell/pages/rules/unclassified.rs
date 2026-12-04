@@ -43,7 +43,11 @@ impl RulesScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.active || self.state.rules.active_tab() != RulesTab::Unclassified {
+        let shell = self.context.read(cx).clone();
+
+        if !(shell.page == crate::app::shell::Page::Rules)
+            || self.state.rules.active_tab() != RulesTab::Unclassified
+        {
             return;
         }
         if self.state.unclassified_search_input.state.is_some()
@@ -53,7 +57,9 @@ impl RulesScreen {
         }
         self.state.unclassified_search_input.mark_synced();
         let initial = self.state.unclassified.search_text().to_owned();
-        let placeholder = self.formatter.text(Msg::RulesUnclassifiedSearchPlaceholder);
+        let placeholder = shell
+            .formatter
+            .text(Msg::RulesUnclassifiedSearchPlaceholder);
         if let Some(input) = self.state.unclassified_search_input.state.clone() {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
@@ -81,14 +87,18 @@ impl RulesScreen {
 
     /// Refreshes the unclassified queue when opening or switching to the Unclassified tab.
     pub(in crate::app::shell) fn open_unclassified_tab(&mut self, cx: &mut Context<Self>) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         let effect = self.state.open_unclassified_tab(today);
         self.run_unclassified_effect(effect, cx);
     }
 
     /// Reloads the unclassified queue on explicit user request.
     pub(in crate::app::shell) fn reload_unclassified(&mut self, cx: &mut Context<Self>) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         let effect = self.state.reload_unclassified(today);
         self.run_unclassified_effect(effect, cx);
         cx.notify();
@@ -99,7 +109,9 @@ impl RulesScreen {
         group_by: UnclassifiedGroupBy,
         cx: &mut Context<Self>,
     ) {
-        let today = self.today;
+        let shell = self.context.read(cx).clone();
+
+        let today = shell.today;
         let effect = self.state.set_unclassified_group_by(group_by, today);
         self.run_unclassified_effect(effect, cx);
         cx.notify();
@@ -116,8 +128,12 @@ impl RulesScreen {
         date: LocalDate,
         cx: &mut Context<Self>,
     ) {
-        if self.active && self.state.rules.active_tab() == RulesTab::Unclassified {
-            let effect = self.state.unclassified.on_day_changed(date, self.today);
+        let shell = self.context.read(cx).clone();
+
+        if (shell.page == crate::app::shell::Page::Rules)
+            && self.state.rules.active_tab() == RulesTab::Unclassified
+        {
+            let effect = self.state.unclassified.on_day_changed(date, shell.today);
             self.run_unclassified_effect(effect, cx);
             cx.notify();
         } else {
@@ -134,8 +150,12 @@ impl RulesScreen {
         &mut self,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         self.state.unclassified.mark_stale();
-        if self.active && self.state.rules.active_tab() == RulesTab::Unclassified {
+        if (shell.page == crate::app::shell::Page::Rules)
+            && self.state.rules.active_tab() == RulesTab::Unclassified
+        {
             self.reload_unclassified(cx);
         }
     }
@@ -145,6 +165,8 @@ impl RulesScreen {
         effect: UnclassifiedEffect,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         match effect {
             UnclassifiedEffect::None => {}
             UnclassifiedEffect::ScheduleQuery { generation } => {
@@ -152,7 +174,7 @@ impl RulesScreen {
                 self.state.unclassified_query_task = Some(cx.spawn(async move |this, cx| {
                     delay.await;
                     let _ = this.update(cx, |this, cx| {
-                        let today = this.today;
+                        let today = this.context.read(cx).today;
                         let next = this
                             .state
                             .unclassified
@@ -167,7 +189,7 @@ impl RulesScreen {
                 range,
                 generation,
             } => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     self.state.unclassified.apply_loaded(
                         generation,
                         range,
@@ -219,6 +241,8 @@ impl RulesScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
 
@@ -226,11 +250,11 @@ impl RulesScreen {
             .state
             .unclassified
             .loaded_range()
-            .or_else(|| unclassified_last_seven_days(self.today));
+            .or_else(|| unclassified_last_seven_days(shell.today));
         let range_label = match range {
             Some((start, end)) => {
                 let last_day = end.yesterday().unwrap_or(end);
-                self.formatter.week_range(start, last_day)
+                shell.formatter.week_range(start, last_day)
             }
             None => String::new(),
         };
@@ -240,17 +264,17 @@ impl RulesScreen {
             [
                 Segment {
                     id: "unclassified-group-app",
-                    label: self.formatter.text(Msg::RulesUnclassifiedGroupApp),
+                    label: shell.formatter.text(Msg::RulesUnclassifiedGroupApp),
                     value: UnclassifiedGroupBy::App,
                 },
                 Segment {
                     id: "unclassified-group-website",
-                    label: self.formatter.text(Msg::RulesUnclassifiedGroupWebsite),
+                    label: shell.formatter.text(Msg::RulesUnclassifiedGroupWebsite),
                     value: UnclassifiedGroupBy::Website,
                 },
                 Segment {
                     id: "unclassified-group-document",
-                    label: self.formatter.text(Msg::RulesUnclassifiedGroupDocument),
+                    label: shell.formatter.text(Msg::RulesUnclassifiedGroupDocument),
                     value: UnclassifiedGroupBy::Document,
                 },
             ],
@@ -282,7 +306,11 @@ impl RulesScreen {
             None => div()
                 .ramp(ui, Ramp::Body)
                 .text_color(palette.text_tertiary)
-                .child(self.formatter.text(Msg::RulesUnclassifiedSearchPlaceholder))
+                .child(
+                    shell
+                        .formatter
+                        .text(Msg::RulesUnclassifiedSearchPlaceholder),
+                )
                 .into_any_element(),
         };
         let search_input = div().w(px(220.)).max_w_full().child(
@@ -306,7 +334,7 @@ impl RulesScreen {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(palette.status_critical)
-                .child(self.formatter.text(msg))
+                .child(shell.formatter.text(msg))
         });
 
         let toolbar = div()
@@ -327,7 +355,7 @@ impl RulesScreen {
             .children(search_error);
 
         let progress = self.state.unclassified.progress().current().map(|current| {
-            let caption = self.formatter.text_with(
+            let caption = shell.formatter.text_with(
                 Msg::RulesUnclassifiedComputing,
                 &[
                     Arg::Value.with(&current.done.to_string()),
@@ -342,7 +370,7 @@ impl RulesScreen {
             let caption = if has_partial {
                 format!(
                     "{caption} · {}",
-                    self.formatter.text(Msg::RulesUnclassifiedPartial)
+                    shell.formatter.text(Msg::RulesUnclassifiedPartial)
                 )
             } else {
                 caption
@@ -388,15 +416,18 @@ impl RulesScreen {
             LoadState::Failed(error) => self
                 .render_rules_error_block(
                     ui,
-                    Msg::RulesUnclassifiedLoadFailedTitle,
-                    if error.is_busy() {
-                        Msg::DayBusy
-                    } else {
-                        Msg::RulesUnclassifiedLoadFailedMessage
+                    crate::app::shell::pages::rules::view::RulesErrorText {
+                        title: Msg::RulesUnclassifiedLoadFailedTitle,
+                        message: if error.is_busy() {
+                            Msg::DayBusy
+                        } else {
+                            Msg::RulesUnclassifiedLoadFailedMessage
+                        },
                     },
                     error,
                     "retry-unclassified",
                     cx.listener(|this, _, _, cx| this.reload_unclassified(cx)),
+                    cx,
                 )
                 .into_any_element(),
             LoadState::Stale => self
@@ -424,7 +455,7 @@ impl RulesScreen {
                             .flex_1()
                             .ramp(ui, Ramp::Body)
                             .text_color(palette.text_secondary)
-                            .child(self.formatter.text_with(
+                            .child(shell.formatter.text_with(
                                 Msg::RulesUnclassifiedRange,
                                 &[Arg::Range.with(&range_label)],
                             )),
@@ -442,13 +473,15 @@ impl RulesScreen {
         list: &UnclassifiedList,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let mut container = div().flex().flex_col().gap(space.xxs);
 
         if list.truncated {
             container = container.child(
                 crate::app::shell::pages::rules::view::render_truncated_notice(
-                    self.formatter,
+                    shell.formatter,
                     ui,
                     Msg::RulesUnclassifiedTruncated,
                     list.items.len(),
@@ -467,7 +500,7 @@ impl RulesScreen {
                     .py(space.l)
                     .ramp(ui, Ramp::Body)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(empty_msg)),
+                    .child(shell.formatter.text(empty_msg)),
             );
         }
 
@@ -506,6 +539,8 @@ impl RulesScreen {
         hidden_count: Option<usize>,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let hidden = row.prefill.is_none();
@@ -520,17 +555,17 @@ impl RulesScreen {
         };
         let label = hidden_count
             .map(|count| {
-                self.formatter.text_with(
+                shell.formatter.text_with(
                     Msg::RulesHiddenAppCount,
                     &[Arg::Count.with(&count.to_string())],
                 )
             })
-            .unwrap_or_else(|| self.formatter.unclassified_entity_label(&row.label));
-        let duration = self
+            .unwrap_or_else(|| shell.formatter.unclassified_entity_label(&row.label));
+        let duration = shell
             .formatter
             .detail_duration(ms_to_duration(row.active_ms));
         let action_content =
-            ButtonContent::Label(self.formatter.text(Msg::RulesUnclassifiedActionCreateRule));
+            ButtonContent::Label(shell.formatter.text(Msg::RulesUnclassifiedActionCreateRule));
         let action_btn = match &row.prefill {
             Some(prefill) => {
                 let prefill = prefill.clone();
@@ -600,7 +635,7 @@ impl RulesScreen {
                                         .ramp(ui, Ramp::Caption)
                                         .text_color(palette.text_secondary)
                                         .child(
-                                            self.formatter.text(Msg::RulesUnclassifiedHiddenHelp),
+                                            shell.formatter.text(Msg::RulesUnclassifiedHiddenHelp),
                                         ),
                                 )
                             })
@@ -638,6 +673,8 @@ impl RulesScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         div()
             .flex()
@@ -659,21 +696,21 @@ impl RulesScreen {
                         div()
                             .ramp(ui, Ramp::BodyStrong)
                             .text_color(ui.palette.text_primary)
-                            .child(self.formatter.text(Msg::RulesStaleTitle)),
+                            .child(shell.formatter.text(Msg::RulesStaleTitle)),
                     ),
             )
             .child(
                 div()
                     .ramp(ui, Ramp::Body)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::RulesStaleMessage)),
+                    .child(shell.formatter.text(Msg::RulesStaleMessage)),
             )
             .child(
                 div().child(
                     ui.button(
                         "reload-stale-unclassified",
                         Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::RulesActionReload)),
+                        ButtonContent::Label(shell.formatter.text(Msg::RulesActionReload)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.reload_unclassified(cx))),
                 ),

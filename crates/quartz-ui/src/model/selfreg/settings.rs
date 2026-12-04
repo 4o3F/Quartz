@@ -594,4 +594,17 @@ mod tests {
         );
         assert!(matches!(model.dialog, SourceDialog::Closed));
     }
+    #[test]
+    fn source_dialog_cannot_close_until_its_save_finishes() {
+        let mut model = SelfregSettingsCard::default();
+        model.open_create();
+        model.saving = true;
+        assert!(!model.can_close_dialog());
+        model.close_dialog();
+        assert!(matches!(model.dialog, SourceDialog::Create(_)));
+        model.saving = false;
+        assert!(model.can_close_dialog());
+        model.close_dialog();
+        assert!(matches!(model.dialog, SourceDialog::Closed));
+    }
 }

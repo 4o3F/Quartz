@@ -751,3 +751,15 @@ fn snapshot_refresh_updates_the_clock_and_requests_only_missing_page_versions() 
     page.snapshot = None;
     assert!(matches!(page.refresh_snapshot(300), Effect::None));
 }
+
+#[test]
+fn first_instance_observation_preserves_in_flight_page_state() {
+    let mut page = enabled_page();
+    page.page_loading = true;
+    page.busy = true;
+    assert!(!page.sync_instance());
+    assert_eq!(page.instance, Some(wire::InstanceId("test".into())));
+    assert!(page.page_loading);
+    assert!(page.busy);
+    assert_eq!(page.loaded_version, Some(wire::selfreg::SelfregVersion(1)));
+}

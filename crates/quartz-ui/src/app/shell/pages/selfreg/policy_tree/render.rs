@@ -20,11 +20,13 @@ impl SelfRegScreen {
         head: AnyElement,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
         let mut has_banners = false;
         if self.selfreg.page_error.is_some() || self.selfreg.conflicted {
             has_banners = true;
-            let title = self.formatter.text(if self.selfreg.conflicted {
+            let title = shell.formatter.text(if self.selfreg.conflicted {
                 Msg::FocusStateChanged
             } else {
                 Msg::FocusLoadFailure
@@ -38,12 +40,12 @@ impl SelfRegScreen {
                             InfoBarStyle::Critical
                         },
                         title: Some(&title),
-                        body: &self.formatter.text(Msg::SettingsLoadFailedMessage),
+                        body: &shell.formatter.text(Msg::SettingsLoadFailedMessage),
                         code: None,
                         page: true,
                     },
                     Some(
-                        self.selfreg_button(ui, "policy-retry", Msg::SelfregRetry)
+                        self.selfreg_button(ui, "policy-retry", Msg::SelfregRetry, cx)
                             .on_click(cx.listener(|this, _, _, cx| this.open_selfreg_page(cx)))
                             .into_any_element(),
                     ),
@@ -53,11 +55,11 @@ impl SelfRegScreen {
         }
         if !self.selfreg.policies.rows.is_empty() {
             has_banners = true;
-            banners = banners.child(self.render_policy_banner(ui));
+            banners = banners.child(self.render_policy_banner(ui, cx));
         }
         let mut page = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
-        if !self.selfreg_visible() {
-            page = page.child(self.formatter.text(Msg::SelfregPageDisabled));
+        if !self.selfreg_visible(cx) {
+            page = page.child(shell.formatter.text(Msg::SelfregPageDisabled));
         } else if self.selfreg.page_loading && self.selfreg.loaded_version.is_none() {
             page = page.child(
                 ui.card()
@@ -83,11 +85,13 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         div().child(
             ui.accent_button(
                 "policy-open-settle",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(if self.selfreg.policy_early() {
+                ButtonContent::Label(shell.formatter.text(if self.selfreg.policy_early() {
                     Msg::PolicyEarlySettle
                 } else {
                     Msg::SelfregSettle
@@ -96,7 +100,13 @@ impl SelfRegScreen {
             .on_click(cx.listener(|this, _, _, cx| this.open_policy_settlement(cx))),
         )
     }
-    pub(in crate::app::shell) fn render_policy_banner(&self, ui: &Widgets<'_>) -> Div {
+    pub(in crate::app::shell) fn render_policy_banner(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &gpui_kit::App,
+    ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let lit = self.selfreg.policies.lit_today;
         let live_lit = self.selfreg.snapshot.as_ref().and_then(|snapshot| {
             self.selfreg
@@ -133,17 +143,17 @@ impl SelfRegScreen {
                 } else {
                     InfoBarStyle::Info
                 },
-                title: Some(&self.formatter.text(if lit {
+                title: Some(&shell.formatter.text(if lit {
                     Msg::PolicyLitTitle
                 } else {
                     Msg::PolicyNotLitTitle
                 })),
                 body: &if lit && name.is_empty() {
-                    self.formatter.text(Msg::PolicyLitBodyUnknown)
+                    shell.formatter.text(Msg::PolicyLitBodyUnknown)
                 } else if !lit && self.selfreg.policy_parent().is_none() {
-                    self.formatter.text(Msg::PolicyNotLitRootBody)
+                    shell.formatter.text(Msg::PolicyNotLitRootBody)
                 } else {
-                    self.formatter.text_with(
+                    shell.formatter.text_with(
                         if lit {
                             Msg::PolicyLitBody
                         } else {
@@ -165,12 +175,14 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Div {
+        let shell = self.context.read(cx).clone();
+
         let library = self.render_policy_library(ui, cx);
         if self.selfreg.policies.rows.is_empty() {
             let empty = ui.card().p(ui.metrics.rhythm.card_padding).child(ui.empty(
                 EmptyOptions {
-                    title: &self.formatter.text(Msg::PolicyEmptyTitle),
-                    description: Some(&self.formatter.text(Msg::PolicyEmptyBody)),
+                    title: &shell.formatter.text(Msg::PolicyEmptyTitle),
+                    description: Some(&shell.formatter.text(Msg::PolicyEmptyBody)),
                     compact: true,
                 },
                 ui.design_icon(
@@ -189,7 +201,7 @@ impl SelfRegScreen {
         }
         ui.master_detail_region_with_width(
             380.,
-            self.arrangement,
+            shell.arrangement,
             CompactPane::Master,
             div()
                 .flex()
@@ -200,9 +212,11 @@ impl SelfRegScreen {
             self.render_policy_detail(ui, cx),
         )
     }
-    fn policy_metadata(&self, policy: &wire::selfreg::PolicyState) -> String {
+    fn policy_metadata(&self, policy: &wire::selfreg::PolicyState, cx: &gpui_kit::App) -> String {
+        let shell = self.context.read(cx).clone();
+
         if let Some(group) = &policy.group {
-            return self.formatter.text_with(
+            return shell.formatter.text_with(
                 Msg::PolicyGroupMeta,
                 &[
                     Arg::Count.with(&group.members.len().to_string()),
@@ -210,13 +224,13 @@ impl SelfRegScreen {
                 ],
             );
         }
-        self.formatter.text_with(
+        shell.formatter.text_with(
             Msg::PolicyMeta,
             &[
                 Arg::Value.with(&format!(
                     "{} · {}",
-                    self.formatter.text(kind_msg(policy.definition.kind)),
-                    self.formatter.text(match policy.definition.evaluation {
+                    shell.formatter.text(kind_msg(policy.definition.kind)),
+                    shell.formatter.text(match policy.definition.evaluation {
                         wire::selfreg::PolicyEvaluationModeView::Manual => Msg::SelfregManual,
                         _ => Msg::SelfregAutomatic,
                     })
@@ -226,9 +240,11 @@ impl SelfRegScreen {
         )
     }
     fn render_lit_policies(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let count = self.selfreg.policies.rows.len().to_string();
         let description = if let Some(parent) = self.selfreg.policy_parent() {
-            self.formatter.text_with(
+            shell.formatter.text_with(
                 Msg::PolicyTreeSummary,
                 &[
                     Arg::Count.with(&count),
@@ -236,7 +252,8 @@ impl SelfRegScreen {
                 ],
             )
         } else {
-            self.formatter
+            shell
+                .formatter
                 .text_with(Msg::PolicyTreeRootSummary, &[Arg::Count.with(&count)])
         };
         let mut list = div()
@@ -247,13 +264,13 @@ impl SelfRegScreen {
         for (index, row) in self.selfreg.policies.rows.iter().enumerate() {
             list = list.child(self.render_policy_node(ui, index, row, cx));
             if row.policy.group.is_some() {
-                list = list.child(self.render_group_tree_members(ui, row));
+                list = list.child(self.render_group_tree_members(ui, row, cx));
             }
         }
         ui.card_with(
             "policy-lit-card",
             CardOptions {
-                title: Some(&self.formatter.text(Msg::PolicyLit)),
+                title: Some(&shell.formatter.text(Msg::PolicyLit)),
                 description: Some(&description),
                 list: true,
                 ..Default::default()
@@ -270,6 +287,8 @@ impl SelfRegScreen {
         row: &wire::selfreg::PolicyTreeRow,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let policy = &row.policy;
         let selected = self.selfreg.policies.tree_selected.as_ref().or(self
             .selfreg
@@ -295,7 +314,7 @@ impl SelfRegScreen {
             title = title.child(self.policy_chip(
                 ui,
                 ChipTone::Neutral,
-                self.formatter.text(Msg::PolicyParent),
+                shell.formatter.text(Msg::PolicyParent),
                 Some(DesignIcon::Branch),
             ));
         }
@@ -307,10 +326,10 @@ impl SelfRegScreen {
             .is_some_and(|(event, snapshot)| event.logical_day.date == snapshot.logical_day.date);
         if self.selfreg.policies.lit_today && (lit_today || self.policy_lit_today(policy)) {
             title =
-                title.child(ui.chip(ChipTone::Accent, self.formatter.text(Msg::PolicyTodayLit)));
+                title.child(ui.chip(ChipTone::Accent, shell.formatter.text(Msg::PolicyTodayLit)));
         }
-        title = title.child(self.policy_protection_chips(ui, policy));
-        let today = self.policy_today_chip(ui, policy);
+        title = title.child(self.policy_protection_chips(ui, policy, cx));
+        let today = self.policy_today_chip(ui, policy, cx);
         let text = div()
             .flex()
             .flex_col()
@@ -322,7 +341,7 @@ impl SelfRegScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.policy_metadata(policy)),
+                    .child(self.policy_metadata(policy, cx)),
             )
             .when(policy.group.is_none(), |text| {
                 text.child(div().flex().child(today))
@@ -401,14 +420,14 @@ impl SelfRegScreen {
             .border_color(ui.palette.stroke_surface)
             .shadow(ui.shadows(&ui.metrics.shadow.overlay))
             .child(
-                self.selfreg_button(ui, "policy-menu-edit", Msg::SelfregEdit)
+                self.selfreg_button(ui, "policy-menu-edit", Msg::SelfregEdit, cx)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.selfreg_view.menu = None;
                         this.edit_policy(Some(&edit), window, cx);
                     })),
             )
             .child(
-                self.selfreg_button(ui, "policy-menu-parent", Msg::SelfregParent)
+                self.selfreg_button(ui, "policy-menu-parent", Msg::SelfregParent, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selfreg.policies.parent = Some(parent.clone());
                         this.selfreg_view.menu = None;
@@ -416,7 +435,7 @@ impl SelfRegScreen {
                     })),
             )
             .child(
-                self.selfreg_button(ui, "policy-menu-root", Msg::PolicyRoot)
+                self.selfreg_button(ui, "policy-menu-root", Msg::PolicyRoot, cx)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.selfreg.policies.parent = None;
                         this.selfreg_view.menu = None;
@@ -429,13 +448,16 @@ impl SelfRegScreen {
         &self,
         ui: &Widgets<'_>,
         policy: &wire::selfreg::PolicyState,
+        cx: &gpui_kit::App,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         if let Some(day) = &self.selfreg.policies.review_day {
             if policy.frozen_on(&day.date.to_string()) {
                 return ui
                     .chip(
                         ChipTone::Muted,
-                        self.formatter.text(Msg::PolicyFreezeFrozen),
+                        shell.formatter.text(Msg::PolicyFreezeFrozen),
                     )
                     .into_any_element();
             }
@@ -453,7 +475,7 @@ impl SelfRegScreen {
                 return ui
                     .chip(
                         ChipTone::Neutral,
-                        self.formatter.text(Msg::PolicyStrengthenReset),
+                        shell.formatter.text(Msg::PolicyStrengthenReset),
                     )
                     .into_any_element();
             }
@@ -528,21 +550,23 @@ impl SelfRegScreen {
                     )
                     .size(px(12.)),
                 )
-                .child(self.formatter.text(label))
+                .child(shell.formatter.text(label))
                 .into_any_element()
         } else {
-            self.policy_chip(ui, tone, self.formatter.text(label), Some(icon))
+            self.policy_chip(ui, tone, shell.formatter.text(label), Some(icon))
                 .into_any_element()
         }
     }
     fn render_policy_library(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let new = ui
             .button(
                 "new-policy",
                 Density::Compact,
                 ButtonContent::IconLabel(
                     IconName::Plus,
-                    self.formatter.text(Msg::SelfregNewPolicy),
+                    shell.formatter.text(Msg::SelfregNewPolicy),
                 ),
             )
             .on_click(cx.listener(|this, _, window, cx| this.edit_policy(None, window, cx)));
@@ -553,7 +577,7 @@ impl SelfRegScreen {
             .pb(ui.metrics.space.s);
         for (index, policy) in self.selfreg.policies.library_policies().enumerate() {
             let content = ButtonContent::Label(String::new());
-            let enabled = self.selfreg.policies.can_light() && self.selfreg_write_ready();
+            let enabled = self.selfreg.policies.can_light() && self.selfreg_write_ready(cx);
             let join = if enabled {
                 ui.accent_button(("policy-join", index), Density::Compact, content)
             } else {
@@ -570,10 +594,10 @@ impl SelfRegScreen {
                         ui.palette.text_disabled
                     },
                 ))
-                .child(self.formatter.text(Msg::SelfregJoinTree))
+                .child(shell.formatter.text(Msg::SelfregJoinTree))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(write) = crate::app::shell::pages::selfreg::view::request_uuid()
-                        .and_then(|uuid| this.light_write(id.clone(), uuid))
+                        .and_then(|uuid| this.light_write(id.clone(), uuid, cx))
                     {
                         this.run_selfreg_write(write, cx);
                     }
@@ -598,7 +622,7 @@ impl SelfRegScreen {
                             div()
                                 .ramp(ui, Ramp::Caption)
                                 .text_color(ui.palette.text_secondary)
-                                .child(self.policy_metadata(policy)),
+                                .child(self.policy_metadata(policy, cx)),
                         )
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.edit_policy(Some(&edit_id), window, cx)
@@ -614,13 +638,13 @@ impl SelfRegScreen {
                     .text_color(ui.palette.text_secondary)
                     .px(ui.metrics.space.xs)
                     .pb(ui.metrics.space.s)
-                    .child(self.formatter.text(Msg::PolicyJoinReason)),
+                    .child(shell.formatter.text(Msg::PolicyJoinReason)),
             );
         }
         ui.card_with(
             "policy-library",
             CardOptions {
-                title: Some(&self.formatter.text(Msg::SelfregLibrary)),
+                title: Some(&shell.formatter.text(Msg::SelfregLibrary)),
                 description: None,
                 list: true,
                 ..Default::default()
@@ -634,7 +658,7 @@ impl SelfRegScreen {
                 .text_color(ui.palette.text_secondary)
                 .px(ui.metrics.rhythm.card_padding)
                 .pb(ui.metrics.space.s)
-                .child(self.formatter.text(Msg::PolicyLibraryHelp)),
+                .child(shell.formatter.text(Msg::PolicyLibraryHelp)),
         )
         .child(list)
         .child(
@@ -642,7 +666,7 @@ impl SelfRegScreen {
                 ui.button_in_state(
                     "new-policy-group",
                     Density::Compact,
-                    ButtonContent::Label(self.formatter.text(Msg::PolicyGroupNew)),
+                    ButtonContent::Label(shell.formatter.text(Msg::PolicyGroupNew)),
                     crate::app::widgets::ButtonStyle::Subtle,
                     ControlState::Rest,
                 )
@@ -652,6 +676,8 @@ impl SelfRegScreen {
         .into_any_element()
     }
     fn render_policy_detail(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let Some(policy) = self
             .selfreg
             .policies
@@ -673,11 +699,11 @@ impl SelfRegScreen {
             .gap(ui.metrics.space.s)
             .child(ui.chip(
                 ChipTone::Neutral,
-                self.formatter.text(kind_msg(policy.definition.kind)),
+                shell.formatter.text(kind_msg(policy.definition.kind)),
             ))
             .child(ui.chip(
                 ChipTone::Neutral,
-                self.formatter.text(match policy.definition.evaluation {
+                shell.formatter.text(match policy.definition.evaluation {
                     wire::selfreg::PolicyEvaluationModeView::Manual => Msg::PolicyManualCheck,
                     _ => evaluation_msg(&policy.definition.evaluation),
                 }),
@@ -686,11 +712,11 @@ impl SelfRegScreen {
             chips = chips.child(self.policy_chip(
                 ui,
                 ChipTone::Neutral,
-                self.formatter.text(Msg::PolicyParent),
+                shell.formatter.text(Msg::PolicyParent),
                 Some(DesignIcon::Branch),
             ));
         }
-        chips = chips.child(self.policy_protection_chips(ui, policy));
+        chips = chips.child(self.policy_protection_chips(ui, policy, cx));
         let parent_id = policy.definition.id.clone();
         let button = ui
             .button_in_state(
@@ -713,7 +739,7 @@ impl SelfRegScreen {
                     ui.palette.text_primary
                 },
             ))
-            .child(self.formatter.text(if parent {
+            .child(shell.formatter.text(if parent {
                 Msg::PolicyParentSet
             } else {
                 Msg::SelfregParent
@@ -736,7 +762,7 @@ impl SelfRegScreen {
                 ui.button(
                     "policy-extinguish",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::PolicyExtinguish)),
+                    ButtonContent::Label(shell.formatter.text(Msg::PolicyExtinguish)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.preview_extinguish(extinguish_id.clone(), cx)
@@ -758,7 +784,7 @@ impl SelfRegScreen {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
                     .text_right()
-                    .child(self.formatter.text(reason)),
+                    .child(shell.formatter.text(reason)),
             );
         }
         let edit_id = policy.definition.id.clone();
@@ -793,7 +819,7 @@ impl SelfRegScreen {
                                     .text_color(ui.palette.text_secondary)
                                     .child(format!(
                                         "{} · {description}",
-                                        self.formatter.text_with(
+                                        shell.formatter.text_with(
                                             Msg::PolicyStrengthenLevel,
                                             &[Arg::Count.with(&policy.strength.to_string())]
                                         )
@@ -803,7 +829,7 @@ impl SelfRegScreen {
                     ),
             )
             .child(actions.into_any_element());
-        let stats = self.render_policy_stats(ui, policy);
+        let stats = self.render_policy_stats(ui, policy, cx);
         let mut card = ui
             .card()
             .flex()
@@ -823,7 +849,7 @@ impl SelfRegScreen {
                 .policy_cards
                 .contains_key(&policy.definition.id)
         {
-            card = card.child(self.render_policy_history(ui, policy));
+            card = card.child(self.render_policy_history(ui, policy, cx));
         }
         card.into_any_element()
     }
@@ -831,7 +857,10 @@ impl SelfRegScreen {
         &self,
         ui: &Widgets<'_>,
         policy: &wire::selfreg::PolicyState,
+        cx: &gpui_kit::App,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let rows = &self.selfreg.policies.rows;
         let children = rows
             .iter()
@@ -851,7 +880,7 @@ impl SelfRegScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::PolicyAccumulated)),
+                    .child(shell.formatter.text(Msg::PolicyAccumulated)),
             )
             .child(
                 div()
@@ -867,7 +896,7 @@ impl SelfRegScreen {
                         div()
                             .ramp(ui, Ramp::BodyLarge)
                             .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::PolicyDays)),
+                            .child(shell.formatter.text(Msg::PolicyDays)),
                     ),
             );
         let mut stats = div()
@@ -898,7 +927,7 @@ impl SelfRegScreen {
                         .find(|row| row.policy.definition.id == *id)
                 })
                 .map(|row| row.policy.definition.name.clone())
-                .unwrap_or_else(|| self.formatter.text(Msg::PolicyRoot));
+                .unwrap_or_else(|| shell.formatter.text(Msg::PolicyRoot));
             stats = stats.child(
                 div()
                     .flex()
@@ -907,7 +936,7 @@ impl SelfRegScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::PolicyLitOn)),
+                            .child(shell.formatter.text(Msg::PolicyLitOn)),
                     )
                     .child(format!("{date} · {parent}")),
             );
@@ -920,9 +949,9 @@ impl SelfRegScreen {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::PolicyChildren)),
+                        .child(shell.formatter.text(Msg::PolicyChildren)),
                 )
-                .child(self.formatter.text_with(
+                .child(shell.formatter.text_with(
                     Msg::PolicyChildCount,
                     &[Arg::Count.with(&children.to_string())],
                 )),
@@ -936,9 +965,9 @@ impl SelfRegScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::PolicyGroupMemberTitle)),
+                            .child(shell.formatter.text(Msg::PolicyGroupMemberTitle)),
                     )
-                    .child(self.formatter.text_with(
+                    .child(shell.formatter.text_with(
                         Msg::PolicyChildCount,
                         &[Arg::Count.with(&group.members.len().to_string())],
                     )),
@@ -950,7 +979,10 @@ impl SelfRegScreen {
         &self,
         ui: &Widgets<'_>,
         policy: &wire::selfreg::PolicyState,
+        cx: &gpui_kit::App,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let mut strip = div().flex().gap(px(2.));
         let states = self
             .selfreg
@@ -988,7 +1020,7 @@ impl SelfRegScreen {
                     .items_center()
                     .gap(ui.metrics.space.xs)
                     .child(self.policy_history_cell(ui, state))
-                    .child(self.formatter.text(label)),
+                    .child(shell.formatter.text(label)),
             );
         }
         div()
@@ -999,7 +1031,7 @@ impl SelfRegScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::PolicyRecent)),
+                    .child(shell.formatter.text(Msg::PolicyRecent)),
             )
             .child(strip)
             .child(legend.into_any_element())

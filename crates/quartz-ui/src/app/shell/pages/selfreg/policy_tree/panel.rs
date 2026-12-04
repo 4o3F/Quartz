@@ -37,10 +37,12 @@ impl SelfRegScreen {
     }
 
     fn confirm_policy_settlement(&mut self, cx: &mut Context<Self>) {
-        if !self.selfreg_write_ready() {
+        let shell = self.context.read(cx).clone();
+
+        if !self.selfreg_write_ready(cx) {
             return;
         }
-        if self.link.is_none() {
+        if shell.link.is_none() {
             return;
         }
         let effect = self
@@ -55,7 +57,9 @@ impl SelfRegScreen {
         placement: PanelPlacement,
         cx: &Context<Self>,
     ) -> Option<Stateful<Div>> {
-        if !self.active || !self.selfreg_visible() {
+        let shell = self.context.read(cx).clone();
+
+        if !(shell.page == crate::app::shell::Page::SelfReg) || !self.selfreg_visible(cx) {
             return None;
         }
         let PolicyPanel::Settle(object) = self.selfreg.policies.panel.as_ref()? else {
@@ -74,16 +78,17 @@ impl SelfRegScreen {
             .policies
             .review_day
             .as_ref()
-            .map(|d| self.formatter.month_day(d.date))
+            .map(|d| shell.formatter.month_day(d.date))
             .unwrap_or_default();
         let title = if early {
-            self.formatter.text(Msg::PolicyEarlyTitle)
+            shell.formatter.text(Msg::PolicyEarlyTitle)
         } else {
-            self.formatter
+            shell
+                .formatter
                 .text_with(Msg::PolicySettleTitle, &[Arg::Value.with(&date)])
         };
         let subtitle = if early {
-            self.formatter.text_with(
+            shell.formatter.text_with(
                 Msg::PolicyEarlySubtitle,
                 &[
                     Arg::Value.with(&date),
@@ -91,7 +96,7 @@ impl SelfRegScreen {
                 ],
             )
         } else {
-            self.formatter.text_with(
+            shell.formatter.text_with(
                 Msg::PolicySettleSubtitle,
                 &[Arg::Count.with(&policies.len().to_string())],
             )
@@ -102,7 +107,7 @@ impl SelfRegScreen {
                 InfoBarOptions {
                     style: InfoBarStyle::Info,
                     title: None,
-                    body: &self.formatter.text(Msg::PolicyEarlyNotice),
+                    body: &shell.formatter.text(Msg::PolicyEarlyNotice),
                     code: None,
                     page: false,
                 },
@@ -140,7 +145,8 @@ impl SelfRegScreen {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
                     .child(
-                        self.formatter
+                        shell
+                            .formatter
                             .text_with(Msg::PolicyUnselected, &[Arg::Name.with(name)]),
                     ),
             );
@@ -149,7 +155,7 @@ impl SelfRegScreen {
             content = content.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Critical,
-                    title: Some(&self.formatter.text(Msg::SelfregPageError)),
+                    title: Some(&shell.formatter.text(Msg::SelfregPageError)),
                     body: &error.code().to_string(),
                     code: None,
                     page: false,
@@ -163,7 +169,7 @@ impl SelfRegScreen {
             .button_in_state(
                 "policy-confirm-settle",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::PolicyConfirmSettle)),
+                ButtonContent::Label(shell.formatter.text(Msg::PolicyConfirmSettle)),
                 crate::app::widgets::ButtonStyle::Accent,
                 if enabled {
                     ControlState::Rest
@@ -180,7 +186,7 @@ impl SelfRegScreen {
                 ui.button(
                     "policy-settle-later",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::PolicyLater)),
+                    ButtonContent::Label(shell.formatter.text(Msg::PolicyLater)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !this.selfreg.busy {
@@ -220,12 +226,14 @@ impl SelfRegScreen {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         if policy.group.is_some() {
             let id = policy.definition.id.clone();
             let mut header = div()
                 .ramp(ui, Ramp::BodyStrong)
                 .child(policy.definition.name.clone())
-                .child(self.group_caption(policy));
+                .child(self.group_caption(policy, cx));
             if policy.group.as_ref().is_some_and(|g| {
                 g.members
                     .iter()
@@ -237,7 +245,7 @@ impl SelfRegScreen {
                     ui.button(
                         ("group-over-preview", index),
                         Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::PolicyExtinguish)),
+                        ButtonContent::Label(shell.formatter.text(Msg::PolicyExtinguish)),
                     )
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.preview_extinguish(id.clone(), cx)),
@@ -249,7 +257,7 @@ impl SelfRegScreen {
         if policy.failed {
             return div()
                 .child(policy.definition.name.clone())
-                .child(self.formatter.text(Msg::PolicyGroupFailed))
+                .child(shell.formatter.text(Msg::PolicyGroupFailed))
                 .into_any_element();
         }
         let mut row = div()
@@ -272,8 +280,9 @@ impl SelfRegScreen {
                             .text_color(ui.palette.text_secondary)
                             .child(format!(
                                 "{} · {}",
-                                self.formatter.text(kind_msg(policy.definition.kind)),
-                                self.formatter
+                                shell.formatter.text(kind_msg(policy.definition.kind)),
+                                shell
+                                    .formatter
                                     .text(evaluation_msg(&policy.definition.evaluation))
                             )),
                     ),
@@ -287,11 +296,11 @@ impl SelfRegScreen {
             .unwrap_or_default();
         if policy.frozen_on(&date) {
             return row
-                .child(self.formatter.text(Msg::PolicyFreezeFrozen))
+                .child(shell.formatter.text(Msg::PolicyFreezeFrozen))
                 .into_any_element();
         }
         if policy.thaw_on(&date) {
-            row = row.child(self.formatter.text(Msg::PolicyFreezeThaw));
+            row = row.child(shell.formatter.text(Msg::PolicyFreezeThaw));
         }
         let suggestion = self
             .selfreg
@@ -315,7 +324,7 @@ impl SelfRegScreen {
                 } else {
                     crate::app::widgets::ChipTone::Accent
                 },
-                self.formatter.text(if unknown {
+                shell.formatter.text(if unknown {
                     Msg::PolicySuggestUnknown
                 } else {
                     Msg::PolicySuggestMet
@@ -327,14 +336,14 @@ impl SelfRegScreen {
                 }),
             )));
             let evidence = if unknown {
-                self.formatter.text(Msg::PolicyEvidenceMissing)
+                shell.formatter.text(Msg::PolicyEvidenceMissing)
             } else {
-                self.formatter.text_with(
+                shell.formatter.text_with(
                     self.selfreg_view
                         .suggestion_caption
                         .unwrap_or(Msg::SelfregEvidenceDuration),
                     &[Arg::Duration.with(
-                        &self
+                        &shell
                             .formatter
                             .whole_minutes(s.evidence.duration_ms.div_ceil(60_000)),
                     )],
@@ -353,7 +362,7 @@ impl SelfRegScreen {
             && policy.strength > 0
             && !policy.thaw_on(&date)
         {
-            row = row.child(self.formatter.text(Msg::PolicyStrengthenReset));
+            row = row.child(shell.formatter.text(Msg::PolicyStrengthenReset));
         }
         let control = ui.segmented_in_state(
             "policy-results",
@@ -369,7 +378,7 @@ impl SelfRegScreen {
                     wire::selfreg::PolicyCheckResult::Unknown => "policy-result-unknown",
                 },
                 value: Some(result),
-                label: self.formatter.text(result_msg(result)),
+                label: shell.formatter.text(result_msg(result)),
             }),
             selected,
             SegmentOptions {
@@ -405,7 +414,7 @@ impl SelfRegScreen {
                 ui.button(
                     "policy-settle-preview-extinguish",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::PolicyExtinguish)),
+                    ButtonContent::Label(shell.formatter.text(Msg::PolicyExtinguish)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.preview_extinguish(id.clone(), cx);
@@ -420,16 +429,20 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> crate::app::widgets::Button {
+        let shell = self.context.read(cx).clone();
+
         ui.icon_button(
             "close-policy-panel",
             Density::Standard,
             IconName::Close,
-            self.formatter.text(Msg::SelfregClose),
+            shell.formatter.text(Msg::SelfregClose),
             ControlState::Rest,
         )
         .on_click(cx.listener(|this, _, _, cx| {
             if !this.selfreg.busy {
-                if this.side_panel == Some(crate::app::shell::side_panel::SidePanel::SelfregForm) {
+                if this.context.read(cx).panel
+                    == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
+                {
                     this.cancel_chain_form(cx);
                 } else {
                     this.close_policy_panel(cx);
@@ -443,7 +456,9 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.active {
+        let shell = self.context.read(cx).clone();
+
+        if !(shell.page == crate::app::shell::Page::SelfReg) {
             return None;
         }
         if matches!(self.selfreg.policies.panel, Some(PolicyPanel::GroupCreate)) {
@@ -462,7 +477,7 @@ impl SelfRegScreen {
         let mut body = div().flex().flex_col().gap(ui.metrics.space.m).child(
             div()
                 .text_color(ui.palette.text_secondary)
-                .child(self.formatter.text(Msg::PolicyExtinguishBody)),
+                .child(shell.formatter.text(Msg::PolicyExtinguishBody)),
         );
         let mut affected = div()
             .flex()
@@ -502,13 +517,13 @@ impl SelfRegScreen {
                                 .child(format!(
                                     "{} {}",
                                     policy.internalized_days,
-                                    self.formatter.text(Msg::PolicyDays)
+                                    shell.formatter.text(Msg::PolicyDays)
                                 )),
                         ),
                 );
                 if let Some(group) = &policy.group {
                     for member in &group.members {
-                        affected = affected.child(self.render_group_return_member(ui, member));
+                        affected = affected.child(self.render_group_return_member(ui, member, cx));
                     }
                 }
             }
@@ -519,14 +534,15 @@ impl SelfRegScreen {
                 .selfreg
                 .policies
                 .preview_requested_at()
-                .map(|at| self.deadline_time(at))
+                .map(|at| self.deadline_time(at, cx))
                 .unwrap_or_default();
             body = body.child(
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_tertiary)
                     .child(
-                        self.formatter
+                        shell
+                            .formatter
                             .text_with(Msg::PolicyPreviewTime, &[Arg::Value.with(&time)]),
                     ),
             );
@@ -535,7 +551,7 @@ impl SelfRegScreen {
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
                     title: None,
-                    body: &self.formatter.text(Msg::PolicyExpired),
+                    body: &shell.formatter.text(Msg::PolicyExpired),
                     code: None,
                     page: false,
                 },
@@ -545,12 +561,12 @@ impl SelfRegScreen {
         }
         let object = object.clone();
         let label = if valid {
-            self.formatter.text_with(
+            shell.formatter.text_with(
                 Msg::PolicyExtinguishCount,
                 &[Arg::Count.with(&ids.len().to_string())],
             )
         } else {
-            self.formatter.text(Msg::AdjudicatePreviewAgain)
+            shell.formatter.text(Msg::AdjudicatePreviewAgain)
         };
         let primary = ui
             .accent_button(
@@ -565,6 +581,7 @@ impl SelfRegScreen {
                             this.extinguish_write(
                                 uuid,
                                 crate::app::shell::pages::selfreg::view::now(),
+                                cx,
                             )
                         })
                     {
@@ -578,7 +595,7 @@ impl SelfRegScreen {
             ui.button(
                 "policy-cancel-extinguish",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
+                ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.selfreg.busy {
@@ -590,7 +607,7 @@ impl SelfRegScreen {
         ];
         Some(
             ui.dialog_smoke(ui.dialog(
-                &self.formatter.text(Msg::PolicyExtinguishTitle),
+                &shell.formatter.text(Msg::PolicyExtinguishTitle),
                 body,
                 actions,
             ))

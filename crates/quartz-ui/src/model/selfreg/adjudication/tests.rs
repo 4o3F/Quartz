@@ -59,6 +59,31 @@ fn loaded() -> Loaded {
 fn ready() -> Ready {
     Ready::new(loaded(), wire::selfreg::PrecedentId(id(3).0))
 }
+#[test]
+fn ready_debug_redacts_draft_text_and_activity_details() {
+    let mut ready = ready();
+    ready.new_text = "private precedent draft".into();
+    ready.activity_summary = Some("private activity summary".into());
+    ready.activity_rows.push(ActivityRow {
+        date: "2026-11-29".into(),
+        title: "private activity title".into(),
+        duration: "1 min".into(),
+    });
+    let panel = Panel::Ready(Box::new(ready));
+    for debug in [format!("{panel:?}"), format!("{panel:#?}")] {
+        assert!(debug.contains("Ready"));
+        assert!(debug.contains("[redacted]"));
+        for private in [
+            "private precedent draft",
+            "private activity summary",
+            "private activity title",
+            "Visible title",
+            "paper.pdf",
+        ] {
+            assert!(!debug.contains(private), "Debug exposed {private}");
+        }
+    }
+}
 fn preview(ready: &Ready) -> wire::selfreg::FocusPreviewAllowResponse {
     serde_json::from_value(serde_json::json!({"token":"preview","version":8,"generation":2,"text":"Research","scope":ready.model.scope(),"days":30,"matched_duration_ms":1000,"matched_tasks":1,"matched_segments":1,"missing_facts":0,"applications":[],"domains":[],"samples":[],"truncated":false})).expect("preview")
 }
@@ -680,5 +705,17 @@ fn unavailable_connection_reports_an_error_and_allows_submission_retry() {
         assert_eq!(current(&state).model.submission, Submission::Submitting);
         assert!(state.error.is_none());
         assert!(page.busy);
+    }
+}
+
+#[test]
+fn adjudication_debug_redacts_copy_text() {
+    let mut state = Adjudication::default();
+    assert!(format!("{state:?}").contains("copy_text: None"));
+    state.copy_text = Some("private copied evidence and personal need".into());
+    for debug in [format!("{state:?}"), format!("{state:#?}")] {
+        assert!(debug.contains("[redacted]"));
+        assert!(!debug.contains("private copied evidence"));
+        assert!(!debug.contains("personal need"));
     }
 }

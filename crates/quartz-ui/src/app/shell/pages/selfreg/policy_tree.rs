@@ -26,7 +26,7 @@ impl SelfRegScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.selfreg_visible() || self.selfreg.busy {
+        if !self.selfreg_visible(cx) || self.selfreg.busy {
             return;
         }
         let Some(form) = self.selfreg.policy_form(
@@ -59,10 +59,12 @@ impl SelfRegScreen {
         object: wire::selfreg::ProtocolObjectId,
         cx: &mut Context<Self>,
     ) {
-        if !self.selfreg_write_ready() || self.link.is_none() {
+        let shell = self.context.read(cx).clone();
+
+        if !self.selfreg_write_ready(cx) || shell.link.is_none() {
             return;
         }
-        if self.side_panel == Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
+        if shell.panel == Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
             self.set_panel(None, cx);
         }
         self.selfreg_view.policy_preview = None;
@@ -74,7 +76,9 @@ impl SelfRegScreen {
         cx.notify();
     }
     pub(in crate::app::shell) fn evaluate_policies(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg.busy || !self.selfreg_visible() || self.link.is_none() {
+        let shell = self.context.read(cx).clone();
+
+        if self.selfreg.busy || !self.selfreg_visible(cx) || shell.link.is_none() {
             return;
         }
         let effect = self.selfreg.begin_policy_evaluation();
@@ -86,6 +90,8 @@ impl SelfRegScreen {
         effect: Effect,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         match effect {
             Effect::None => {}
             Effect::SendWrite(write) => self.run_selfreg_write(Write::Policy(write), cx),
@@ -113,7 +119,7 @@ impl SelfRegScreen {
                 }));
             }
             Effect::Preview(load) => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     return;
                 };
                 self.selfreg_view.policy_preview = Some(cx.spawn(async move |this, cx| {
@@ -123,7 +129,7 @@ impl SelfRegScreen {
                             return;
                         }
                         this.selfreg_view.policy_preview = None;
-                        if !this.selfreg_visible() {
+                        if !this.selfreg_visible(cx) {
                             return;
                         }
                         let effect = this.selfreg.finish_policy_preview(load, result);
@@ -133,7 +139,7 @@ impl SelfRegScreen {
                 }));
             }
             Effect::Evaluate(day) => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     return;
                 };
                 let instance = self.selfreg.instance.clone();
@@ -164,7 +170,7 @@ impl SelfRegScreen {
                     }
                     .await;
                     let _ = this.update(cx, |this, cx| {
-                        let visible = this.selfreg_visible();
+                        let visible = this.selfreg_visible(cx);
                         this.selfreg
                             .finish_policy_evaluation(&instance, result, visible);
                         if visible {
@@ -175,7 +181,7 @@ impl SelfRegScreen {
                 .detach();
             }
             Effect::Settle(batch) => {
-                let Some(link) = self.link.clone() else {
+                let Some(link) = shell.link.clone() else {
                     return;
                 };
                 cx.spawn(async move |this, cx| {

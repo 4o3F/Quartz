@@ -97,7 +97,8 @@ impl crate::app::shell::pages::today::TodayScreen {
         open_create_error: bool,
         cx: &mut Context<Self>,
     ) {
-        self.side_panel = Some(crate::app::shell::side_panel::SidePanel::Annotation);
+        let shell = self.context.read(cx).clone();
+
         self.state.day = sample_live_day();
         self.category_store().update(cx, |store, cx| {
             store.load_preview(
@@ -106,7 +107,7 @@ impl crate::app::shell::pages::today::TodayScreen {
                     for category in &mut response.entities {
                         if category.uuid == parse_uuid(CAT_BROWSE_UUID) {
                             category.name =
-                                Some(self.formatter.text(
+                                Some(shell.formatter.text(
                                     crate::format::preview::Msg::PreviewCategoryBrowsing.into(),
                                 ));
                         }
@@ -154,8 +155,8 @@ impl crate::app::shell::pages::today::TodayScreen {
                         None,
                     ),
                 ]) {
-                    item.label = Some(self.formatter.text(label));
-                    item.note = note.map(|message| self.formatter.text(message));
+                    item.label = Some(shell.formatter.text(label));
+                    item.note = note.map(|message| shell.formatter.text(message));
                 }
                 response
             }),
@@ -173,7 +174,8 @@ impl crate::app::shell::pages::today::TodayScreen {
                 .annotation_editor
                 .set_kind(wire::annotations::AnnotationKind::OfflineActivity);
             self.state.annotation_editor.set_label_input(
-                self.formatter
+                shell
+                    .formatter
                     .text(crate::format::preview::Msg::PreviewAnnotationReading.into()),
             );
             self.state
@@ -202,7 +204,6 @@ impl crate::app::shell::pages::today::TodayScreen {
             crate::model::PageVisibility::Hidden,
         );
         self.state.details = None;
-        self.side_panel = None;
 
         let segment = self
             .state
@@ -293,6 +294,8 @@ impl TodayScreen {
         data: TodayPreviewData,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.context.read(cx).clone();
+
         let TodayPreviewData {
             today,
             first_day_of_week,
@@ -372,7 +375,7 @@ impl TodayScreen {
                 recording: stop_reason.is_none(),
                 stop_reason,
                 browser_streams: Vec::new(),
-                ui_language: if self.formatter.language()
+                ui_language: if shell.formatter.language()
                     == quartz_i18n::Language::SimplifiedChinese
                 {
                     wire::state::UiLanguage::SimplifiedChinese

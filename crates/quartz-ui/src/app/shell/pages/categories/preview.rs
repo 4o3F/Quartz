@@ -21,7 +21,6 @@ impl CategoryStore {
                 .map(|item| item.uuid.clone())
         });
         self.category_name_focused = true;
-        cx.emit(CategoryEvent::Changed);
         cx.notify();
     }
     pub(in crate::app::shell) fn preview_edit(

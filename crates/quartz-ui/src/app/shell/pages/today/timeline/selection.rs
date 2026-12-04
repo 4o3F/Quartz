@@ -20,6 +20,8 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
+        let shell = self.context.read(cx).clone();
+
         use crate::app::shell::pages::today::view::TodayMenu;
         let menu = self.state.today_menu.as_ref()?;
         let (position, items) = match menu {
@@ -60,9 +62,9 @@ impl TodayScreen {
                         ))
                         .children(items.into_iter().enumerate().map(|(i, label)| {
                             let label = if let TodayMenu::Website { domain, .. } = menu {
-                                self.formatter.text_with(label, &[Arg::Name.with(domain)])
+                                shell.formatter.text_with(label, &[Arg::Name.with(domain)])
                             } else {
-                                self.formatter.text(label)
+                                shell.formatter.text(label)
                             };
                             let unavailable = matches!(menu, TodayMenu::Details(_))
                                 && (self.state.selected_details_subject().is_none()
@@ -140,7 +142,7 @@ impl TodayScreen {
                         .when(
                             matches!(menu, TodayMenu::Details(_)) && !self.can_delete_related(),
                             |body| {
-                                body.child(ui.menu_header(&self.formatter.text(
+                                body.child(ui.menu_header(&shell.formatter.text(
                                     if self.state.selected_details_subject().is_some() {
                                         Msg::TodayDetailsDeleteFinishedOnly
                                     } else {

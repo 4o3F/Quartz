@@ -21,6 +21,8 @@ impl SettingsScreen {
         error: &LoadDataError,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
         ui.card()
@@ -53,7 +55,7 @@ impl SettingsScreen {
                                     .ramp(ui, Ramp::BodyStrong)
                                     .text_color(palette.text_primary)
                                     .child(
-                                        self.formatter.text(Msg::SettingsBrowserLoadFailedTitle),
+                                        shell.formatter.text(Msg::SettingsBrowserLoadFailedTitle),
                                     ),
                             )
                             .child(
@@ -61,7 +63,7 @@ impl SettingsScreen {
                                     .ramp(ui, Ramp::Body)
                                     .text_color(palette.text_secondary)
                                     .child(
-                                        self.formatter.text(Msg::SettingsBrowserLoadFailedMessage),
+                                        shell.formatter.text(Msg::SettingsBrowserLoadFailedMessage),
                                     ),
                             )
                             .child(
@@ -76,7 +78,7 @@ impl SettingsScreen {
                         ui.button(
                             "retry-browser-hosts",
                             Density::Standard,
-                            ButtonContent::Label(self.formatter.text(Msg::SettingsRetry)),
+                            ButtonContent::Label(shell.formatter.text(Msg::SettingsRetry)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.retry_browser_hosts(cx))),
                     ),
@@ -90,6 +92,8 @@ impl SettingsScreen {
         hosts: &[wire::browser_hosts::BrowserHostEntry],
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         ui.card()
             .flex()
             .flex_col()
@@ -106,9 +110,9 @@ impl SettingsScreen {
                 ui.setting(
                     SettingOptions {
                         icon: Some(IconName::Globe),
-                        title: &self.formatter.text(browser_name_msg(presentation.browser)),
+                        title: &shell.formatter.text(browser_name_msg(presentation.browser)),
                         description: (presentation.status == BrowserHostDisplayStatus::NeedsRepair)
-                            .then(|| self.formatter.text(Msg::SettingsBrowserRepairCaption))
+                            .then(|| shell.formatter.text(Msg::SettingsBrowserRepairCaption))
                             .as_deref(),
                         ..Default::default()
                     },
@@ -116,10 +120,14 @@ impl SettingsScreen {
                         .flex()
                         .items_center()
                         .gap(ui.metrics.space.s)
-                        .child(ui.chip(
-                            tone,
-                            self.formatter.text(browser_status_msg(presentation.status)),
-                        ))
+                        .child(
+                            ui.chip(
+                                tone,
+                                shell
+                                    .formatter
+                                    .text(browser_status_msg(presentation.status)),
+                            ),
+                        )
                         .when(
                             presentation.status == BrowserHostDisplayStatus::NeedsRepair,
                             |actions| {
@@ -128,7 +136,7 @@ impl SettingsScreen {
                                         ("settings-browser-logs", index),
                                         Density::Compact,
                                         ButtonContent::Label(
-                                            self.formatter.text(Msg::SettingsBrowserViewLogs),
+                                            shell.formatter.text(Msg::SettingsBrowserViewLogs),
                                         ),
                                         crate::app::widgets::ButtonStyle::Link,
                                         if matches!(
@@ -166,13 +174,15 @@ impl SettingsScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let status_control: AnyElement = match self.settings.core_status() {
             CoreStatusLoadState::Loading => div()
                 .ramp(ui, Ramp::Body)
                 .text_color(palette.text_secondary)
-                .child(self.formatter.text(Msg::SettingsAboutStatusLoading))
+                .child(shell.formatter.text(Msg::SettingsAboutStatusLoading))
                 .into_any_element(),
             CoreStatusLoadState::Failed(error) => div()
                 .flex()
@@ -184,7 +194,7 @@ impl SettingsScreen {
                     div()
                         .ramp(ui, Ramp::Body)
                         .text_color(palette.status_critical)
-                        .child(self.formatter.text(Msg::SettingsAboutStatusFailed)),
+                        .child(shell.formatter.text(Msg::SettingsAboutStatusFailed)),
                 )
                 .child(
                     div()
@@ -197,14 +207,14 @@ impl SettingsScreen {
                     ui.button(
                         "retry-core-status",
                         Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::SettingsRetry)),
+                        ButtonContent::Label(shell.formatter.text(Msg::SettingsRetry)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.retry_core_status(cx))),
                 )
                 .into_any_element(),
             CoreStatusLoadState::Ready(status) => {
                 let (tone, label) = if status.recording {
-                    (ChipTone::Success, self.formatter.text(Msg::LinkRecording))
+                    (ChipTone::Success, shell.formatter.text(Msg::LinkRecording))
                 } else if let Some(reason) = status.stop_reason {
                     (
                         if reason == wire::status::StopReason::PersistenceFailed {
@@ -212,10 +222,10 @@ impl SettingsScreen {
                         } else {
                             ChipTone::Neutral
                         },
-                        self.formatter.text(stop_reason_msg(reason)),
+                        shell.formatter.text(stop_reason_msg(reason)),
                     )
                 } else {
-                    (ChipTone::Neutral, self.formatter.text(Msg::StopTitle))
+                    (ChipTone::Neutral, shell.formatter.text(Msg::StopTitle))
                 };
                 ui.chip(tone, label).into_any_element()
             }
@@ -223,9 +233,9 @@ impl SettingsScreen {
 
         let version = match self.settings.core_status() {
             CoreStatusLoadState::Ready(status) => status.core_version.0.clone(),
-            _ => self.formatter.text(Msg::SettingsAboutUnknownCore),
+            _ => shell.formatter.text(Msg::SettingsAboutUnknownCore),
         };
-        let description = self.formatter.text_with(
+        let description = shell.formatter.text_with(
             Msg::SettingsAboutVersions,
             &[
                 Arg::Value.with(env!("CARGO_PKG_VERSION")),
@@ -253,7 +263,7 @@ impl SettingsScreen {
             card = card.child(
                 ui.setting(
                     SettingOptions {
-                        title: &self.formatter.text(Msg::SettingsAboutLogsLabel),
+                        title: &shell.formatter.text(Msg::SettingsAboutLogsLabel),
                         description: Some(&info.logs_path),
                         mono_description: true,
                         ..Default::default()
@@ -280,7 +290,7 @@ impl SettingsScreen {
                                 Density::Compact,
                                 ButtonContent::IconLabel(
                                     IconName::FolderOpen,
-                                    self.formatter.text(Msg::SettingsAboutOpen),
+                                    shell.formatter.text(Msg::SettingsAboutOpen),
                                 ),
                             )
                             .on_click(cx.listener(move |_, _, _, _| open_folder(Path::new(&open)))),
@@ -293,14 +303,14 @@ impl SettingsScreen {
             card = card.child(
                 ui.setting(
                     SettingOptions {
-                        title: &self.formatter.text(Msg::SettingsAboutLogsLabel),
-                        description: Some(&self.formatter.text(Msg::SettingsDataLoadFailedTitle)),
+                        title: &shell.formatter.text(Msg::SettingsAboutLogsLabel),
+                        description: Some(&shell.formatter.text(Msg::SettingsDataLoadFailedTitle)),
                         ..Default::default()
                     },
                     ui.button(
                         "settings-about-retry-data",
                         Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::SettingsRetry)),
+                        ButtonContent::Label(shell.formatter.text(Msg::SettingsRetry)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.retry_data_info(cx))),
                 ),
@@ -310,8 +320,8 @@ impl SettingsScreen {
             ui.setting(
                 SettingOptions {
                     icon: Some(IconName::ShieldLock),
-                    title: &self.formatter.text(Msg::SettingsAboutLocalTitle),
-                    description: Some(&self.formatter.text(Msg::SettingsAboutLocalDescription)),
+                    title: &shell.formatter.text(Msg::SettingsAboutLocalTitle),
+                    description: Some(&shell.formatter.text(Msg::SettingsAboutLocalDescription)),
                     ..Default::default()
                 },
                 div(),
@@ -322,7 +332,7 @@ impl SettingsScreen {
         .child(
             ui.setting(
                 SettingOptions {
-                    title: &self.formatter.text(Msg::SettingsAboutLicense),
+                    title: &shell.formatter.text(Msg::SettingsAboutLicense),
                     description: Some("MIT / Apache-2.0"),
                     ..Default::default()
                 },

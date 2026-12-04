@@ -23,6 +23,8 @@ impl TodayScreen {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement> {
+        let shell = self.context.read(cx).clone();
+
         let mut pending = self.state.day.pending_ranges().to_vec();
         #[cfg(any(test, feature = "preview"))]
         if matches!(
@@ -60,13 +62,13 @@ impl TodayScreen {
                 .child(
                     div()
                         .ramp(ui, Ramp::BodyStrong)
-                        .child(self.formatter.text(Msg::PendingTitle)),
+                        .child(shell.formatter.text(Msg::PendingTitle)),
                 )
                 .child(
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::PendingDescription)),
+                        .child(shell.formatter.text(Msg::PendingDescription)),
                 )
                 .children(pending.into_iter().enumerate().map(|(index, range)| {
                     let busy = self.state.day.utc_range(range.span).is_some_and(|range| {
@@ -86,8 +88,8 @@ impl TodayScreen {
                         .unwrap_or(StateKind::Locked);
                     let caption = format!(
                         "{} · {}",
-                        self.formatter.duration(range.duration),
-                        self.formatter.state_name(kind)
+                        shell.formatter.duration(range.duration),
+                        shell.formatter.state_name(kind)
                     );
                     div()
                         .id(("pending-away", index))
@@ -104,8 +106,8 @@ impl TodayScreen {
                                 .min_w(px(120.))
                                 .child(div().tabular_figures().child(format!(
                                     "{} – {}",
-                                    self.clock_label(range.span.start()),
-                                    self.clock_label(range.span.end())
+                                    self.clock_label(range.span.start(), cx),
+                                    self.clock_label(range.span.end(), cx)
                                 )))
                                 .child(
                                     div()
@@ -131,7 +133,7 @@ impl TodayScreen {
                                     .map(
                                         |(action_index, (message, action))| {
                                             let label =
-                                                ButtonContent::Label(self.formatter.text(message));
+                                                ButtonContent::Label(shell.formatter.text(message));
                                             let button = if busy {
                                                 ui.disabled_button(
                                                     format!("pending-{index}-{action_index}"),

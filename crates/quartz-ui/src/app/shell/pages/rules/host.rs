@@ -7,11 +7,7 @@ use gpui_kit::{
 use quartz_protocol::topic::LocalDate;
 
 use crate::app::{
-    shell::{
-        AppShell, Page,
-        pages::rules::{RulesContext, RulesScreen},
-        side_panel::SidePanel,
-    },
+    shell::{AppShell, Page, pages::rules::RulesScreen, side_panel::SidePanel},
     widgets::Widgets,
 };
 
@@ -44,7 +40,8 @@ impl RulesLayer {
 impl Render for RulesLayer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.page.update(cx, |page, cx| {
-            let ui = Widgets::new(&page.tokens, page.mode, page.text_scale);
+            let shared = page.context.read(cx).clone();
+            let ui = Widgets::new(&shared.tokens, shared.mode, shared.text_scale);
             if self.panel {
                 div()
                     .flex()
@@ -53,7 +50,7 @@ impl Render for RulesLayer {
                     .child(page.categories.update(cx, |store, cx| {
                         div().track_focus(store.focus()).children(
                             store.model().category_editor().map(|draft| {
-                                store.render_category_editor_pane(&ui, draft, page.placement, cx)
+                                store.render_category_editor_pane(&ui, draft, shared.placement, cx)
                             }),
                         )
                     }))
@@ -73,7 +70,7 @@ impl Render for RulesLayer {
 
 impl AppShell {
     pub(in crate::app::shell) fn new_rules(
-        context: RulesContext,
+        context: Entity<crate::app::shell::shell_context::ShellContext>,
         app_icons: Entity<crate::app::shell::app_icons::AppIcons>,
         categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
         cx: &mut Context<Self>,
@@ -82,15 +79,13 @@ impl AppShell {
             &categories,
             |this, _, event: &crate::app::shell::pages::categories::CategoryEvent, cx| {
                 match event {
-                    crate::app::shell::pages::categories::CategoryEvent::Changed => {
-                        this.sync_week_categories(cx)
-                    }
                     crate::app::shell::pages::categories::CategoryEvent::Panel(true) => {
                         this.open_side_panel(SidePanel::CategoryEditor, cx);
                     }
                     crate::app::shell::pages::categories::CategoryEvent::Panel(false) => {
                         if this.side_panel == Some(SidePanel::CategoryEditor) {
                             this.side_panel = None;
+                            this.sync_panel_context(cx);
                         }
                     }
                 }
@@ -107,6 +102,7 @@ impl AppShell {
                 RulesEvent::CategoryPanel(false) => {
                     if this.side_panel == Some(SidePanel::CategoryEditor) {
                         this.side_panel = None;
+                        this.sync_panel_context(cx);
                     }
                 }
                 RulesEvent::Mutated => this.on_week_rules_mutated(cx),
@@ -125,27 +121,21 @@ impl AppShell {
     }
 
     pub(in crate::app::shell) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
-        let today = self.current_logical_today(cx);
-        let link = self.live_link(cx);
-        self.categories.update(cx, |store, cx| {
-            store.sync_context(self.formatter, link.clone(), true, cx)
-        });
-        let formatter = self.formatter;
+        self.sync_shell_context(cx);
         self.rules_page().update(cx, |page, cx| {
-            page.sync_data_context(today, formatter, link, Page::Rules);
             page.activate(cx);
             cx.notify();
         });
     }
 
     pub(in crate::app::shell) fn ensure_rules_categories(&mut self, cx: &mut Context<Self>) {
-        self.sync_rules_data_context(cx);
+        self.sync_shell_context(cx);
         self.categories
             .update(cx, |store, cx| store.ensure_loaded(cx));
     }
 
     pub(in crate::app::shell) fn reload_rules_categories(&mut self, cx: &mut Context<Self>) {
-        self.sync_rules_data_context(cx);
+        self.sync_shell_context(cx);
         self.categories.update(cx, |store, cx| store.reload(cx));
     }
 
@@ -154,7 +144,7 @@ impl AppShell {
         condition: crate::model::rule_editor::PrefilledCondition,
         cx: &mut Context<Self>,
     ) {
-        self.sync_rules_data_context(cx);
+        self.sync_shell_context(cx);
         self.rules_page()
             .update(cx, |page, cx| page.open_privacy_rule(condition, cx));
     }
@@ -164,23 +154,9 @@ impl AppShell {
         prefill: crate::model::ClassificationRulePrefill,
         cx: &mut Context<Self>,
     ) {
-        self.sync_rules_data_context(cx);
+        self.sync_shell_context(cx);
         self.rules_page().update(cx, |page, cx| {
             page.open_prefilled_classification_rule_set(prefill, cx)
-        });
-    }
-
-    pub(in crate::app::shell) fn sync_rules_data_context(&mut self, cx: &mut Context<Self>) {
-        let today = self.current_logical_today(cx);
-        let link = self.live_link(cx);
-        let formatter = self.formatter;
-        let active = self.page == Page::Rules;
-        self.categories.update(cx, |store, cx| {
-            store.sync_context(formatter, link.clone(), active, cx)
-        });
-        let current_page = self.page;
-        self.rules_page().update(cx, |page, _| {
-            page.sync_data_context(today, formatter, link, current_page)
         });
     }
 
@@ -188,18 +164,15 @@ impl AppShell {
         self.today_page()
             .update(cx, |page, cx| page.on_annotations_day_changed(date, cx));
         self.on_week_day_changed(date, cx);
-        let today = self.current_logical_today(cx);
-        let current_page = self.page;
-        self.rules_page().update(cx, |page, cx| {
-            page.sync_day_context(today, current_page, date, cx)
-        });
+        self.rules_page()
+            .update(cx, |page, cx| page.on_day_changed(date, cx));
         if matches!(self.page, Page::Today | Page::Week) {
             cx.notify();
         }
     }
 
     pub(in crate::app::shell) fn on_rules_mutated(&mut self, cx: &mut Context<Self>) {
-        self.sync_rules_data_context(cx);
+        self.sync_shell_context(cx);
         self.rules_page()
             .update(cx, |page, cx| page.refresh_unclassified_after_rules(cx));
         self.on_week_rules_mutated(cx);

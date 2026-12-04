@@ -15,6 +15,8 @@ impl SelfRegScreen {
         row: &wire::selfreg::PolicyTreeRow,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let policy = &row.policy;
         if policy.group.is_some() {
             let id = policy.definition.id.clone();
@@ -28,7 +30,7 @@ impl SelfRegScreen {
                     } else {
                         IconName::ChevronRight
                     },
-                    self.formatter.text(if expanded {
+                    shell.formatter.text(if expanded {
                         Msg::PolicyGroupCollapse
                     } else {
                         Msg::PolicyGroupExpand
@@ -71,46 +73,47 @@ impl SelfRegScreen {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let object = policy.definition.id.clone();
-        let head =
-            div()
-                .flex()
-                .items_start()
-                .gap(ui.metrics.space.m)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .gap(ui.metrics.space.xs)
-                        .child(
-                            div()
-                                .ramp(ui, Ramp::Subtitle)
-                                .child(policy.definition.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap(ui.metrics.space.s)
-                                .child(ui.chip(
-                                    ChipTone::Neutral,
-                                    self.formatter.text(Msg::PolicyGroupType),
-                                ))
-                                .child(ui.chip(ChipTone::Neutral, self.group_caption(policy))),
-                        ),
-                )
-                .child(
-                    ui.button(
-                        "group-extinguish",
-                        Density::Standard,
-                        ButtonContent::Label(self.formatter.text(Msg::PolicyExtinguish)),
+        let head = div()
+            .flex()
+            .items_start()
+            .gap(ui.metrics.space.m)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap(ui.metrics.space.xs)
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Subtitle)
+                            .child(policy.definition.name.clone()),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.preview_extinguish(object.clone(), cx)
-                    })),
-                );
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(ui.metrics.space.s)
+                            .child(ui.chip(
+                                ChipTone::Neutral,
+                                shell.formatter.text(Msg::PolicyGroupType),
+                            ))
+                            .child(ui.chip(ChipTone::Neutral, self.group_caption(policy, cx))),
+                    ),
+            )
+            .child(
+                ui.button(
+                    "group-extinguish",
+                    Density::Standard,
+                    ButtonContent::Label(shell.formatter.text(Msg::PolicyExtinguish)),
+                )
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.preview_extinguish(object.clone(), cx)),
+                ),
+            );
         let mut card = ui
             .card()
             .flex()
@@ -118,7 +121,7 @@ impl SelfRegScreen {
             .gap(ui.metrics.rhythm.card_inner_gap)
             .p(ui.metrics.rhythm.card_padding)
             .child(head)
-            .child(self.render_policy_stats(ui, policy))
+            .child(self.render_policy_stats(ui, policy, cx))
             .child(self.render_group_detail_members(ui, policy, cx));
         if self.selfreg.policies.history.is_some()
             || self
@@ -126,7 +129,7 @@ impl SelfRegScreen {
                 .policy_cards
                 .contains_key(&policy.definition.id)
         {
-            card = card.child(self.render_policy_history(ui, policy));
+            card = card.child(self.render_policy_history(ui, policy, cx));
         }
         card.into_any_element()
     }
@@ -136,13 +139,15 @@ impl SelfRegScreen {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let Some(group) = &policy.group else {
             return div().into_any_element();
         };
         let mut section = div().flex().flex_col().gap(ui.metrics.space.s).child(
             div()
                 .ramp(ui, Ramp::BodyStrong)
-                .child(self.formatter.text(Msg::PolicyGroupMemberTitle)),
+                .child(shell.formatter.text(Msg::PolicyGroupMemberTitle)),
         );
         for member in &group.members {
             section = section.child(self.render_group_detail_member(
@@ -157,7 +162,7 @@ impl SelfRegScreen {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::PolicyJoinReason)),
+                    .child(shell.formatter.text(Msg::PolicyJoinReason)),
             );
         }
         section.into_any_element()
@@ -169,6 +174,8 @@ impl SelfRegScreen {
         member: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         let mut row = div().flex().items_center().gap(ui.metrics.space.m).child(
             div()
                 .flex()
@@ -183,13 +190,13 @@ impl SelfRegScreen {
                         .items_center()
                         .gap(ui.metrics.space.s)
                         .child(member.definition.name.clone())
-                        .child(self.group_member_status(ui, member)),
+                        .child(self.group_member_status(ui, member, cx)),
                 )
                 .child(
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text_with(
+                        .child(shell.formatter.text_with(
                             Msg::PolicyGroupDays,
                             &[Arg::Count.with(&member.internalized_days.to_string())],
                         )),
@@ -203,7 +210,7 @@ impl SelfRegScreen {
                 ui.button_in_state(
                     format!("group-relight-{member}"),
                     Density::Compact,
-                    ButtonContent::Label(self.formatter.text(Msg::PolicyGroupRelight)),
+                    ButtonContent::Label(shell.formatter.text(Msg::PolicyGroupRelight)),
                     ButtonStyle::Standard,
                     if enabled {
                         ControlState::Rest
@@ -224,7 +231,10 @@ impl SelfRegScreen {
         &self,
         ui: &Widgets<'_>,
         member: &wire::selfreg::PolicyState,
+        cx: &gpui_kit::App,
     ) -> AnyElement {
+        let shell = self.context.read(cx).clone();
+
         div()
             .flex()
             .items_center()
@@ -241,14 +251,14 @@ impl SelfRegScreen {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::PolicyGroupReturn)),
+                            .child(shell.formatter.text(Msg::PolicyGroupReturn)),
                     ),
             )
             .child(
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text_with(
+                    .child(shell.formatter.text_with(
                         Msg::PolicyGroupDays,
                         &[Arg::Count.with(&member.internalized_days.to_string())],
                     )),
