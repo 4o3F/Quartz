@@ -1,17 +1,14 @@
 //! Same-thread dispatch of committed writes, before their dependent replies.
 
 use super::{
-    capture_commit::CaptureCommitCoordinator,
-    context::DatabaseContext,
-    error::RunDatabaseLoopError,
-    selfreg_runtime::SelfregRuntime,
-    user_write::{WriteCommit, WriteEffects},
+    capture_commit::CaptureCommitCoordinator, context::DatabaseContext,
+    error::RunDatabaseLoopError, selfreg_runtime::SelfregRuntime,
 };
 use crate::{
     core::app::{Feedback, MainCommand, ports::UiCommand},
     persistence::{
         PersistenceResult, PersistenceState,
-        dispatch::{PreparedSettings, WriteResponse},
+        dispatch::{PreparedSettings, WriteCommit, WriteEffects, WriteResponse},
     },
 };
 
@@ -62,21 +59,15 @@ pub(super) fn dispatch_commit(
             settings,
         } => {
             // Deletion rebuilds selfreg before any version or preview publication.
-            if matches!(result, Ok(WriteResponse::DataDeleteRange(_))) {
-                database
-                    .store
-                    .limit_write_wait(crate::core::app::COMMIT_HEADROOM);
-                let rebuilt = selfreg.on_data_deleted(database);
-                database.store.limit_write_wait(std::time::Duration::MAX);
+            if commit.rebuild_selfreg {
+                let rebuilt = database
+                    .with_write_wait(crate::core::app::COMMIT_HEADROOM, |database| {
+                        selfreg.on_data_deleted(database)
+                    });
                 if let Err(error) = rebuilt {
                     *result = Err(error);
                     return Ok(());
                 }
-            }
-            if let Ok(WriteResponse::Settings(response)) = result
-                && let Some(settings) = &mut response.selfreg
-            {
-                settings.hotkey_status = selfreg.hotkey_status();
             }
             if matches!(commit.effects, WriteEffects::RewriteFacts) {
                 selfreg.invalidate_focus_previews();
@@ -84,7 +75,7 @@ pub(super) fn dispatch_commit(
             if !matches!(commit.effects, WriteEffects::None) {
                 dispatch_commit(CommitEvent::VersionsChanged, selfreg, database)?;
             }
-            if matches!(result, Ok(WriteResponse::Rules(_))) {
+            if commit.rules_changed {
                 selfreg.refresh_monitoring(database)?;
                 database.rules_changed()?;
             }

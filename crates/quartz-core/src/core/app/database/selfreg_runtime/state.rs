@@ -2,7 +2,6 @@ use super::SelfregRuntime;
 use crate::core::app;
 use crate::core::app::database::{context::DatabaseContext, error::RunDatabaseLoopError};
 use app::{COMMIT_HEADROOM, MainCommand, selfreg::calls};
-use std::time::Duration;
 
 impl SelfregRuntime {
     pub(in crate::core::app::database) fn handle_deadlines(
@@ -82,20 +81,19 @@ impl SelfregRuntime {
                 expected_version: snapshot.last_event_id,
                 command: selfreg::Command::Deadline(deadline.clone()),
             };
-            database.store.limit_write_wait(COMMIT_HEADROOM);
-            let result = self
-                .selfreg
-                .as_mut()
-                .ok_or(selfreg::Error::Disabled)
-                .and_then(|service| {
-                    service.handle(
-                        &mut database.store.selfreg(),
-                        database.registry,
-                        request,
-                        &context,
-                    )
-                });
-            database.store.limit_write_wait(Duration::MAX);
+            let result = database.with_write_wait(COMMIT_HEADROOM, |database| {
+                self.selfreg
+                    .as_mut()
+                    .ok_or(selfreg::Error::Disabled)
+                    .and_then(|service| {
+                        service.handle(
+                            &mut database.store.selfreg(),
+                            database.registry,
+                            request,
+                            &context,
+                        )
+                    })
+            });
             let intent = match deadline.occurrence {
                 app::deadlines::DeadlineOccurrence::Task { .. } => SelfregIntent::TaskReady,
                 app::deadlines::DeadlineOccurrence::Reservation { .. } => SelfregIntent::Notify,

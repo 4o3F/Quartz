@@ -1,7 +1,7 @@
 //! Platform context for settings reads admitted through the query channel.
 
 use super::diagnostics::{WriteFailure, WriteFailureExt};
-use crate::{core::app::ports::AutostartPort, persistence::query_dispatch::QueryPort};
+use crate::{persistence::ports::AutostartPort, persistence::query_dispatch::QueryPort};
 use quartz_data::query::read::SettingsReadContext;
 use quartz_schema::settings::{AutostartEnabled, EffectiveUiSettings, HotkeyRegistration};
 use std::sync::Arc;

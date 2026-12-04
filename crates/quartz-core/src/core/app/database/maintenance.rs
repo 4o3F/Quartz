@@ -5,12 +5,9 @@ use crate::{
     },
     persistence::{PersistenceState, dispatch::WriteRequest},
 };
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
 /// Tracks whether the one-shot startup title-retention purge has executed.
@@ -68,10 +65,9 @@ impl MaintenanceScheduler {
                 return None;
             }
         };
-        database.store.limit_write_wait(COMMIT_HEADROOM);
-        let result =
-            crate::persistence::data::purge_expired_titles_for_store(database.store, now.utc);
-        database.store.limit_write_wait(Duration::MAX);
+        let result = database.with_write_wait(COMMIT_HEADROOM, |database| {
+            crate::persistence::data::purge_expired_titles_for_store(database.store, now.utc)
+        });
         match result {
             Ok(_) => return Some(CommitEvent::VersionsChanged),
             Err(error) => {

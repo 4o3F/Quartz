@@ -1,71 +1,25 @@
 use super::context::DatabaseContext;
-use crate::persistence::dispatch::{PreparedSettings, WriteRequest, WriteResponse};
-
-/// Post-commit work selected before the request is consumed.
-#[derive(Clone, Copy)]
-pub(super) enum WriteEffects {
-    None,
-    Versions,
-    RewriteFacts,
-}
-
-impl WriteEffects {
-    fn for_request(request: &crate::persistence::dispatch::WriteRequest) -> Self {
-        use crate::persistence::{data::DataRequest, dispatch::WriteRequest};
-        match request {
-            WriteRequest::RegisterBrowserStream(_) => Self::None,
-            WriteRequest::SettingsSet(update) => {
-                if update.title_retention.is_some_and(|retention| {
-                    retention != quartz_schema::settings::TitleRetention::Forever
-                }) {
-                    Self::RewriteFacts
-                } else {
-                    Self::Versions
-                }
-            }
-            WriteRequest::Rules(_) | WriteRequest::Categories(_) => Self::Versions,
-            WriteRequest::Annotations(_) | WriteRequest::PurgeExpiredTitles => Self::RewriteFacts,
-            WriteRequest::Data(request) => match request {
-                DataRequest::Backup => Self::None,
-                DataRequest::Compact => Self::Versions,
-                DataRequest::DeleteRange(_) | DataRequest::DeleteSubject(_) => Self::RewriteFacts,
-            },
-            #[cfg(any(test, feature = "test-support"))]
-            WriteRequest::BumpMetadata { .. } => Self::Versions,
-        }
-    }
-}
-
-pub(super) struct CommittedWrite {
-    pub(super) response: WriteResponse,
-    pub(super) commit: WriteCommit,
-}
-
-pub(super) struct WriteCommit {
-    pub(super) effects: WriteEffects,
-    pub(super) settings_changed: bool,
-    pub(super) hotkeys_changed: bool,
-}
+use crate::persistence::dispatch::{CommittedWrite, PreparedSettings, WriteRequest};
 
 impl DatabaseContext<'_> {
     pub(super) fn execute_write(
         &mut self,
         request: WriteRequest,
         settings: Option<&PreparedSettings>,
+        hotkey_status: &dyn Fn() -> Vec<quartz_schema::settings::HotkeyRegistration>,
     ) -> Result<CommittedWrite, quartz_protocol::ProtocolError> {
-        let commit = WriteCommit {
-            effects: WriteEffects::for_request(&request),
-            settings_changed: matches!(request, WriteRequest::SettingsSet(_)),
-            hotkeys_changed: matches!(&request, WriteRequest::SettingsSet(update) if update.selfreg.is_some()),
-        };
-        self.store
-            .limit_write_wait(crate::core::app::COMMIT_HEADROOM);
-        let result = self
-            .now()
-            .map_err(|_| quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal))
-            .and_then(|now| request.execute(self.store, now.utc, settings, self.registry));
-        self.store.limit_write_wait(std::time::Duration::MAX);
-        result.map(|response| CommittedWrite { response, commit })
+        self.with_write_wait(crate::core::app::COMMIT_HEADROOM, |database| {
+            let now = database.now().map_err(|_| {
+                quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)
+            })?;
+            request.execute_committed(
+                database.store,
+                now.utc,
+                settings,
+                database.registry,
+                hotkey_status,
+            )
+        })
     }
 }
 

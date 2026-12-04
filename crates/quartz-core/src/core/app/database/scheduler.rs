@@ -152,7 +152,9 @@ impl DatabaseLoop {
             }
         }
         let result = if admitted {
-            match database.execute_write(command.request, command.settings.as_ref()) {
+            match database.execute_write(command.request, command.settings.as_ref(), &|| {
+                selfreg.hotkey_status()
+            }) {
                 Ok(write) => {
                     let mut result = Ok(write.response);
                     dispatch_commit(

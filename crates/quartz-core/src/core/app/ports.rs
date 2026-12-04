@@ -1,51 +1,19 @@
-mod autostart;
 mod logical_day;
 mod platform;
 pub mod status;
 pub mod summary;
 pub mod timed;
 
-pub use autostart::{AccessAutostartError, AutostartPort};
+pub use crate::persistence::ports::{
+    AccessAutostartError, AutostartPort, ConnectionId, QueueUiError, UiCommand, UiPort,
+};
 pub use logical_day::LogicalDay;
 pub use platform::{DatabasePlatformPorts, LocaleSource};
 pub use status::{BrowserStreamsHandle, PublishedStatus};
 pub use timed::TimedPolicyPort;
 
-use crate::process_id::ProcessId;
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ConnectionId(u64);
-impl ConnectionId {
-    pub const fn new(value: u64) -> Self {
-        Self(value)
-    }
-    #[cfg(any(test, feature = "test-support"))]
-    pub const fn for_test(value: u64) -> Self {
-        Self::new(value)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UiCommand {
-    Open,
-    Hidden {
-        connection: ConnectionId,
-    },
-    FirstFrame {
-        connection: ConnectionId,
-    },
-    Registered {
-        connection: ConnectionId,
-        pid: ProcessId,
-        state: quartz_schema::UiState,
-        registered_at: std::time::Instant,
-    },
-    Unregistered {
-        connection: ConnectionId,
-    },
-    SettingsChanged(quartz_schema::settings::EffectiveUiSettings),
-}
 /// Application services shared by transport, registry, and connection tasks.
 #[derive(Clone)]
 pub struct Services {
@@ -64,13 +32,6 @@ pub struct Services {
 }
 /// Bounded low-frequency UI command queue between I/O and main threads (01 §6).
 pub(crate) const MAIN_COMMAND_CAPACITY: usize = 64;
-
-/// Non-blocking delivery to the main thread; failure closes or rejects the request.
-pub type UiPort = Arc<dyn Fn(UiCommand) -> Result<(), QueueUiError> + Send + Sync>;
-
-#[derive(Debug, snafu::Snafu)]
-#[snafu(display("main-thread UI queue is unavailable"))]
-pub struct QueueUiError;
 
 /// Main-thread UI queue with one coalesced, committed settings notification.
 #[derive(Debug)]

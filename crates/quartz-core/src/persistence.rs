@@ -1,14 +1,18 @@
-//! Database-thread persistence shell; all core feedback is returned as values.
+//! Database channels, write execution, shared contracts, and retained capture transactions.
+//! Application coordination consumes results without dependencies from this layer to `core::app`.
 
 pub(crate) mod data;
 pub(crate) mod data_error;
 pub(crate) mod diagnostics;
 pub mod dispatch;
+pub mod ports;
 pub mod query_dispatch;
 pub(crate) mod query_runner;
 mod queue;
+pub mod selfreg_reads;
 pub(crate) mod settings;
 pub mod version_dispatch;
+pub(crate) mod write_wait;
 use queue::TransactionPlan;
 pub(crate) use queue::WriteQueue;
 

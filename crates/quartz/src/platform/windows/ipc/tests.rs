@@ -591,6 +591,7 @@ impl SlowClientRun {
             Arc::new(|| {}),
             Box::new(|| Ok(Box::new(StressResolver))),
             quartz_core::core::app::ports::DatabasePlatformPorts::for_test(),
+            quartz_core::persistence::dispatch::SettingsPorts::for_test(),
         )
         .expect("real capture and database workers");
         let observe = |event| {

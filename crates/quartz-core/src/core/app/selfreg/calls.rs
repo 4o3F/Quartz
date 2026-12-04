@@ -16,8 +16,7 @@ use quartz_schema as wire;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
-mod reads;
-pub use reads::{ReadRequest, ReadResponse};
+pub use crate::persistence::selfreg_reads::{ReadRequest, ReadResponse};
 /// Reads served from an immutable snapshot and one storage read transaction.
 #[derive(Debug)]
 pub(crate) enum ProjectionRequest {

@@ -258,26 +258,20 @@ impl CoreRuntime {
             port: ui_port,
             commands: ui_commands,
         } = UiCommands::channel(Arc::clone(&ports.wake));
-        let mut workers = Workers::start(
+        let workers = Workers::start(
             store,
             metadata,
             Arc::clone(&ports.clock),
             Arc::clone(&ports.wake),
             ports.foreground,
             ports.database,
+            crate::persistence::dispatch::SettingsPorts {
+                system,
+                notify: Arc::clone(&ui_port),
+                autostart: ports.autostart,
+            },
         )
         .map_err(|source| StartCoreError::StartWorkers { source })?;
-        let completion_wake = Arc::clone(&ports.wake);
-        workers.queries = crate::persistence::settings::query_port(
-            workers.queries.clone(),
-            system,
-            Arc::clone(&ports.autostart),
-        );
-        workers.writes = workers
-            .writes
-            .clone()
-            .with_settings(system, Arc::clone(&ui_port), ports.autostart)
-            .with_completion_wake(Arc::new(move |_| completion_wake()));
         let timed = workers
             .sender
             .timed_port(Arc::clone(&ports.clock), day_offset);

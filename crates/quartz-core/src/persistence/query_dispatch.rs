@@ -11,9 +11,9 @@ pub(crate) const QUERY_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug)]
 pub enum QueryCommand {
     Selfreg {
-        request: crate::core::app::selfreg::calls::ReadRequest,
+        request: crate::persistence::selfreg_reads::ReadRequest,
         reply:
-            oneshot::Sender<Result<crate::core::app::selfreg::calls::ReadResponse, ProtocolError>>,
+            oneshot::Sender<Result<crate::persistence::selfreg_reads::ReadResponse, ProtocolError>>,
     },
     Read {
         request: quartz_data::query::read::ReadRequest,
@@ -111,9 +111,9 @@ impl QueryPort {
 
     pub fn submit_selfreg(
         &self,
-        request: crate::core::app::selfreg::calls::ReadRequest,
+        request: crate::persistence::selfreg_reads::ReadRequest,
     ) -> Result<
-        oneshot::Receiver<Result<crate::core::app::selfreg::calls::ReadResponse, ProtocolError>>,
+        oneshot::Receiver<Result<crate::persistence::selfreg_reads::ReadResponse, ProtocolError>>,
         ProtocolError,
     > {
         let (reply, received) = oneshot::channel();

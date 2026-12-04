@@ -71,6 +71,7 @@ mod selfreg_wiring {
             Arc::new(|| {}),
             create_foreground(),
             crate::core::app::ports::DatabasePlatformPorts::for_test(),
+            crate::persistence::dispatch::SettingsPorts::for_test(),
         )
         .expect("workers");
         RuntimeFixture {
@@ -1159,6 +1160,7 @@ mod selfreg_wiring {
             Arc::new(|| {}),
             create_foreground(),
             crate::core::app::ports::DatabasePlatformPorts::for_test(),
+            crate::persistence::dispatch::SettingsPorts::for_test(),
         )
         .expect("workers");
         RuntimeFixture {
@@ -1351,6 +1353,7 @@ impl RuntimeFixture {
             Arc::new(|| {}),
             create_foreground(),
             crate::core::app::ports::DatabasePlatformPorts::for_test(),
+            crate::persistence::dispatch::SettingsPorts::for_test(),
         )
         .expect("workers");
         Self {
@@ -1529,6 +1532,7 @@ impl RuntimeFixture {
             Arc::new(|| {}),
             create_foreground(),
             crate::core::app::ports::DatabasePlatformPorts::for_test(),
+            crate::persistence::dispatch::SettingsPorts::for_test(),
         )
         .expect("restart workers");
         Self {
@@ -1601,6 +1605,7 @@ fn large_query_yields_to_capture_commits_before_the_one_second_limit() {
         Arc::new(|| {}),
         create_foreground(),
         crate::core::app::ports::DatabasePlatformPorts::for_test(),
+        crate::persistence::dispatch::SettingsPorts::for_test(),
     )
     .expect("real workers");
     let runtime = RuntimeFixture {
@@ -3106,6 +3111,7 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         Arc::new(|| {}),
         create_foreground(),
         crate::core::app::ports::DatabasePlatformPorts::for_test(),
+        crate::persistence::dispatch::SettingsPorts::for_test(),
     )
     .expect("workers");
     let runtime = RuntimeFixture {
@@ -3794,6 +3800,7 @@ fn browser_state_and_matching_foreground_persist_web_interval_end_to_end() {
         Arc::new(|| {}),
         create_foreground(),
         crate::core::app::ports::DatabasePlatformPorts::for_test(),
+        crate::persistence::dispatch::SettingsPorts::for_test(),
     )
     .expect("workers");
     let runtime = RuntimeFixture {

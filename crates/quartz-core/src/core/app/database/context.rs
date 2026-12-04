@@ -38,6 +38,24 @@ pub(super) struct DatabaseContext<'database> {
 }
 
 impl DatabaseContext<'_> {
+    pub(super) fn with_write_wait<T>(
+        &mut self,
+        remaining: Duration,
+        run: impl FnOnce(&mut DatabaseContext<'_>) -> T,
+    ) -> T {
+        let mut guard = crate::persistence::write_wait::WriteWaitGuard::new(self.store, remaining);
+        run(&mut DatabaseContext {
+            store: guard.store(),
+            registry: self.registry,
+            persistence: self.persistence,
+            runner: self.runner,
+            versions: self.versions,
+            feedback: self.feedback,
+            main: self.main,
+            clock: self.clock,
+        })
+    }
+
     pub(super) fn rules_changed(&self) -> Result<(), RunDatabaseLoopError> {
         self.feedback
             .send(Feedback::RulesChanged)

@@ -5,7 +5,6 @@ use crate::core::app::database::commit::{
 };
 use crate::core::app::database::{context::DatabaseContext, error::RunDatabaseLoopError};
 use app::selfreg::calls;
-use std::time::Duration;
 
 pub(super) enum ExternalAdmission {
     Execute(Box<app::selfreg::Request>),
@@ -115,7 +114,6 @@ impl SelfregRuntime {
         }
         let mut admission = AdmissionContext::default();
         let result = self.execute_selfreg(request.action, database, &mut admission);
-        database.store.limit_write_wait(Duration::MAX);
         if matches!(admission, AdmissionContext::Replied) {
             return Ok(());
         }

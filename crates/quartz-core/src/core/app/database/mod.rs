@@ -1,3 +1,5 @@
+//! Database scheduling and publication over the lower persistence executor and channels.
+
 pub(super) mod capture_commit;
 mod commit;
 mod context;

@@ -14,7 +14,7 @@ use super::{
         selfreg_runtime::SelfregRuntime,
     },
 };
-use crate::persistence::OpenedPersistence;
+use crate::persistence::{OpenedPersistence, dispatch::SettingsPorts};
 use crate::{
     core::{
         foreground::CreateForeground,
@@ -233,20 +233,22 @@ impl Workers {
         wake: Arc<dyn Fn() + Send + Sync>,
         create_foreground: CreateForeground,
         platform: super::ports::DatabasePlatformPorts,
+        settings: SettingsPorts,
     ) -> Result<Self, StartWorkersError> {
         let startup = Startup::open(store, metadata, clock)?;
-        Self::launch(startup, wake, create_foreground, platform)
+        Self::launch(startup, wake, create_foreground, platform, settings)
     }
     fn launch(
         startup: Startup,
         wake: Arc<dyn Fn() + Send + Sync>,
         create_foreground: CreateForeground,
         platform: super::ports::DatabasePlatformPorts,
+        settings: SettingsPorts,
     ) -> Result<Self, StartWorkersError> {
         let channels = WorkerChannels::new();
         let main = MainPort {
             sender: channels.main.sender.clone(),
-            wake,
+            wake: Arc::clone(&wake),
         };
         let Startup {
             mut store,
@@ -262,6 +264,15 @@ impl Workers {
         let (deadline_publisher, deadline_requests) =
             super::deadlines::DeadlinePublisher::channel();
         let user_writes = crate::persistence::dispatch::WriteChannel::new();
+        let query_port = crate::persistence::settings::query_port(
+            queries.port,
+            settings.system,
+            Arc::clone(&settings.autostart),
+        );
+        let write_port = user_writes
+            .port
+            .with_settings(settings.system, settings.notify, settings.autostart)
+            .with_completion_wake(Arc::new(move |_| wake()));
         let crate::persistence::version_dispatch::VersionChannel {
             publisher: versions,
             port: version_updates,
@@ -332,11 +343,11 @@ impl Workers {
             },
             commands: channels.main.receiver.clone(),
             main: main.clone(),
-            queries: queries.port.clone(),
-            writes: user_writes.port,
+            queries: query_port.clone(),
+            writes: write_port,
             versions: version_updates,
             selfreg: super::SelfregPort {
-                queries: queries.port,
+                queries: query_port,
                 updates: selfreg_updates,
                 hotkey_status,
                 sender: channels.selfreg.sender.clone(),
@@ -453,6 +464,25 @@ impl Drop for WorkerGuard {
             tracing::error!(worker = ?self.worker, "worker panicked; stopping core");
             self.main
                 .send_during_shutdown(MainCommand::Fatal(self.worker));
+        }
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl SettingsPorts {
+    pub fn for_test() -> Self {
+        Self {
+            system: quartz_schema::settings::EffectiveUiSettings {
+                resident: Default::default(),
+                prewarm: Default::default(),
+                ui_language: quartz_schema::state::UiLanguage::English,
+                locale: None,
+            },
+            notify: std::sync::Arc::new(|_| Ok(())),
+            autostart: crate::core::autostart::test_support::in_memory_autostart(
+                r"C:\Quartz\quartz.exe",
+            )
+            .0,
         }
     }
 }

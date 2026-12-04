@@ -24,13 +24,97 @@ pub enum WriteResponse {
     BrowserStreamRegistered(quartz_data::store::BrowserStreamRowId),
     Accepted(quartz_schema::status::AcceptedBody),
 }
+/// Post-commit work selected before the request is consumed.
+#[derive(Clone, Copy)]
+pub(crate) enum WriteEffects {
+    None,
+    Versions,
+    RewriteFacts,
+}
+
+impl WriteEffects {
+    fn for_request(request: &WriteRequest) -> Self {
+        match request {
+            WriteRequest::RegisterBrowserStream(_) => Self::None,
+            WriteRequest::SettingsSet(update) => {
+                if update.title_retention.is_some_and(|retention| {
+                    retention != quartz_schema::settings::TitleRetention::Forever
+                }) {
+                    Self::RewriteFacts
+                } else {
+                    Self::Versions
+                }
+            }
+            WriteRequest::Rules(_) | WriteRequest::Categories(_) => Self::Versions,
+            WriteRequest::Annotations(_) | WriteRequest::PurgeExpiredTitles => Self::RewriteFacts,
+            WriteRequest::Data(request) => match request {
+                DataRequest::Backup => Self::None,
+                DataRequest::Compact => Self::Versions,
+                DataRequest::DeleteRange(_) | DataRequest::DeleteSubject(_) => Self::RewriteFacts,
+            },
+            #[cfg(any(test, feature = "test-support"))]
+            WriteRequest::BumpMetadata { .. } => Self::Versions,
+        }
+    }
+}
+
+pub(crate) struct CommittedWrite {
+    pub(crate) response: WriteResponse,
+    pub(crate) commit: WriteCommit,
+}
+
+pub(crate) struct WriteCommit {
+    pub(crate) effects: WriteEffects,
+    pub(crate) settings_changed: bool,
+    pub(crate) hotkeys_changed: bool,
+    pub(crate) rebuild_selfreg: bool,
+    pub(crate) rules_changed: bool,
+}
+
 impl WriteRequest {
+    fn commit(&self) -> WriteCommit {
+        WriteCommit {
+            effects: WriteEffects::for_request(self),
+            settings_changed: matches!(self, WriteRequest::SettingsSet(_)),
+            rebuild_selfreg: matches!(
+                self,
+                WriteRequest::Data(DataRequest::DeleteRange(_) | DataRequest::DeleteSubject(_))
+            ),
+            rules_changed: matches!(self, WriteRequest::Rules(_)),
+            hotkeys_changed: matches!(self, WriteRequest::SettingsSet(update) if update.selfreg.is_some()),
+        }
+    }
+
     pub fn execute(
         self,
         store: &mut Store,
         now: UtcInstant,
         settings: Option<&PreparedSettings>,
         registry: &mut quartz_data::rules::registry::RegistryShell,
+    ) -> Result<WriteResponse, ProtocolError> {
+        self.execute_with_hotkeys(store, now, settings, registry, &Vec::new)
+    }
+
+    pub(crate) fn execute_committed(
+        self,
+        store: &mut Store,
+        now: UtcInstant,
+        settings: Option<&PreparedSettings>,
+        registry: &mut quartz_data::rules::registry::RegistryShell,
+        hotkey_status: &dyn Fn() -> Vec<quartz_schema::settings::HotkeyRegistration>,
+    ) -> Result<CommittedWrite, ProtocolError> {
+        let commit = self.commit();
+        self.execute_with_hotkeys(store, now, settings, registry, hotkey_status)
+            .map(|response| CommittedWrite { response, commit })
+    }
+
+    fn execute_with_hotkeys(
+        self,
+        store: &mut Store,
+        now: UtcInstant,
+        settings: Option<&PreparedSettings>,
+        registry: &mut quartz_data::rules::registry::RegistryShell,
+        hotkey_status: &dyn Fn() -> Vec<quartz_schema::settings::HotkeyRegistration>,
     ) -> Result<WriteResponse, ProtocolError> {
         let result = match self {
             Self::Rules(request) => {
@@ -87,11 +171,15 @@ impl WriteRequest {
                         tracing::error!(%error, "title retention purge after setting change failed");
                     }
                 }
+                let selfreg = store
+                    .selfreg_settings()
+                    .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
                 return Ok(WriteResponse::Settings(
                     quartz_schema::settings::SettingsResponse {
-                        selfreg: Some(store.selfreg_settings().map_err(|error| {
-                            WriteFailure::setting(&error).into_protocol_error()
-                        })?),
+                        selfreg: Some(quartz_schema::settings::SelfregSettings {
+                            hotkey_status: hotkey_status(),
+                            ..selfreg
+                        }),
                         ui: updated.ui,
                         effective: updated.ui.resolve(ports.system),
                         autostart,
@@ -208,7 +296,7 @@ pub struct WriteCommand {
 #[derive(Clone)]
 pub struct PreparedSettings {
     pub system: quartz_schema::settings::EffectiveUiSettings,
-    pub notify: crate::core::app::ports::UiPort,
+    pub notify: crate::persistence::ports::UiPort,
     pub autostart: quartz_schema::settings::AutostartEnabled,
 }
 impl std::fmt::Debug for PreparedSettings {
@@ -222,8 +310,8 @@ impl std::fmt::Debug for PreparedSettings {
 #[derive(Clone)]
 pub struct SettingsPorts {
     pub system: quartz_schema::settings::EffectiveUiSettings,
-    pub notify: crate::core::app::ports::UiPort,
-    pub autostart: std::sync::Arc<dyn crate::core::app::ports::AutostartPort>,
+    pub notify: crate::persistence::ports::UiPort,
+    pub autostart: std::sync::Arc<dyn crate::persistence::ports::AutostartPort>,
 }
 impl std::fmt::Debug for SettingsPorts {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -301,8 +389,8 @@ impl WritePort {
     pub fn with_settings(
         mut self,
         system: quartz_schema::settings::EffectiveUiSettings,
-        notify: crate::core::app::ports::UiPort,
-        autostart: std::sync::Arc<dyn crate::core::app::ports::AutostartPort>,
+        notify: crate::persistence::ports::UiPort,
+        autostart: std::sync::Arc<dyn crate::persistence::ports::AutostartPort>,
     ) -> Self {
         self.settings = Some(SettingsPorts {
             system,

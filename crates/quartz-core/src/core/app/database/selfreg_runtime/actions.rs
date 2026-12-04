@@ -209,14 +209,29 @@ impl SelfregRuntime {
         database: &mut DatabaseContext<'_>,
         admission: &mut AdmissionContext,
     ) -> Result<(app::SelfregResponse, Option<app::SelfregPublication>), app::selfreg::Error> {
+        let remaining = if matches!(
+            &action,
+            app::SelfregAction::External(_)
+                | app::SelfregAction::Focus(_)
+                | app::SelfregAction::Policy(_)
+        ) {
+            std::time::Duration::MAX
+        } else {
+            app::COMMIT_HEADROOM
+        };
+        database.with_write_wait(remaining, |database| {
+            self.execute_selfreg_inner(action, database, admission)
+        })
+    }
+
+    fn execute_selfreg_inner(
+        &mut self,
+        action: app::SelfregAction,
+        database: &mut DatabaseContext<'_>,
+        admission: &mut AdmissionContext,
+    ) -> Result<(app::SelfregResponse, Option<app::SelfregPublication>), app::selfreg::Error> {
         use app::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
         use quartz_data::store::selfreg::Enablement;
-        if !matches!(
-            &action,
-            SelfregAction::External(_) | SelfregAction::Focus(_) | SelfregAction::Policy(_)
-        ) {
-            database.store.limit_write_wait(app::COMMIT_HEADROOM);
-        }
         match action {
             SelfregAction::External(call) => {
                 let result = self.prepare_external(&call.request, database);
