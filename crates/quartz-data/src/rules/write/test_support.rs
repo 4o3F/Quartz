@@ -33,6 +33,7 @@ impl ValidationFixture {
                 text: text.into(),
             },
             &self.registry,
+            crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
         )
     }
     pub fn edit(&mut self, key: &str, base_version: u32, text: &str) {
@@ -45,6 +46,7 @@ impl ValidationFixture {
             &mut self.registry,
             &mut self.store,
             UtcInstant::try_from(0).expect("UTC"),
+            crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
         )
         .expect("edit");
     }

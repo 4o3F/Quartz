@@ -231,7 +231,9 @@ impl PreviewJob {
                 .target_key()?
                 .parse()
                 .map_err(|_| DataError::new(DataErrorKind::BadRequest))?;
-            let after = request.mutation.draft(registry)?;
+            let after = request
+                .mutation
+                .draft(registry, limits.max_rule_response_bytes)?;
             let kind = after
                 .state()
                 .sets()

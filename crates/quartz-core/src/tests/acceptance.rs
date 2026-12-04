@@ -384,7 +384,12 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
         base_version: 0,
         text: USER_CLASSIFICATION.into(),
     })
-    .execute(&mut registry, &mut fixture.store, start.utc)
+    .execute(
+        &mut registry,
+        &mut fixture.store,
+        start.utc,
+        quartz_protocol::MAX_RULE_RESPONSE_BYTES,
+    )
     .expect("apply user classification rule");
     let rules = registry.snapshots().load();
 
@@ -747,7 +752,12 @@ fn assert_website_views_agree() {
     let now = UtcInstant::try_from(fixture.start).expect("fixture instant");
     let mut registry = RegistryShell::open(&mut fixture.store, now).expect("website registry");
     RuleMutation::Import(website_edit())
-        .execute(&mut registry, &mut fixture.store, now)
+        .execute(
+            &mut registry,
+            &mut fixture.store,
+            now,
+            quartz_protocol::MAX_RULE_RESPONSE_BYTES,
+        )
         .expect("import website rule");
     let rules = registry.snapshots().load();
     let zone = TimeZone::try_system().expect("system time zone");
@@ -1207,7 +1217,12 @@ fn website_import_preview_classifies_queue_and_web_changes_refresh_results() {
             .contains_key(&WEBSITE_RULE_KEY.parse().expect("website set key"))
     );
     RuleMutation::Import(website_edit())
-        .execute(&mut registry, &mut fixture.store, now)
+        .execute(
+            &mut registry,
+            &mut fixture.store,
+            now,
+            quartz_protocol::MAX_RULE_RESPONSE_BYTES,
+        )
         .expect("import website rule");
     let rules = registry.snapshots().load();
     let QueryResponse::Unclassified(classified_queue) = run_query_in_zone(
@@ -1331,7 +1346,12 @@ category='builtin:learning'\n\
 when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n"
             .into(),
     })
-    .execute(&mut registry, &mut fixture.store, now)
+    .execute(
+        &mut registry,
+        &mut fixture.store,
+        now,
+        quartz_protocol::MAX_RULE_RESPONSE_BYTES,
+    )
     .expect("apply classification rule");
     publish_in_zone(&mut publisher, &port, &mut fixture.store, utc.clone());
     let after_classification = port.updates.borrow().days[&date].versions.clone();

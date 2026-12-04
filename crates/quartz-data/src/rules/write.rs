@@ -17,28 +17,23 @@ use quartz_domain::{
 };
 use quartz_schema as wire;
 
-#[derive(Clone, serde::Serialize)]
-#[serde(tag = "op", content = "body")]
+#[derive(Clone)]
 pub enum RuleMutation {
-    #[serde(rename = "rule_sets.edit")]
     Edit(wire::rules::RuleSetsEditRequest),
-    #[serde(rename = "rules_text.import")]
     Import(wire::rules::RuleSetsEditRequest),
-    #[serde(rename = "rule_sets.set_enabled")]
     SetEnabled(wire::rules::RuleSetsSetEnabledRequest),
-    #[serde(rename = "rule_sets.delete")]
     Delete(wire::rules::RuleSetsDeleteRequest),
 }
 impl std::fmt::Debug for RuleMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let operation = match self {
-            Self::Edit(_) => "rule_sets.edit",
-            Self::Import(_) => "rules_text.import",
-            Self::SetEnabled(_) => "rule_sets.set_enabled",
-            Self::Delete(_) => "rule_sets.delete",
+        let kind = match self {
+            Self::Edit(_) => "Edit",
+            Self::Import(_) => "Import",
+            Self::SetEnabled(_) => "SetEnabled",
+            Self::Delete(_) => "Delete",
         };
         f.debug_struct("RuleMutation")
-            .field("operation", &operation)
+            .field("kind", &kind)
             .finish_non_exhaustive()
     }
 }
@@ -51,6 +46,7 @@ struct PreparedMutation {
     targets: MutationTargets,
 }
 struct MutationTargets {
+    max_response_bytes: usize,
     keys: Vec<domain::RuleSetKey>,
 }
 impl From<wire::rules::RulePreviewMutation> for RuleMutation {
@@ -77,8 +73,9 @@ impl RuleMutation {
         registry: &mut RegistryShell,
         store: &mut Store,
         now: UtcInstant,
+        max_response_bytes: usize,
     ) -> Result<wire::rules::RuleSetsWriteResponse, DataError> {
-        let prepared = self.prepare(TargetAccess::Write)?;
+        let prepared = self.prepare(TargetAccess::Write, max_response_bytes)?;
         prepared.targets.check_response_budget()?;
         // Read fallible response dependencies before committing.
         let metadata_version = store
@@ -122,6 +119,7 @@ impl RuleMutation {
     pub fn validate(
         request: wire::rules::RulesTextValidateRequest,
         registry: &RegistryShell,
+        max_response_bytes: usize,
     ) -> Result<wire::rules::RulesTextValidateResponse, DataError> {
         let builtin = request.key.starts_with("builtin.");
         let mutation = Self::Edit(wire::rules::RuleSetsEditRequest {
@@ -130,12 +128,13 @@ impl RuleMutation {
             text: request.text,
         });
         let result = if builtin {
-            let prepared = mutation.prepare(TargetAccess::Validate(registry))?;
+            let prepared =
+                mutation.prepare(TargetAccess::Validate(registry), max_response_bytes)?;
             registry
                 .validate(prepared.command)
                 .map_err(|error| prepared.targets.targets_error(error))
         } else {
-            mutation.draft(registry).map(|_| ())
+            mutation.draft(registry, max_response_bytes).map(|_| ())
         };
         match result {
             Ok(()) => Ok(wire::rules::RulesTextValidateResponse {
@@ -161,14 +160,19 @@ impl RuleMutation {
     pub(crate) fn draft(
         self,
         registry: &RegistryShell,
+        max_response_bytes: usize,
     ) -> Result<std::sync::Arc<domain::registry::RuleSnapshot>, DataError> {
-        let prepared = self.prepare(TargetAccess::Write)?;
+        let prepared = self.prepare(TargetAccess::Write, max_response_bytes)?;
         prepared.targets.check_response_budget()?;
         registry
             .draft(prepared.command)
             .map_err(|error| prepared.targets.targets_error(error))
     }
-    fn prepare(self, access: TargetAccess<'_>) -> Result<PreparedMutation, DataError> {
+    fn prepare(
+        self,
+        access: TargetAccess<'_>,
+        max_response_bytes: usize,
+    ) -> Result<PreparedMutation, DataError> {
         let mut keys = Vec::new();
         let command = match self {
             Self::Edit(request) | Self::Import(request) => {
@@ -221,7 +225,10 @@ impl RuleMutation {
         }
         Ok(PreparedMutation {
             command,
-            targets: MutationTargets { keys },
+            targets: MutationTargets {
+                keys,
+                max_response_bytes,
+            },
         })
     }
     fn key(key: String) -> Result<domain::RuleSetKey, DataError> {
@@ -247,9 +254,9 @@ impl MutationTargets {
             versions: wire::query::QueryVersions(domain::ContentHash::of("").to_string()),
         };
         if serde_json::to_vec(&response)
-            .expect("mutation response contains JSON values")
+            .map_err(|_| DataError::new(DataErrorKind::Internal))?
             .len()
-            > crate::rules::MAX_RULE_RESPONSE_BYTES
+            > self.max_response_bytes
         {
             return Err(DataError::new(DataErrorKind::BadRequest));
         }
@@ -302,11 +309,20 @@ impl MutationTargets {
                     DataErrorKind::VersionExhausted
                 }
                 DecideRegistryCommandError::Parse { source } => {
-                    return super::diagnostic::Diagnostics::error(source.diagnostics());
+                    return super::diagnostic::Diagnostics::error(
+                        source.diagnostics(),
+                        self.max_response_bytes,
+                    );
                 }
                 DecideRegistryCommandError::Snapshot {
                     source: BuildRuleSnapshotError::Tree { diagnostics },
-                } => return super::diagnostic::Diagnostics::tree(&diagnostics, &self.keys),
+                } => {
+                    return super::diagnostic::Diagnostics::tree(
+                        &diagnostics,
+                        &self.keys,
+                        self.max_response_bytes,
+                    );
+                }
                 DecideRegistryCommandError::Snapshot {
                     source:
                         BuildRuleSnapshotError::Compile { source, .. }
@@ -348,6 +364,81 @@ mod tests {
     use super::*;
     use std::io::{Read, Seek};
     #[test]
+    fn caller_budget_rejects_mutations_before_persistence_or_publication() {
+        let mut fixture = ValidationFixture::new();
+        let before = fixture.registry.snapshots().load();
+        let mutation = RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
+            key: "user.budget".into(),
+            base_version: 0,
+            text: "format='quartz-rules/1'\n[set]\nkey='user.budget'\nkind='classification'\nname='Budget'\n".into(),
+        });
+        assert_eq!(
+            mutation
+                .clone()
+                .draft(&fixture.registry, 0)
+                .expect_err("draft budget")
+                .kind,
+            DataErrorKind::BadRequest
+        );
+        assert_eq!(
+            mutation
+                .execute(
+                    &mut fixture.registry,
+                    &mut fixture.store,
+                    UtcInstant::try_from(0).expect("UTC"),
+                    0
+                )
+                .expect_err("write budget")
+                .kind,
+            DataErrorKind::BadRequest
+        );
+        fixture.assert_unchanged(&before);
+    }
+    #[test]
+    fn caller_budget_truncates_diagnostics_at_the_encoded_byte_boundary() {
+        let diagnostic = |path: &str| domain::Diagnostic {
+            code: domain::DiagnosticCode::Target,
+            set_key: "user.budget".into(),
+            path: path.into(),
+            location: domain::SourceLocation::database(&"user.budget".parse().expect("key"), 1),
+            message: "private rule text".into(),
+        };
+        let diagnostics = [diagnostic("rule[0].目标\""), diagnostic("rule[1].target")];
+        let full = super::super::diagnostic::Diagnostics::error(
+            &diagnostics,
+            crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
+        );
+        let DataErrorKind::RuleValidationFailed {
+            diagnostics: full,
+            truncated: false,
+        } = full.kind
+        else {
+            panic!("full diagnostics");
+        };
+        let first = full.first().expect("first diagnostic");
+        let budget = crate::budget::JsonBytes::measure(&serde_json::json!({"code":"rule_validation_failed", "diagnostics":[first], "truncated":false})).expect("error JSON");
+        let bounded = super::super::diagnostic::Diagnostics::error(&diagnostics, budget);
+        let DataErrorKind::RuleValidationFailed {
+            diagnostics: bounded,
+            truncated,
+        } = bounded.kind
+        else {
+            panic!("bounded diagnostics");
+        };
+        assert!(truncated);
+        assert_eq!(bounded, vec![first.clone()]);
+        let shorter = super::super::diagnostic::Diagnostics::error(&diagnostics, budget - 1);
+        let DataErrorKind::RuleValidationFailed {
+            diagnostics: shorter,
+            truncated,
+        } = shorter.kind
+        else {
+            panic!("shorter diagnostics");
+        };
+        assert!(truncated);
+        assert!(shorter.is_empty());
+    }
+    #[test]
     fn database_diagnostics_have_no_source_coordinates() {
         let diagnostic = domain::Diagnostic {
             code: domain::DiagnosticCode::Target,
@@ -356,7 +447,10 @@ mod tests {
             location: domain::SourceLocation::database(&"user.test".parse().expect("key"), 1),
             message: "private rule text".into(),
         };
-        let error = super::super::diagnostic::Diagnostics::error(&[diagnostic]);
+        let error = super::super::diagnostic::Diagnostics::error(
+            &[diagnostic],
+            crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
+        );
         let DataErrorKind::RuleValidationFailed { diagnostics, .. } = error.kind else {
             panic!("validation error");
         };
@@ -371,10 +465,13 @@ mod tests {
             location: domain::SourceLocation::database(&"user.test".parse().expect("key"), 1),
             message: message.into(),
         };
-        let error = super::super::diagnostic::Diagnostics::error(&[
-            diagnostic(domain::UNSUPPORTED_CLASSIFICATION_FIELD),
-            diagnostic("unknown or unavailable field"),
-        ]);
+        let error = super::super::diagnostic::Diagnostics::error(
+            &[
+                diagnostic(domain::UNSUPPORTED_CLASSIFICATION_FIELD),
+                diagnostic("unknown or unavailable field"),
+            ],
+            crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
+        );
         let DataErrorKind::RuleValidationFailed { diagnostics, .. } = error.kind else {
             panic!("validation error");
         };
@@ -400,6 +497,7 @@ mod tests {
         use crate::store::rules::ExecuteRuleWritesError;
         use domain::registry::CommitRuleDecisionError;
         let targets = MutationTargets {
+            max_response_bytes: crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
             keys: vec!["user.private-marker".parse().expect("key")],
         };
         let invalid_key = || "INVALID!".parse::<domain::RuleSetKey>().expect_err("key");
@@ -667,7 +765,8 @@ mod tests {
                 .execute(
                     &mut fixture.registry,
                     &mut fixture.store,
-                    UtcInstant::try_from(0).expect("UTC")
+                    UtcInstant::try_from(0).expect("UTC"),
+                    crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
                 )
                 .expect_err("builtin remains read-only")
                 .kind,
@@ -726,7 +825,10 @@ mod tests {
             );
             let mutation = serde_json::json!({"op":"rule_sets.edit","body":{"key":"user.draft","base_version":0,"text":text}});
             let draft = ValidationFixture::draft_mutation(mutation)
-                .draft(&fixture.registry)
+                .draft(
+                    &fixture.registry,
+                    crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
+                )
                 .expect("compiled draft");
             let mut fields = domain::FieldSnapshot::default();
             fields.text.insert(
@@ -789,7 +891,10 @@ mod tests {
             let mutation = serde_json::json!({"op":op,"body":body});
             let before = fixture.registry.snapshots().load();
             let draft = ValidationFixture::draft_mutation(mutation.clone())
-                .draft(&fixture.registry)
+                .draft(
+                    &fixture.registry,
+                    crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
+                )
                 .expect("draft");
             fixture.assert_unchanged(&before);
             ValidationFixture::draft_mutation(mutation)
@@ -797,6 +902,7 @@ mod tests {
                     &mut fixture.registry,
                     &mut fixture.store,
                     UtcInstant::try_from(0).expect("UTC"),
+                    crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
                 )
                 .expect("same write");
             let committed = fixture.registry.snapshots().load();
@@ -839,7 +945,10 @@ mod tests {
                 .expect("registry");
         let mutation = serde_json::json!({"op":"rule_sets.edit","body":{"key":"user.identity","base_version":0,"text":"format='quartz-rules/1'\n[set]\nkey='user.identity'\nkind='classification'\nname='Identity'\n"}});
         let draft = ValidationFixture::draft_mutation(mutation)
-            .draft(&registry)
+            .draft(
+                &registry,
+                crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
+            )
             .expect("identity draft");
         let mut reader = fixture.store.take_query_reader();
         let completed = QueryJob::start(

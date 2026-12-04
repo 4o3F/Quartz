@@ -6,10 +6,12 @@ use quartz_domain::{
     capture::{SchedulerKind, UtcInstant},
 };
 use quartz_schema::settings::{
-    FirstDayOfWeekSetting, HourCycleSetting, PrewarmEnabled, PrewarmOnBattery, PrewarmSettings,
-    ResidentEnabled, ResidentSettings, TitleRetention, UiLanguageSetting, UiSettings,
+    FirstDayOfWeekSetting, HourCycleSetting, PrewarmSettings, ResidentSettings, TitleRetention,
+    UiLanguageSetting, UiSettings,
 };
 use serde::{Serialize, de::DeserializeOwned};
+
+mod persisted;
 
 /// Partial update of values persisted by the store.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -151,11 +153,13 @@ impl Settings<'_> {
         Ok(quartz_schema::settings::SelfregSettings {
             enabled: self.selfreg_enabled()?.into(),
             hotkey_chain: self
-                .get::<Option<quartz_schema::selfreg::ProtocolObjectId>>(
-                    SettingKey::SelfregHotkeyChain,
-                )?
-                .flatten(),
-            hotkeys: self.get(SettingKey::SelfregHotkeys)?.unwrap_or_default(),
+                .get::<Option<persisted::HotkeyChain>>(SettingKey::SelfregHotkeyChain)?
+                .flatten()
+                .map(Into::into),
+            hotkeys: self
+                .get::<persisted::HotkeyBindings>(SettingKey::SelfregHotkeys)?
+                .unwrap_or_default()
+                .into(),
             hotkey_status: Vec::new(),
         })
     }
@@ -164,12 +168,18 @@ impl Settings<'_> {
             self.put(SettingKey::SelfregEnabled, &bool::from(value))?;
         }
         if let Some(value) = &update.hotkey_chain {
-            self.put(SettingKey::SelfregHotkeyChain, value)?;
+            self.put(
+                SettingKey::SelfregHotkeyChain,
+                &value.clone().map(persisted::HotkeyChain::from),
+            )?;
         }
         if let Some(value) = update.hotkeys {
             let mut bindings = self.selfreg()?.hotkeys;
             bindings.update(value);
-            self.put(SettingKey::SelfregHotkeys, &bindings)?;
+            self.put(
+                SettingKey::SelfregHotkeys,
+                &persisted::HotkeyBindings::from(bindings),
+            )?;
         }
         Ok(())
     }
@@ -287,14 +297,18 @@ impl Settings<'_> {
     }
     pub(super) fn title_retention(&mut self) -> Result<TitleRetention, AccessSettingError> {
         Ok(self
-            .get::<TitleRetention>(SettingKey::CaptureTitleRetention)?
-            .unwrap_or_default())
+            .get::<persisted::TitleRetention>(SettingKey::CaptureTitleRetention)?
+            .unwrap_or_default()
+            .into())
     }
     pub(super) fn put_title_retention(
         &mut self,
         value: TitleRetention,
     ) -> Result<(), AccessSettingError> {
-        self.put(SettingKey::CaptureTitleRetention, &value)
+        self.put(
+            SettingKey::CaptureTitleRetention,
+            &persisted::TitleRetention::from(value),
+        )
     }
     fn recover_capture_value<T: DeserializeOwned + Serialize + Default>(
         &mut self,
@@ -313,30 +327,36 @@ impl Settings<'_> {
         &mut self,
     ) -> Result<FirstDayOfWeekSetting, AccessSettingError> {
         Ok(self
-            .get::<FirstDayOfWeekSetting>(SettingKey::UiFirstDayOfWeek)?
-            .unwrap_or_default())
+            .get::<persisted::FirstDayOfWeekSetting>(SettingKey::UiFirstDayOfWeek)?
+            .unwrap_or_default()
+            .into())
     }
     pub(super) fn ui(&mut self) -> Result<UiSettings, AccessSettingError> {
         Ok(UiSettings {
             resident: ResidentSettings {
                 enabled: self
-                    .get::<ResidentEnabled>(SettingKey::UiResidentEnabled)?
-                    .unwrap_or_default(),
+                    .get::<persisted::ResidentEnabled>(SettingKey::UiResidentEnabled)?
+                    .unwrap_or_default()
+                    .into(),
             },
             prewarm: PrewarmSettings {
                 enabled: self
-                    .get::<PrewarmEnabled>(SettingKey::UiPrewarmEnabled)?
-                    .unwrap_or_default(),
+                    .get::<persisted::PrewarmEnabled>(SettingKey::UiPrewarmEnabled)?
+                    .unwrap_or_default()
+                    .into(),
                 on_battery: self
-                    .get::<PrewarmOnBattery>(SettingKey::UiPrewarmOnBattery)?
-                    .unwrap_or_default(),
+                    .get::<persisted::PrewarmOnBattery>(SettingKey::UiPrewarmOnBattery)?
+                    .unwrap_or_default()
+                    .into(),
             },
             language: self
-                .get::<UiLanguageSetting>(SettingKey::UiLanguage)?
-                .unwrap_or_default(),
+                .get::<persisted::UiLanguageSetting>(SettingKey::UiLanguage)?
+                .unwrap_or_default()
+                .into(),
             hour_cycle: self
-                .get::<HourCycleSetting>(SettingKey::UiHourCycle)?
-                .unwrap_or_default(),
+                .get::<persisted::HourCycleSetting>(SettingKey::UiHourCycle)?
+                .unwrap_or_default()
+                .into(),
             first_day_of_week: self.first_day_of_week()?,
         })
     }
@@ -358,24 +378,42 @@ impl Settings<'_> {
         request: &SettingsPatch,
     ) -> Result<UiSettings, AccessSettingError> {
         if let Some(value) = request.resident.and_then(|resident| resident.enabled) {
-            self.put(SettingKey::UiResidentEnabled, &value)?;
+            self.put(
+                SettingKey::UiResidentEnabled,
+                &persisted::ResidentEnabled::from(value),
+            )?;
         }
         if let Some(prewarm) = request.prewarm {
             if let Some(value) = prewarm.enabled {
-                self.put(SettingKey::UiPrewarmEnabled, &value)?;
+                self.put(
+                    SettingKey::UiPrewarmEnabled,
+                    &persisted::PrewarmEnabled::from(value),
+                )?;
             }
             if let Some(value) = prewarm.on_battery {
-                self.put(SettingKey::UiPrewarmOnBattery, &value)?;
+                self.put(
+                    SettingKey::UiPrewarmOnBattery,
+                    &persisted::PrewarmOnBattery::from(value),
+                )?;
             }
         }
         if let Some(value) = request.language {
-            self.put(SettingKey::UiLanguage, &value)?;
+            self.put(
+                SettingKey::UiLanguage,
+                &persisted::UiLanguageSetting::from(value),
+            )?;
         }
         if let Some(value) = request.hour_cycle {
-            self.put(SettingKey::UiHourCycle, &value)?;
+            self.put(
+                SettingKey::UiHourCycle,
+                &persisted::HourCycleSetting::from(value),
+            )?;
         }
         if let Some(value) = request.first_day_of_week {
-            self.put(SettingKey::UiFirstDayOfWeek, &value)?;
+            self.put(
+                SettingKey::UiFirstDayOfWeek,
+                &persisted::FirstDayOfWeekSetting::from(value),
+            )?;
         }
         self.ui()
     }
@@ -434,7 +472,9 @@ impl Store {
     pub fn recover_title_retention(&mut self) -> Result<TitleRetention, AccessSettingError> {
         self.write(|tx| {
             let mut settings = Settings::new(tx.connection);
-            settings.recover_capture_value::<TitleRetention>(SettingKey::CaptureTitleRetention)?;
+            settings.recover_capture_value::<persisted::TitleRetention>(
+                SettingKey::CaptureTitleRetention,
+            )?;
             settings.title_retention()
         })
     }
@@ -486,12 +526,16 @@ impl Store {
     pub fn recover_ui_settings(&mut self) -> Result<UiSettings, AccessSettingError> {
         self.write(|tx| {
             let mut settings = Settings::new(tx.connection);
-            settings.recover_ui_value::<ResidentEnabled>(SettingKey::UiResidentEnabled)?;
-            settings.recover_ui_value::<PrewarmEnabled>(SettingKey::UiPrewarmEnabled)?;
-            settings.recover_ui_value::<PrewarmOnBattery>(SettingKey::UiPrewarmOnBattery)?;
-            settings.recover_ui_value::<UiLanguageSetting>(SettingKey::UiLanguage)?;
-            settings.recover_ui_value::<HourCycleSetting>(SettingKey::UiHourCycle)?;
-            settings.recover_ui_value::<FirstDayOfWeekSetting>(SettingKey::UiFirstDayOfWeek)?;
+            settings
+                .recover_ui_value::<persisted::ResidentEnabled>(SettingKey::UiResidentEnabled)?;
+            settings.recover_ui_value::<persisted::PrewarmEnabled>(SettingKey::UiPrewarmEnabled)?;
+            settings
+                .recover_ui_value::<persisted::PrewarmOnBattery>(SettingKey::UiPrewarmOnBattery)?;
+            settings.recover_ui_value::<persisted::UiLanguageSetting>(SettingKey::UiLanguage)?;
+            settings.recover_ui_value::<persisted::HourCycleSetting>(SettingKey::UiHourCycle)?;
+            settings.recover_ui_value::<persisted::FirstDayOfWeekSetting>(
+                SettingKey::UiFirstDayOfWeek,
+            )?;
             settings.ui()
         })
     }
@@ -525,6 +569,7 @@ impl std::fmt::Debug for Settings<'_> {
 mod tests {
     use super::*;
     use crate::data_directory::DataDirectory;
+    use quartz_schema::settings::{PrewarmEnabled, PrewarmOnBattery, ResidentEnabled};
 
     #[test]
     fn typed_values_round_trip_for_every_active_key() {

@@ -13,21 +13,31 @@ enum DiagnosticLocations<'keys> {
     Submitted(&'keys [domain::RuleSetKey]),
 }
 impl Diagnostics {
-    pub(super) fn error(diagnostics: &[domain::Diagnostic]) -> DataError {
-        Self::bounded(diagnostics, DiagnosticLocations::Text)
+    pub(super) fn error(
+        diagnostics: &[domain::Diagnostic],
+        max_response_bytes: usize,
+    ) -> DataError {
+        Self::bounded(diagnostics, DiagnosticLocations::Text, max_response_bytes)
     }
     pub(super) fn tree(
         diagnostics: &[domain::Diagnostic],
         keys: &[domain::RuleSetKey],
+        max_response_bytes: usize,
     ) -> DataError {
-        Self::bounded(diagnostics, DiagnosticLocations::Submitted(keys))
+        Self::bounded(
+            diagnostics,
+            DiagnosticLocations::Submitted(keys),
+            max_response_bytes,
+        )
     }
     fn bounded(
         diagnostics: &[domain::Diagnostic],
         locations: DiagnosticLocations<'_>,
+        max_response_bytes: usize,
     ) -> DataError {
-        let mut remaining = super::MAX_RULE_RESPONSE_BYTES
-            - b"{\"code\":\"rule_validation_failed\",\"diagnostics\":[],\"truncated\":false}".len();
+        let mut remaining = max_response_bytes.saturating_sub(
+            b"{\"code\":\"rule_validation_failed\",\"diagnostics\":[],\"truncated\":false}".len(),
+        );
         let mut items = Vec::new();
         for diagnostic in diagnostics.iter().take(wire::rules::MAX_RULE_DIAGNOSTICS) {
             let item = wire::rules::RuleDiagnostic {

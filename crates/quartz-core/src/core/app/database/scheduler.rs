@@ -305,7 +305,7 @@ impl DatabaseLoop {
                 let _ = reply.send(
                     request
                         .execute(
-                            crate::QUERY_LIMITS.max_response_bytes,
+                            crate::QUERY_LIMITS,
                             &mut self.store,
                             &self.registry,
                             settings,

@@ -161,6 +161,29 @@ impl Fixture {
 }
 
 #[test]
+fn preview_uses_the_supplied_rule_budget_and_returns_its_reader() {
+    let mut fixture = Fixture::new(0);
+    fixture.limits.max_rule_response_bytes = 0;
+    let text = Fixture::text("classification", Fixture::classification());
+    let body = fixture.edit_body(&text);
+    assert!(matches!(
+        fixture.run(body),
+        Err(RunQueryError::RejectQueryError {
+            error: DataError {
+                kind: DataErrorKind::BadRequest,
+                ..
+            }
+        })
+    ));
+    let reader = fixture
+        .facts
+        .store
+        .take_query_reader()
+        .expect("returned reader");
+    fixture.facts.store.return_query_reader(reader);
+}
+
+#[test]
 fn production_and_draft_totals_equal_query_day() {
     let mut fixture = Fixture::new(4);
     fixture.facts.mask_idle(1000, 2000);
@@ -183,7 +206,7 @@ fn production_and_draft_totals_equal_query_day() {
     let draft = preview_request(body.clone())
         .expect("decode")
         .mutation
-        .draft(&fixture.registry)
+        .draft(&fixture.registry, fixture.limits.max_rule_response_bytes)
         .expect("draft");
     let before_day = fixture.day_with_rules(fixture.registry.snapshots().load());
     let after_day = fixture.day_with_rules(draft);
@@ -295,7 +318,7 @@ fn website_rule_addition_shares_boundaries_with_a_domainless_before_snapshot() {
     let after = preview_request(body.clone())
         .expect("request")
         .mutation
-        .draft(&fixture.registry)
+        .draft(&fixture.registry, fixture.limits.max_rule_response_bytes)
         .expect("draft");
     assert!(
         !before
@@ -375,7 +398,7 @@ fn website_rule_disable_and_delete_read_the_before_only_domain_dependency() {
         let after = preview_request(body.clone())
             .expect("request")
             .mutation
-            .draft(&fixture.registry)
+            .draft(&fixture.registry, fixture.limits.max_rule_response_bytes)
             .expect("draft");
         assert!(
             before

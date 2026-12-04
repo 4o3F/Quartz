@@ -64,6 +64,7 @@ const MAX_DOCUMENT_REFERENCE_MS: i64 =
 pub struct QueryLimits {
     /// Encoded JSON body budget; callers must allow enough bytes for fixed response fields.
     pub max_response_bytes: usize,
+    pub max_rule_response_bytes: usize,
     /// Maximum encoded document reference accepted as query input.
     pub max_document_reference_bytes: usize,
 }

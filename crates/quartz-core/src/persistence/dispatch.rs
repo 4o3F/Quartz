@@ -119,7 +119,13 @@ impl WriteRequest {
         let result = match self {
             Self::Rules(request) => {
                 return request
-                    .execute(registry, store, now)
+                    .0
+                    .execute(
+                        registry,
+                        store,
+                        now,
+                        quartz_protocol::MAX_RULE_RESPONSE_BYTES,
+                    )
                     .map(WriteResponse::Rules)
                     .map_err(crate::persistence::data_error::data_error);
             }
@@ -235,10 +241,36 @@ fn annotation_write_error(error: ExecuteAnnotationWritesError) -> ProtocolError 
 /// Limits pending user writes independently of capture persistence and queries.
 pub const WRITE_CHANNEL_CAPACITY: usize = 8;
 
+pub struct RuleWrite(quartz_data::rules::write::RuleMutation);
+impl From<quartz_data::rules::write::RuleMutation> for RuleWrite {
+    fn from(value: quartz_data::rules::write::RuleMutation) -> Self {
+        Self(value)
+    }
+}
+impl RuleWrite {
+    fn op(&self) -> quartz_protocol::Op {
+        use quartz_data::rules::write::RuleMutation;
+        use quartz_protocol::Op;
+        match &self.0 {
+            RuleMutation::Edit(_) => Op::RuleSetsEdit,
+            RuleMutation::Import(_) => Op::RulesTextImport,
+            RuleMutation::SetEnabled(_) => Op::RuleSetsSetEnabled,
+            RuleMutation::Delete(_) => Op::RuleSetsDelete,
+        }
+    }
+}
+impl std::fmt::Debug for RuleWrite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RuleMutation")
+            .field("operation", &self.op().name().unwrap_or_default())
+            .finish_non_exhaustive()
+    }
+}
+
 /// User writes executed serially by the database loop after capture commits.
 #[derive(Debug)]
 pub enum WriteRequest {
-    Rules(quartz_data::rules::write::RuleMutation),
+    Rules(RuleWrite),
     SettingsSet(quartz_schema::settings::SettingsSetRequest),
     Annotations(AnnotationWrite),
     Categories(CategoryMutation),
@@ -483,6 +515,39 @@ fn settings_patch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rule_write_debug_preserves_operation_context_and_redacts_text() {
+        for (op, name, body) in [
+            (
+                quartz_protocol::Op::RuleSetsEdit,
+                "rule_sets.edit",
+                serde_json::json!({"key":"user.private-marker","base_version":0,"text":"private rule text"}),
+            ),
+            (
+                quartz_protocol::Op::RulesTextImport,
+                "rules_text.import",
+                serde_json::json!({"key":"user.private-marker","base_version":0,"text":"private rule text"}),
+            ),
+            (
+                quartz_protocol::Op::RuleSetsSetEnabled,
+                "rule_sets.set_enabled",
+                serde_json::json!({"key":"user.private-marker","base_version":1,"enabled":false}),
+            ),
+            (
+                quartz_protocol::Op::RuleSetsDelete,
+                "rule_sets.delete",
+                serde_json::json!({"key":"user.private-marker","base_version":1}),
+            ),
+        ] {
+            let request = crate::ipc::test_support::write(op, body).expect("rule write");
+            assert_eq!(
+                format!("{request:?}"),
+                format!("Rules(RuleMutation {{ operation: {name:?}, .. }})")
+            );
+        }
+    }
+
     #[test]
     fn settings_patch_preserves_nested_updates_and_explicit_clears() {
         let request = serde_json::from_value(serde_json::json!({
@@ -687,7 +752,7 @@ mod tests {
             let _ = sender.send(
                 request
                     .execute(
-                        crate::QUERY_LIMITS.max_response_bytes,
+                        crate::QUERY_LIMITS,
                         &mut store,
                         &registry,
                         settings.map(|inputs| inputs.into_context(Vec::new())),

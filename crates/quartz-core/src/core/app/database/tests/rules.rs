@@ -206,8 +206,7 @@ fn classification_commits_publish_once_and_toggle_effective_subtrees() {
 
 #[test]
 fn invalid_rule_text_returns_bounded_structured_diagnostics_without_publishing() {
-    use quartz_data::rules::MAX_RULE_RESPONSE_BYTES;
-    use quartz_protocol::{ErrorKind, Op};
+    use quartz_protocol::{ErrorKind, MAX_RULE_RESPONSE_BYTES, Op};
     use quartz_schema::rules::MAX_RULE_DIAGNOSTICS;
     let mut fixture = Fixture::new();
     let snapshot = fixture.database.registry.snapshots().load();

@@ -563,7 +563,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
     quartz_data::rules::write::RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
         key: "user.policy".to_owned(), base_version: 0,
         text: "format='quartz-rules/1'\n[set]\nkey='user.policy'\nkind='policy_check'\nname='First activity'\n[[rule]]\nid='first'\nlabel='First activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:00'}\n".to_owned(),
-    }).execute(&mut initial.rules, &mut initial.store, quartz_domain::capture::UtcInstant::try_from(0).expect("clock")).expect("check rule");
+    }).execute(&mut initial.rules, &mut initial.store, quartz_domain::capture::UtcInstant::try_from(0).expect("clock"), quartz_protocol::MAX_RULE_RESPONSE_BYTES).expect("check rule");
     let data = Arc::new(Mutex::new(initial));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("policy-automatic".to_owned()));

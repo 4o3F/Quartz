@@ -514,6 +514,7 @@ fn text_exports_preserve_saved_headers_and_overlays_after_reopening() {
             text: first.text.clone(),
         },
         &fixture.shell,
+        crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
     )
     .expect("contextual export validation");
     assert!(response.valid);

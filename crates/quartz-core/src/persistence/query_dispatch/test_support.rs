@@ -53,7 +53,7 @@ impl TestDatabase {
                         Err(_) => return,
                     },
                     recv(channel.receiver) -> query => match query {
-                        Ok(QueryCommand::Read {request, settings, reply}) => { let _ = reply.send(request.execute(crate::QUERY_LIMITS.max_response_bytes, &mut fixture.store, &registry, settings.map(|inputs| inputs.into_context(Vec::new()))).map_err(crate::persistence::data_error::data_error)); }
+                        Ok(QueryCommand::Read {request, settings, reply}) => { let _ = reply.send(request.execute(crate::QUERY_LIMITS, &mut fixture.store, &registry, settings.map(|inputs| inputs.into_context(Vec::new()))).map_err(crate::persistence::data_error::data_error)); }
                         Ok(QueryCommand::Selfreg {..}) => panic!("selfreg reads require the selfreg runtime"),
                         Ok(QueryCommand::Run(work)) => {
                             let mut runner = crate::persistence::query_runner::QueryRunner::default();

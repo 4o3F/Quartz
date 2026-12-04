@@ -7,5 +7,6 @@ const QUERY_ENVELOPE_RESERVE_BYTES: usize = 256;
 /// Query limits shared by production callers and development tools.
 pub const QUERY_LIMITS: QueryLimits = QueryLimits {
     max_response_bytes: quartz_protocol::MAX_FRAME_LEN - QUERY_ENVELOPE_RESERVE_BYTES,
+    max_rule_response_bytes: quartz_protocol::MAX_RULE_RESPONSE_BYTES,
     max_document_reference_bytes: quartz_protocol::MAX_FRAME_LEN,
 };

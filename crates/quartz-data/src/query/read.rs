@@ -37,7 +37,7 @@ pub enum ReadResponse {
 impl ReadRequest {
     pub fn execute(
         self,
-        max_response_bytes: usize,
+        limits: super::QueryLimits,
         store: &mut Store,
         registry: &RegistryShell,
         settings: Option<SettingsReadContext>,
@@ -64,7 +64,7 @@ impl ReadRequest {
                 let mut reader = store
                     .take_query_reader()
                     .ok_or_else(|| DataError::new(DataErrorKind::Internal))?;
-                let result = list_categories(max_response_bytes, &mut reader, request)
+                let result = list_categories(limits.max_response_bytes, &mut reader, request)
                     .map(ReadResponse::Categories);
                 store.return_query_reader(reader);
                 result
@@ -73,10 +73,12 @@ impl ReadRequest {
                 .data_info()
                 .map(ReadResponse::DataInfo)
                 .map_err(|error| WriteFailure::data_info(&error).into_data_error()),
-            Self::RuleValidation(request) => {
-                crate::rules::write::RuleMutation::validate(request, registry)
-                    .map(ReadResponse::RuleValidation)
-            }
+            Self::RuleValidation(request) => crate::rules::write::RuleMutation::validate(
+                request,
+                registry,
+                limits.max_rule_response_bytes,
+            )
+            .map(ReadResponse::RuleValidation),
         }
     }
 }
@@ -123,6 +125,33 @@ mod tests {
     };
 
     #[test]
+    fn rule_validation_uses_the_supplied_rule_budget() {
+        let mut fixture = crate::store::query::test_support::QueryFixture::new(0);
+        let registry = RegistryShell::open(
+            &mut fixture.store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("registry");
+        let result = ReadRequest::RuleValidation(wire::rules::RulesTextValidateRequest {
+            key: "user.budget".into(),
+            base_version: 0,
+            text: "invalid TOML".into(),
+        })
+        .execute(
+            super::super::QueryLimits {
+                max_rule_response_bytes: 0,
+                ..crate::store::test_support::QUERY_LIMITS
+            },
+            &mut fixture.store,
+            &registry,
+            None,
+        );
+        assert_eq!(
+            result.expect_err("rule budget").kind,
+            DataErrorKind::BadRequest
+        );
+    }
+    #[test]
     fn settings_get_returns_reader_after_corrupt_settings_without_repairing_them() {
         let directory = tempfile::tempdir().expect("settings database");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
@@ -149,7 +178,7 @@ mod tests {
             assert_eq!(
                 ReadRequest::SettingsGet
                     .execute(
-                        crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+                        crate::store::test_support::QUERY_LIMITS,
                         &mut store,
                         &registry,
                         Some(context.clone())
@@ -169,7 +198,7 @@ mod tests {
         assert!(
             matches!(
                 ReadRequest::SettingsGet.execute(
-                    crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+                    crate::store::test_support::QUERY_LIMITS,
                     &mut store,
                     &registry,
                     Some(context)
@@ -194,7 +223,7 @@ mod tests {
         };
         let full = request()
             .execute(
-                crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+                crate::store::test_support::QUERY_LIMITS,
                 &mut fixture.store,
                 &registry,
                 None,
@@ -202,7 +231,15 @@ mod tests {
             .expect("category listing");
         let budget = crate::budget::JsonBytes::measure(&full).expect("category JSON") - 1;
         let bounded = request()
-            .execute(budget, &mut fixture.store, &registry, None)
+            .execute(
+                super::super::QueryLimits {
+                    max_response_bytes: budget,
+                    ..crate::store::test_support::QUERY_LIMITS
+                },
+                &mut fixture.store,
+                &registry,
+                None,
+            )
             .expect("bounded categories");
         assert!(crate::budget::JsonBytes::measure(&bounded).expect("bounded JSON") <= budget);
         let (ReadResponse::Categories(full), ReadResponse::Categories(bounded)) = (full, bounded)

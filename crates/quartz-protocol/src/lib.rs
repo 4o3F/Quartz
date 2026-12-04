@@ -3,6 +3,9 @@
 /// Maximum outstanding requests per connection, shared by the core and browser host (04 §2).
 pub const MAX_IN_FLIGHT_REQUESTS: usize = 64;
 
+/// Maximum encoded JSON bytes for rule diagnostics and mutation responses (200 KiB, 04 §6.3.1, §6.3.3).
+pub const MAX_RULE_RESPONSE_BYTES: usize = 200 * 1024;
+
 pub mod client_request;
 mod envelope;
 mod error;

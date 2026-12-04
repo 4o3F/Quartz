@@ -241,27 +241,28 @@ pub(super) fn request(request: Request, role: Role, status: &CoreStatusResponse)
         }
         Op::RulesTextImport => Action::Write {
             id,
-            request: WriteRequest::Rules(RuleMutation::Import(decode!(
-                quartz_schema::rules::RuleSetsEditRequest
-            ))),
+            request: WriteRequest::Rules(
+                RuleMutation::Import(decode!(quartz_schema::rules::RuleSetsEditRequest)).into(),
+            ),
         },
         Op::RuleSetsEdit => Action::Write {
             id,
-            request: WriteRequest::Rules(RuleMutation::Edit(decode!(
-                quartz_schema::rules::RuleSetsEditRequest
-            ))),
+            request: WriteRequest::Rules(
+                RuleMutation::Edit(decode!(quartz_schema::rules::RuleSetsEditRequest)).into(),
+            ),
         },
         Op::RuleSetsSetEnabled => Action::Write {
             id,
-            request: WriteRequest::Rules(RuleMutation::SetEnabled(decode!(
-                quartz_schema::rules::RuleSetsSetEnabledRequest
-            ))),
+            request: WriteRequest::Rules(
+                RuleMutation::SetEnabled(decode!(quartz_schema::rules::RuleSetsSetEnabledRequest))
+                    .into(),
+            ),
         },
         Op::RuleSetsDelete => Action::Write {
             id,
-            request: WriteRequest::Rules(RuleMutation::Delete(decode!(
-                quartz_schema::rules::RuleSetsDeleteRequest
-            ))),
+            request: WriteRequest::Rules(
+                RuleMutation::Delete(decode!(quartz_schema::rules::RuleSetsDeleteRequest)).into(),
+            ),
         },
         Op::CategoriesCreate => Action::Write {
             id,
