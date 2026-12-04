@@ -124,8 +124,12 @@ impl QueryRunner {
             return Ok(());
         }
         let command = match command {
-            QueryCommand::Read { request, reply } => {
-                let _ = reply.send(request.execute(store, registry));
+            QueryCommand::Read {
+                request,
+                settings,
+                reply,
+            } => {
+                let _ = reply.send(request.execute(store, registry, settings));
                 return Ok(());
             }
             command => command,

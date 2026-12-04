@@ -220,10 +220,18 @@ impl DatabaseLoop {
             }
         }
     }
-    fn query_command(
+    pub(super) fn query_command(
         &mut self,
         command: crate::query::dispatch::QueryCommand,
     ) -> Result<(), RunDatabaseLoopError> {
+        let mut command = command;
+        if let crate::query::dispatch::QueryCommand::Read {
+            settings: Some(settings),
+            ..
+        } = &mut command
+        {
+            settings.hotkey_status = self.selfreg.hotkey_status();
+        }
         self.runner
             .start(&mut self.store, command, &self.registry, || {
                 (self.locale)()

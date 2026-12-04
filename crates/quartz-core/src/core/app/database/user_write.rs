@@ -23,7 +23,7 @@ impl WriteEffects {
     fn for_request(request: &crate::persistence::dispatch::WriteRequest) -> Self {
         use crate::persistence::{data::DataRequest, dispatch::WriteRequest};
         match request {
-            WriteRequest::SettingsGet | WriteRequest::RegisterBrowserStream(_) => Self::None,
+            WriteRequest::RegisterBrowserStream(_) => Self::None,
             WriteRequest::SettingsSet(update) => {
                 if update.title_retention.is_some_and(|retention| {
                     retention != quartz_protocol::settings::TitleRetention::Forever

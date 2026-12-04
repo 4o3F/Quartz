@@ -7,9 +7,18 @@ use crate::{
 use quartz_domain::categories::{self as domain, CategoryArchiveState, IncludeArchivedCategories};
 use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
 
+/// System defaults, autostart state, and current hotkey registration for a settings read.
+#[derive(Debug, Clone)]
+pub struct SettingsReadContext {
+    pub system: wire::settings::EffectiveUiSettings,
+    pub autostart: wire::settings::AutostartEnabled,
+    pub hotkey_status: Vec<wire::settings::HotkeyRegistration>,
+}
+
 /// Read-only IPC work admitted through the existing query channel.
 #[derive(Debug)]
 pub enum ReadRequest {
+    SettingsGet,
     Categories(wire::categories::CategoriesListRequest),
     DataInfo,
     RuleValidation(wire::rules::RulesTextValidateRequest),
@@ -18,6 +27,7 @@ pub enum ReadRequest {
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
 pub enum ReadResponse {
+    Settings(wire::settings::SettingsResponse),
     Categories(wire::categories::CategoriesListResponse),
     DataInfo(wire::data::DataInfoResponse),
     RuleValidation(wire::rules::RulesTextValidateResponse),
@@ -25,6 +35,10 @@ pub enum ReadResponse {
 impl ReadRequest {
     pub fn decode(op: wire::Op, body: serde_json::Value) -> Result<Self, serde_json::Error> {
         match op {
+            wire::Op::SettingsGet => {
+                serde_json::from_value::<wire::settings::SettingsGetRequest>(body)
+                    .map(|_| Self::SettingsGet)
+            }
             wire::Op::CategoriesList => serde_json::from_value(body).map(Self::Categories),
             wire::Op::RulesTextValidate => serde_json::from_value(body).map(Self::RuleValidation),
             wire::Op::DataInfo => {
@@ -37,8 +51,26 @@ impl ReadRequest {
         self,
         store: &mut Store,
         registry: &RegistryShell,
+        settings: Option<SettingsReadContext>,
     ) -> Result<ReadResponse, ProtocolError> {
         match self {
+            Self::SettingsGet => {
+                let context = settings.ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
+                let mut reader = store
+                    .take_query_reader()
+                    .ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
+                let result = reader
+                    .settings_response(context.system, context.autostart)
+                    .map(|mut response| {
+                        if let Some(selfreg) = &mut response.selfreg {
+                            selfreg.hotkey_status = context.hotkey_status;
+                        }
+                        ReadResponse::Settings(response)
+                    })
+                    .map_err(|error| WriteFailure::setting(&error).into_protocol_error());
+                store.return_query_reader(reader);
+                result
+            }
             Self::Categories(request) => {
                 let mut reader = store
                     .take_query_reader()
@@ -140,4 +172,61 @@ fn list_categories(
         |r| r.truncated = true,
     )
     .map_err(|_| ProtocolError::new(ErrorKind::Internal))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        data_directory::DataDirectory,
+        store::settings::{SettingKey, Settings},
+    };
+
+    #[test]
+    fn settings_get_returns_reader_after_corrupt_settings_without_repairing_them() {
+        let directory = tempfile::tempdir().expect("settings database");
+        let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        store.seed_categories().expect("builtin categories");
+        let registry = RegistryShell::open(
+            &mut store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("registry");
+        let context = SettingsReadContext {
+            system: wire::settings::EffectiveUiSettings {
+                resident: Default::default(),
+                prewarm: Default::default(),
+                ui_language: wire::state::UiLanguage::English,
+                locale: None,
+            },
+            autostart: Default::default(),
+            hotkey_status: Vec::new(),
+        };
+        Settings::new(&mut store.writer)
+            .corrupt(SettingKey::UiLanguage, "invalid")
+            .expect("corrupt settings");
+        for _ in 0..2 {
+            assert_eq!(
+                ReadRequest::SettingsGet
+                    .execute(&mut store, &registry, Some(context.clone()))
+                    .expect_err("invalid stored setting")
+                    .kind,
+                ErrorKind::Internal
+            );
+            let reader = store
+                .take_query_reader()
+                .expect("failed read returns the reader");
+            store.return_query_reader(reader);
+        }
+        Settings::new(&mut store.writer)
+            .corrupt(SettingKey::UiLanguage, r#""en""#)
+            .expect("restore valid settings");
+        assert!(
+            matches!(
+                ReadRequest::SettingsGet.execute(&mut store, &registry, Some(context)),
+                Ok(ReadResponse::Settings(_))
+            ),
+            "the reader remains usable after failure"
+        );
+    }
 }

@@ -15,6 +15,7 @@ pub enum QueryCommand {
     },
     Read {
         request: super::read::ReadRequest,
+        settings: Option<super::read::SettingsReadContext>,
         reply: oneshot::Sender<Result<super::read::ReadResponse, ProtocolError>>,
     },
     Preview {
@@ -41,9 +42,13 @@ impl QueryCommand {
         }
     }
 }
-#[derive(Debug, Clone)]
+type SettingsReader = std::sync::Arc<
+    dyn Fn() -> Result<super::read::SettingsReadContext, ProtocolError> + Send + Sync,
+>;
+#[derive(Clone)]
 pub struct QueryPort {
     sender: Sender<QueryCommand>,
+    settings: Option<SettingsReader>,
 }
 #[derive(Debug)]
 pub struct QueryChannel {
@@ -54,7 +59,10 @@ impl QueryChannel {
     pub fn new() -> Self {
         let (sender, receiver) = bounded(QUERY_CHANNEL_CAPACITY);
         Self {
-            port: QueryPort { sender },
+            port: QueryPort {
+                sender,
+                settings: None,
+            },
             receiver,
         }
     }
@@ -75,7 +83,26 @@ impl RuleReadReply {
             .map_err(|_| ProtocolError::new(ErrorKind::Internal))?
     }
 }
+impl std::fmt::Debug for QueryPort {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QueryPort")
+            .field("sender", &self.sender)
+            .finish_non_exhaustive()
+    }
+}
 impl QueryPort {
+    /// Supplies platform values for settings reads without adding a platform dependency.
+    pub fn with_settings_reader(
+        mut self,
+        read: impl Fn() -> Result<super::read::SettingsReadContext, ProtocolError>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.settings = Some(std::sync::Arc::new(read));
+        self
+    }
+
     pub fn submit_selfreg(
         &self,
         request: super::selfreg_reads::ReadRequest,
@@ -94,7 +121,23 @@ impl QueryPort {
     ) -> Result<oneshot::Receiver<Result<super::read::ReadResponse, ProtocolError>>, ProtocolError>
     {
         let (reply, received) = oneshot::channel();
-        self.send(QueryCommand::Read { request, reply })?;
+        let settings = if matches!(request, super::read::ReadRequest::SettingsGet) {
+            if self.sender.is_full() {
+                return Err(ProtocolError::new(ErrorKind::Busy));
+            }
+            let read = self
+                .settings
+                .as_ref()
+                .ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
+            Some(read()?)
+        } else {
+            None
+        };
+        self.send(QueryCommand::Read {
+            request,
+            settings,
+            reply,
+        })?;
         Ok(received)
     }
 

@@ -1,5 +1,5 @@
 //! Typed JSON access to configuration and persisted scheduler deadlines.
-use super::{Store, schema::settings, versions::BumpVersionError};
+use super::{ReadOnlyStore, Store, schema::settings, versions::BumpVersionError};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl, SqliteConnection};
 use quartz_domain::{
     calendar::DayStartOffset,
@@ -104,12 +104,6 @@ impl From<diesel::result::Error> for AccessSettingError {
 pub enum RetentionChange {
     Unchanged,
     Changed,
-}
-/// Stored UI preferences together with the capture title retention policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StoredAppSettings {
-    pub ui: UiSettings,
-    pub title_retention: TitleRetention,
 }
 /// Committed settings values returned by `Store::update_settings`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -385,6 +379,29 @@ impl Settings<'_> {
             .get_result(self.connection)
     }
 }
+impl ReadOnlyStore {
+    /// Reads persisted settings through the read-only connection and resolves UI defaults.
+    ///
+    /// # Errors
+    /// Returns an error if a stored setting cannot be read or decoded.
+    pub fn settings_response(
+        &mut self,
+        system: quartz_protocol::settings::EffectiveUiSettings,
+        autostart: quartz_protocol::settings::AutostartEnabled,
+    ) -> Result<quartz_protocol::settings::SettingsResponse, AccessSettingError> {
+        let mut settings = Settings::new(&mut self.connection);
+        let ui = settings.ui()?;
+        let title_retention = settings.title_retention()?;
+        Ok(quartz_protocol::settings::SettingsResponse {
+            selfreg: Some(settings.selfreg()?),
+            ui,
+            effective: ui.resolve(system),
+            autostart,
+            title_retention,
+        })
+    }
+}
+
 impl Store {
     #[cfg(any(test, feature = "test-support"))]
     pub fn test_day_offset_write(
@@ -401,13 +418,6 @@ impl Store {
     }
     pub fn title_retention(&mut self) -> Result<TitleRetention, AccessSettingError> {
         Settings::new(&mut self.writer).title_retention()
-    }
-    pub fn app_settings(&mut self) -> Result<StoredAppSettings, AccessSettingError> {
-        let mut settings = Settings::new(&mut self.writer);
-        Ok(StoredAppSettings {
-            ui: settings.ui()?,
-            title_retention: settings.title_retention()?,
-        })
     }
     pub fn recover_title_retention(&mut self) -> Result<TitleRetention, AccessSettingError> {
         self.write(|tx| {
@@ -606,6 +616,50 @@ mod tests {
                 .contains(SettingKey::RemovedPrivacyContextDeadline)
                 .expect("presence without decoding")
         );
+    }
+
+    #[test]
+    fn settings_response_reads_committed_values_from_read_only_connection() {
+        use diesel::connection::SimpleConnection;
+        use quartz_protocol::{
+            settings::{AutostartEnabled, EffectiveUiSettings},
+            state::UiLanguage,
+        };
+        let directory = tempfile::tempdir().expect("settings database");
+        let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        store
+            .update_settings(SettingsSetRequest {
+                language: Some(UiLanguageSetting::En),
+                title_retention: Some(TitleRetention::Forever),
+                ..Default::default()
+            })
+            .expect("committed settings");
+        let system = EffectiveUiSettings {
+            resident: Default::default(),
+            prewarm: Default::default(),
+            ui_language: UiLanguage::SimplifiedChinese,
+            locale: None,
+        };
+        let mut reader = store.take_query_reader().expect("read-only connection");
+        store
+            .writer
+            .batch_execute(
+                r#"BEGIN; UPDATE settings SET value = '"zh-CN"' WHERE key = 'ui.language';"#,
+            )
+            .expect("uncommitted writer update");
+        let response = reader
+            .settings_response(system, AutostartEnabled::Enabled)
+            .expect("read committed settings");
+        assert_eq!(response.ui.language, UiLanguageSetting::En);
+        assert_eq!(response.effective.ui_language, UiLanguage::English);
+        assert_eq!(response.title_retention, TitleRetention::Forever);
+        assert_eq!(response.autostart, AutostartEnabled::Enabled);
+        assert!(response.selfreg.is_some());
+        store
+            .writer
+            .batch_execute("ROLLBACK;")
+            .expect("rollback writer");
+        store.return_query_reader(reader);
     }
 
     #[test]
@@ -868,7 +922,7 @@ mod tests {
         drop(store);
         let mut reopened = Store::open(&data).expect("reopen");
         assert_eq!(
-            reopened.app_settings().expect("persisted").title_retention,
+            reopened.title_retention().expect("persisted"),
             TitleRetention::Days90
         );
         Settings::new(&mut reopened.writer)

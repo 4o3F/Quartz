@@ -272,6 +272,11 @@ impl CoreRuntime {
         )
         .map_err(|source| StartCoreError::StartWorkers { source })?;
         let completion_wake = Arc::clone(&ports.wake);
+        workers.queries = crate::persistence::settings::query_port(
+            workers.queries.clone(),
+            system,
+            Arc::clone(&ports.autostart),
+        );
         workers.writes = workers
             .writes
             .clone()

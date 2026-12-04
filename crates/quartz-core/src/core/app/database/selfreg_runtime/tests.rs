@@ -585,10 +585,7 @@ mod writes {
     #[test]
     fn settings_requests_preserve_outstanding_focus_previews() {
         use crate::persistence::dispatch::{PreparedSettings, WriteCommand, WriteRequest};
-        for request in [
-            WriteRequest::SettingsGet,
-            WriteRequest::SettingsSet(Default::default()),
-        ] {
+        for read_only in [true, false] {
             let mut fixture = Fixture::new();
             let db = &mut fixture.database;
             db.store
@@ -600,27 +597,72 @@ mod writes {
                 .as_mut()
                 .expect("service")
                 .test_issue_focus_preview();
-            let (reply, received) = tokio::sync::oneshot::channel();
-            db.write_command(WriteCommand {
-                completion: None,
-                settings: Some(PreparedSettings {
-                    system: quartz_protocol::settings::EffectiveUiSettings {
-                        resident: Default::default(),
-                        prewarm: Default::default(),
-                        ui_language: quartz_protocol::state::UiLanguage::English,
-                        locale: None,
+            let system = quartz_protocol::settings::EffectiveUiSettings {
+                resident: Default::default(),
+                prewarm: Default::default(),
+                ui_language: quartz_protocol::state::UiLanguage::English,
+                locale: None,
+            };
+            if read_only {
+                let channel = crate::query::dispatch::QueryChannel::new();
+                let queries = crate::persistence::settings::query_port(
+                    channel.port,
+                    system,
+                    crate::core::autostart::test_support::in_memory_autostart(
+                        r"C:\Quartz\quartz.exe",
+                    )
+                    .0,
+                );
+                let reply = queries
+                    .submit_read(crate::query::read::ReadRequest::SettingsGet)
+                    .expect("settings read");
+                let status = quartz_protocol::settings::HotkeyRegistration {
+                    action: quartz_protocol::settings::HotkeyAction::Start,
+                    binding: quartz_protocol::settings::HotkeyBinding {
+                        modifiers: 7,
+                        key: b'T',
                     },
-                    notify: Arc::new(|_| Ok(())),
-                    autostart: Default::default(),
-                }),
-                request,
-                reply,
-            })
-            .expect("settings request");
-            received
-                .blocking_recv()
-                .expect("reply")
-                .expect("settings response");
+                    result: quartz_protocol::settings::HotkeyRegistrationResult::Failed {
+                        code: 1409,
+                    },
+                };
+                db.selfreg
+                    .hotkey_status
+                    .lock()
+                    .expect("hotkey status")
+                    .push(status);
+                db.query_command(channel.receiver.try_recv().expect("query command"))
+                    .expect("read execution");
+                let response = reply
+                    .blocking_recv()
+                    .expect("read reply")
+                    .expect("settings response");
+                let crate::query::read::ReadResponse::Settings(response) = response else {
+                    panic!("settings read response");
+                };
+                assert_eq!(
+                    response.selfreg.expect("selfreg settings").hotkey_status,
+                    vec![status],
+                    "read uses hotkey status at database execution"
+                );
+            } else {
+                let (reply, received) = tokio::sync::oneshot::channel();
+                db.write_command(WriteCommand {
+                    completion: None,
+                    settings: Some(PreparedSettings {
+                        system,
+                        notify: Arc::new(|_| Ok(())),
+                        autostart: Default::default(),
+                    }),
+                    request: WriteRequest::SettingsSet(Default::default()),
+                    reply,
+                })
+                .expect("settings write");
+                received
+                    .blocking_recv()
+                    .expect("write reply")
+                    .expect("settings response");
+            }
             assert_eq!(
                 db.selfreg
                     .selfreg

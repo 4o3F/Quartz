@@ -855,6 +855,91 @@ pub(crate) mod tests {
         }
     }
     #[tokio::test]
+    async fn settings_get_uses_query_channel_while_writer_is_full() {
+        use crate::persistence::dispatch::{
+            TestCommit, WRITE_CHANNEL_CAPACITY, WriteChannel, WriteRequest,
+        };
+        use quartz_protocol::settings::{AutostartEnabled, EffectiveUiSettings, SettingsResponse};
+        let database = TestDatabase::start();
+        let status = StatusPublisher::new(quartz_protocol::InstanceId("settings-read".into()));
+        let writes = WriteChannel::new();
+        let mut pending = Vec::new();
+        for _ in 0..WRITE_CHANNEL_CAPACITY {
+            pending.push(
+                writes
+                    .port
+                    .submit(WriteRequest::BumpMetadata {
+                        outcome: TestCommit::Commit,
+                    })
+                    .expect("fill writer"),
+            );
+        }
+        let system = EffectiveUiSettings {
+            resident: Default::default(),
+            prewarm: Default::default(),
+            ui_language: quartz_protocol::state::UiLanguage::English,
+            locale: None,
+        };
+        let (autostart, run_key) =
+            crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe");
+        autostart
+            .set(AutostartEnabled::Enabled)
+            .expect("enable autostart");
+        let mut connection = connection(&database, &status);
+        connection.services.writes = writes.port;
+        connection.services.queries =
+            crate::persistence::settings::query_port(database.port.clone(), system, autostart);
+        let mut client = MemoryClient::connect(
+            connection,
+            HelloRole::Ui {
+                ui: quartz_protocol::UiHello {
+                    state: quartz_protocol::UiState::Visible,
+                },
+            },
+        )
+        .await;
+        client
+            .send_batch([quartz_protocol::Request {
+                id: RequestId(2),
+                op: quartz_protocol::Op::SettingsGet,
+                body: serde_json::json!({}),
+            }])
+            .await;
+        let response = tokio::time::timeout(HELLO_TIMEOUT, client.next())
+            .await
+            .expect("settings reply without writer progress");
+        let Envelope::Response(response) = response else {
+            panic!("settings response");
+        };
+        assert_eq!(response.id, Some(RequestId(2)));
+        let ResponseOutcome::Ok { body } = response.outcome else {
+            panic!("successful settings read");
+        };
+        let response: SettingsResponse = serde_json::from_value(body).expect("settings body");
+        assert_eq!(response.effective, system);
+        assert_eq!(response.autostart, AutostartEnabled::Enabled);
+        assert!(response.selfreg.is_some());
+        let read_bytes = serde_json::to_vec(&crate::query::read::ReadResponse::Settings(
+            response.clone(),
+        ))
+        .expect("read bytes");
+        let write_bytes = serde_json::to_vec(
+            &crate::persistence::dispatch::WriteResponse::Settings(response),
+        )
+        .expect("existing response bytes");
+        assert_eq!(
+            read_bytes, write_bytes,
+            "read and write wrappers preserve SettingsResponse bytes"
+        );
+        assert_eq!(writes.receiver.len(), WRITE_CHANNEL_CAPACITY);
+        assert!(
+            run_key.raw().is_some(),
+            "reading preserves autostart registration"
+        );
+        client.close().await;
+    }
+
+    #[tokio::test]
     async fn app_icon_round_trip_with_fake_extractor_does_not_block_queries() {
         let database = TestDatabase::start();
         let status = StatusPublisher::new(quartz_protocol::InstanceId("icons".into()));

@@ -419,7 +419,7 @@ impl ConnectionSession {
                         id,
                         crate::query::QueryRequest::decode(request.op, request.body),
                     ),
-                    Op::RulesTextValidate | Op::CategoriesList | Op::DataInfo => {
+                    Op::SettingsGet | Op::RulesTextValidate | Op::CategoriesList | Op::DataInfo => {
                         match crate::query::read::ReadRequest::decode(request.op, request.body) {
                             Ok(request) => Action::Read { id, request },
                             Err(_) => Action::error(Some(id), ErrorKind::BadRequest),
@@ -429,7 +429,6 @@ impl ConnectionSession {
                     | Op::RuleSetsEdit
                     | Op::RuleSetsSetEnabled
                     | Op::RuleSetsDelete
-                    | Op::SettingsGet
                     | Op::SettingsSet
                     | Op::AnnotationsCreate
                     | Op::AnnotationsUpdate
@@ -629,6 +628,7 @@ mod tests {
             crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("read-dispatch".into()));
         let status = status.subscribe();
         for (op, body) in [
+            (Op::SettingsGet, serde_json::json!({})),
             (Op::CategoriesList, serde_json::json!({})),
             (Op::DataInfo, serde_json::json!({})),
             (

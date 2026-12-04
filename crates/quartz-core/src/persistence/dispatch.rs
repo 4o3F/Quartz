@@ -62,10 +62,6 @@ impl WriteRequest {
             quartz_protocol::Op::AnnotationsDelete => serde_json::from_value(body)
                 .map(AnnotationWrite::Delete)
                 .map(Self::Annotations),
-            quartz_protocol::Op::SettingsGet => {
-                serde_json::from_value::<quartz_protocol::settings::SettingsGetRequest>(body)
-                    .map(|_| Self::SettingsGet)
-            }
             quartz_protocol::Op::SettingsSet => serde_json::from_value(body).map(Self::SettingsSet),
             quartz_protocol::Op::DataBackup => {
                 serde_json::from_value::<quartz_protocol::data::DataBackupRequest>(body)
@@ -115,60 +111,36 @@ impl WriteRequest {
                         WriteFailure::database(&source).into_protocol_error()
                     });
             }
-            Self::SettingsGet | Self::SettingsSet(_) => {
+            Self::SettingsSet(update) => {
                 let ports = settings.ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
-                match self {
-                    Self::SettingsSet(update) => {
-                        let autostart = ports.autostart;
-                        let updated = store
-                            .update_settings(update)
-                            .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
-                        if updated.retention_changed
-                            == crate::store::settings::RetentionChange::Changed
-                            && updated.title_retention
-                                != quartz_protocol::settings::TitleRetention::Forever
-                        {
-                            // The setting is committed; a failed purge is retried at the next
-                            // startup or logical-day rollover instead of reporting a failed set.
-                            if let Err(error) = super::data::purge_expired_titles_for_retention(
-                                store,
-                                updated.title_retention,
-                                now,
-                            ) {
-                                tracing::error!(%error, "title retention purge after setting change failed");
-                            }
-                        }
-                        return Ok(WriteResponse::Settings(
-                            quartz_protocol::settings::SettingsResponse {
-                                selfreg: Some(store.selfreg_settings().map_err(|error| {
-                                    WriteFailure::setting(&error).into_protocol_error()
-                                })?),
-                                ui: updated.ui,
-                                effective: updated.ui.resolve(ports.system),
-                                autostart,
-                                title_retention: updated.title_retention,
-                            },
-                        ));
+                let autostart = ports.autostart;
+                let updated = store
+                    .update_settings(update)
+                    .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
+                if updated.retention_changed == crate::store::settings::RetentionChange::Changed
+                    && updated.title_retention != quartz_protocol::settings::TitleRetention::Forever
+                {
+                    // The setting is committed; a failed purge is retried at the next
+                    // startup or logical-day rollover instead of reporting a failed set.
+                    if let Err(error) = super::data::purge_expired_titles_for_retention(
+                        store,
+                        updated.title_retention,
+                        now,
+                    ) {
+                        tracing::error!(%error, "title retention purge after setting change failed");
                     }
-                    Self::SettingsGet => {
-                        let autostart = ports.autostart;
-                        let stored = store
-                            .app_settings()
-                            .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
-                        return Ok(WriteResponse::Settings(
-                            quartz_protocol::settings::SettingsResponse {
-                                selfreg: Some(store.selfreg_settings().map_err(|error| {
-                                    WriteFailure::setting(&error).into_protocol_error()
-                                })?),
-                                ui: stored.ui,
-                                effective: stored.ui.resolve(ports.system),
-                                autostart,
-                                title_retention: stored.title_retention,
-                            },
-                        ));
-                    }
-                    _ => unreachable!("settings dispatch"),
                 }
+                return Ok(WriteResponse::Settings(
+                    quartz_protocol::settings::SettingsResponse {
+                        selfreg: Some(store.selfreg_settings().map_err(|error| {
+                            WriteFailure::setting(&error).into_protocol_error()
+                        })?),
+                        ui: updated.ui,
+                        effective: updated.ui.resolve(ports.system),
+                        autostart,
+                        title_retention: updated.title_retention,
+                    },
+                ));
             }
             Self::Annotations(AnnotationWrite::Create(request)) => store
                 .create_annotations(request, now)
@@ -222,7 +194,6 @@ pub const WRITE_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug)]
 pub enum WriteRequest {
     Rules(crate::rules::write::RuleMutation),
-    SettingsGet,
     SettingsSet(quartz_protocol::settings::SettingsSetRequest),
     Annotations(AnnotationWrite),
     Categories(CategoryRequest),
@@ -406,20 +377,13 @@ impl WritePort {
         if self.sender.is_full() {
             return Err(ProtocolError::new(ErrorKind::Busy));
         }
-        let settings = if matches!(
-            &request,
-            WriteRequest::SettingsGet | WriteRequest::SettingsSet(_)
-        ) {
+        let settings = if let WriteRequest::SettingsSet(update) = &request {
             let ports = self
                 .settings
                 .as_ref()
                 .ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
             // Preserve registry-before-database ordering, including requests without an autostart update.
-            let desired = match &request {
-                WriteRequest::SettingsSet(update) => update.autostart,
-                _ => None,
-            };
-            let autostart = match desired {
+            let autostart = match update.autostart {
                 Some(desired) => ports.autostart.set(desired),
                 None => ports.autostart.state(),
             }
@@ -525,7 +489,7 @@ mod tests {
             UtcInstant::try_from(0).expect("UTC"),
         )
         .expect("rules");
-        let before = store.app_settings().expect("settings").ui;
+        let before = store.ui_settings().expect("settings");
         quartz_data::store::test_support::reject_settings_writes(&mut store)
             .expect("reject settings writes");
         let channel = WriteChannel::new();
@@ -557,7 +521,7 @@ mod tests {
             registry.raw().is_some(),
             "database failure preserves the completed registry write"
         );
-        assert_eq!(store.app_settings().expect("unchanged settings").ui, before);
+        assert_eq!(store.ui_settings().expect("unchanged settings"), before);
     }
     #[test]
     fn dispatch_reads_use_query_channel_when_write_queue_is_full() {
@@ -586,9 +550,20 @@ mod tests {
             UtcInstant::try_from(0).expect("UTC"),
         )
         .expect("rules");
-        let queries = QueryChannel::new();
+        let mut queries = QueryChannel::new();
+        queries.port = crate::persistence::settings::query_port(
+            queries.port,
+            quartz_protocol::settings::EffectiveUiSettings {
+                resident: Default::default(),
+                prewarm: Default::default(),
+                ui_language: quartz_protocol::state::UiLanguage::English,
+                locale: None,
+            },
+            crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe").0,
+        );
         let mut runner = crate::query::runner::QueryRunner::default();
         for (op, body) in [
+            (quartz_protocol::Op::SettingsGet, serde_json::json!({})),
             (quartz_protocol::Op::CategoriesList, serde_json::json!({})),
             (quartz_protocol::Op::DataInfo, serde_json::json!({})),
             (
@@ -612,6 +587,7 @@ mod tests {
                 .expect("completed read")
                 .expect("read result");
             match response {
+                ReadResponse::Settings(response) => assert!(response.selfreg.is_some()),
                 ReadResponse::Categories(response) => assert!(!response.entities.is_empty()),
                 ReadResponse::DataInfo(response) => assert!(response.database_bytes > 0),
                 ReadResponse::RuleValidation(response) => assert!(!response.valid),

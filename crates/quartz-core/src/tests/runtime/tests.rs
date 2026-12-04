@@ -564,16 +564,23 @@ mod selfreg_wiring {
         let runtime = runtime(Enablement::Disabled);
         let (autostart, _) =
             crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe");
-        let writes = runtime.workers.writes.clone().with_settings(
-            wire::settings::EffectiveUiSettings {
-                resident: Default::default(),
-                prewarm: Default::default(),
-                ui_language: wire::state::UiLanguage::English,
-                locale: None,
-            },
-            Arc::new(|_| Ok(())),
-            autostart,
+        let system = wire::settings::EffectiveUiSettings {
+            resident: Default::default(),
+            prewarm: Default::default(),
+            ui_language: wire::state::UiLanguage::English,
+            locale: None,
+        };
+        let queries = crate::persistence::settings::query_port(
+            runtime.workers.queries.clone(),
+            system,
+            Arc::clone(&autostart),
         );
+        let writes =
+            runtime
+                .workers
+                .writes
+                .clone()
+                .with_settings(system, Arc::new(|_| Ok(())), autostart);
         let set = |body| {
             writes
                 .submit(crate::persistence::dispatch::WriteRequest::SettingsSet(
@@ -610,13 +617,13 @@ mod selfreg_wiring {
             result: wire::settings::HotkeyRegistrationResult::Failed { code: 1409 },
         };
         runtime.workers.selfreg.record_hotkeys(vec![status]);
-        let response = writes
-            .submit(crate::persistence::dispatch::WriteRequest::SettingsGet)
+        let response = queries
+            .submit_read(crate::query::read::ReadRequest::SettingsGet)
             .expect("get")
             .blocking_recv()
             .expect("reply")
             .expect("settings");
-        let crate::persistence::dispatch::WriteResponse::Settings(response) = response else {
+        let crate::query::read::ReadResponse::Settings(response) = response else {
             panic!("settings response");
         };
         assert_eq!(
@@ -2550,7 +2557,11 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
-        queries: runtime.workers.queries.clone(),
+        queries: crate::persistence::settings::query_port(
+            runtime.workers.queries.clone(),
+            system,
+            Arc::clone(&autostart_port),
+        ),
         writes: runtime.workers.writes.clone().with_settings(
             system,
             Arc::clone(&channel.port),
@@ -3152,7 +3163,11 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
-        queries: runtime.workers.queries.clone(),
+        queries: crate::persistence::settings::query_port(
+            runtime.workers.queries.clone(),
+            system,
+            Arc::clone(&autostart_port),
+        ),
         writes: runtime.workers.writes.clone().with_settings(
             system,
             Arc::clone(&channel.port),

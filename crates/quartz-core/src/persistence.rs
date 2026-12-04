@@ -9,6 +9,8 @@ pub mod diagnostics;
 #[cfg(any(windows, test, feature = "test-support"))]
 pub mod dispatch;
 mod queue;
+#[cfg(any(windows, test, feature = "test-support"))]
+pub mod settings;
 use queue::TransactionPlan;
 pub(crate) use queue::WriteQueue;
 
