@@ -69,8 +69,8 @@ export interface RustSource {
   content: string;
 }
 
-/** G3 counts physical source lines, including comments, tests and blank lines. */
-export const shellFileLineCap = 1200;
+/** G3 caps UI shell and model files by physical lines, including comments, tests and blanks. */
+export const uiFileLineCap = 1200;
 
 const storageDependencies = [
   "diesel",
@@ -382,7 +382,7 @@ function isUiPreviewModule(path: string): boolean {
   );
 }
 
-/** Check source boundaries, GPUI-free models, preview isolation, P3, facades (G2) and shell size (G3). */
+/** Check source boundaries, GPUI-free models, preview isolation, P3, facades (G2) and shell/model size (G3). */
 export function sourceViolations(sources: readonly RustSource[]): string[] {
   const violations: string[] = [];
   const corePrefix = "crates/quartz-core/src/core/";
@@ -391,14 +391,17 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
   for (const source of sources) {
     const crate = /^crates\/([^/]+)\/src\/.*\.rs$/.exec(source.path)?.[1];
     if (!crate) continue;
-    if (source.path.startsWith("crates/quartz-ui/src/app/shell/")) {
+    if (
+      source.path.startsWith("crates/quartz-ui/src/app/shell/") ||
+      source.path.startsWith("crates/quartz-ui/src/model/")
+    ) {
       const lines = source.content.length === 0
         ? 0
         : source.content.split("\n").length -
           Number(source.content.endsWith("\n"));
-      if (lines > shellFileLineCap) {
+      if (lines > uiFileLineCap) {
         violations.push(
-          `${source.path}: ${lines} lines exceed shell file cap ${shellFileLineCap} (G3; split by sub-view)`,
+          `${source.path}: ${lines} lines exceed UI shell/model file cap ${uiFileLineCap} (G3; split by owned sub-state or sub-view)`,
         );
       }
     }

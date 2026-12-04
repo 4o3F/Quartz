@@ -2,14 +2,10 @@
 use super::*;
 impl SettingsPage {
     pub(crate) fn set_general_error_message(&mut self, message: Msg) {
-        if let Some(failure) = &mut self.save.general_error {
-            failure.message = message;
-        }
+        self.preferences.set_general_error_message(message);
     }
     pub(crate) fn truncate_backup_rows(&mut self, limit: usize) {
-        if let DataInfoLoadState::Ready(data) = &mut self.data_info.state {
-            data.backups.truncate(limit);
-        }
+        self.data.truncate_backup_rows(limit);
     }
 }
 
@@ -27,16 +23,21 @@ mod tests {
             })
             .collect();
         let mut page = SettingsPage::new();
-        page.data_info.state =
-            DataInfoLoadState::Ready(DataInfoView::from(wire::data::DataInfoResponse {
+        let SettingsEffect::LoadDataInfo { generation } = page.load_data_info() else {
+            panic!("data info load effect");
+        };
+        page.apply_data_info_loaded(
+            generation,
+            Ok(wire::data::DataInfoResponse {
                 database_path: "quartz.db".into(),
                 database_bytes: 0,
                 logs_path: "logs".into(),
                 backups_path: "backups".into(),
                 backups: entries,
-            }));
+            }),
+        );
         page.truncate_backup_rows(2);
-        let DataInfoLoadState::Ready(info) = &page.data_info.state else {
+        let DataInfoLoadState::Ready(info) = page.data_info() else {
             panic!("inventory remains ready")
         };
         assert_eq!(info.backup_count, 3);

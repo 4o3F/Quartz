@@ -118,10 +118,10 @@ impl Default for RuleEditorPanel {
 
 impl RuleEditorPanel {
     pub(super) fn stale_notice(&self) -> Option<crate::model::StaleNotice> {
-        self.model.stale_notice
+        self.model.stale_notice()
     }
     pub(super) fn set_stale_notice(&mut self, notice: Option<crate::model::StaleNotice>) {
-        self.model.stale_notice = notice;
+        self.model.set_stale_notice(notice);
     }
     pub(super) fn cancel_validation(&mut self) {
         self.validation_task = None;

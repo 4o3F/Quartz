@@ -4,8 +4,8 @@ import {
   dependencyViolations,
   dependencyWhitelist,
   readRustSources,
-  shellFileLineCap,
   sourceViolations,
+  uiFileLineCap,
 } from "./architecture.ts";
 import { repository } from "./common.ts";
 
@@ -15,53 +15,66 @@ function equal(actual: unknown, expected: unknown): void {
   }
 }
 
-Deno.test("G3 accepts the cap and rejects oversized nested shell files", () => {
-  const path = "crates/quartz-ui/src/app/shell/pages/today/timeline.rs";
-  for (const ending of ["", "\n", "\r\n"]) {
-    equal(
-      sourceViolations([{
-        path,
-        content: Array(shellFileLineCap).fill("// view").join("\n") + ending,
-      }]),
-      [],
-    );
-    equal(
-      sourceViolations([{
-        path,
-        content: Array(shellFileLineCap + 1).fill("// view").join("\n") +
-          ending,
-      }]),
-      [
-        `${path}: ${
-          shellFileLineCap + 1
-        } lines exceed shell file cap ${shellFileLineCap} (G3; split by sub-view)`,
-      ],
-    );
+Deno.test("G3 accepts the cap and rejects oversized nested shell and model files", () => {
+  for (
+    const path of [
+      "crates/quartz-ui/src/app/shell/pages/today/timeline.rs",
+      "crates/quartz-ui/src/model/annotation_editor/local_time.rs",
+    ]
+  ) {
+    for (const ending of ["", "\n", "\r\n"]) {
+      equal(
+        sourceViolations([{
+          path,
+          content: Array(uiFileLineCap).fill("// view").join("\n") + ending,
+        }]),
+        [],
+      );
+      equal(
+        sourceViolations([{
+          path,
+          content: Array(uiFileLineCap + 1).fill("// view").join("\n") +
+            ending,
+        }]),
+        [
+          `${path}: ${
+            uiFileLineCap + 1
+          } lines exceed UI shell/model file cap ${uiFileLineCap} (G3; split by owned sub-state or sub-view)`,
+        ],
+      );
+    }
   }
 });
 
 Deno.test("G3 covers tests and preview without exemptions and leaves other paths alone", () => {
-  for (const name of ["preview.rs", "preview/tests.rs", "pages/rules/mod.rs"]) {
-    const path = `crates/quartz-ui/src/app/shell/${name}`;
+  for (
+    const path of [
+      "crates/quartz-ui/src/app/shell/preview.rs",
+      "crates/quartz-ui/src/app/shell/preview/tests.rs",
+      "crates/quartz-ui/src/app/shell/pages/rules/mod.rs",
+      "crates/quartz-ui/src/model/settings/tests.rs",
+      "crates/quartz-ui/src/model/settings/preview.rs",
+    ]
+  ) {
     equal(
       sourceViolations([{
         path,
-        content: "\n".repeat(shellFileLineCap + 1),
+        content: "\n".repeat(uiFileLineCap + 1),
       }]),
       [
         `${path}: ${
-          shellFileLineCap + 1
-        } lines exceed shell file cap ${shellFileLineCap} (G3; split by sub-view)`,
+          uiFileLineCap + 1
+        } lines exceed UI shell/model file cap ${uiFileLineCap} (G3; split by owned sub-state or sub-view)`,
       ],
     );
   }
   equal(
     sourceViolations([{
-      path: "crates/quartz-ui/src/model/today.rs",
-      content: "\n".repeat(shellFileLineCap + 1),
+      path: "crates/quartz-ui/src/models/today.rs",
+      content: "\n".repeat(uiFileLineCap + 1),
     }, {
       path: "crates/quartz-ui/src/app/shellfish/view.rs",
-      content: "\n".repeat(shellFileLineCap + 1),
+      content: "\n".repeat(uiFileLineCap + 1),
     }, {
       path: "crates/quartz-ui/src/app/shell/pages/today/empty.rs",
       content: "",
