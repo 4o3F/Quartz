@@ -107,33 +107,9 @@ pub enum Action {
         id: RequestId,
         subscription: quartz_protocol::topic::Unsubscribe,
     },
-    Focus {
-        id: RequestId,
-        request: super::selfreg::focus::WriteRequest,
-    },
-    Toast {
-        id: RequestId,
-        activation: crate::core::app::selfreg::toast::Activation,
-    },
-    Policy {
-        id: RequestId,
-        request: super::selfreg::policy::WriteRequest,
-    },
-    External {
-        id: RequestId,
-        request: super::selfreg::signal::Request,
-    },
-    PolicyEvaluate {
-        id: RequestId,
-        request: quartz_protocol::selfreg::PolicyEvaluateRequest,
-    },
-    FocusPreview {
-        id: RequestId,
-        request: quartz_protocol::selfreg::FocusPreviewAllowRequest,
-    },
     Selfreg {
         id: RequestId,
-        request: super::selfreg::ReadRequest,
+        call: Box<super::selfreg::IpcCall>,
     },
     Read {
         id: RequestId,
@@ -311,6 +287,15 @@ impl ConnectionSession {
                 if role.authorize(request.op).is_err() {
                     return Action::error(Some(id), ErrorKind::Forbidden);
                 }
+                if super::selfreg::IpcCall::handles(request.op, &request.body) {
+                    return match super::selfreg::IpcCall::decode(request.op, request.body) {
+                        Ok(call) => Action::Selfreg {
+                            id,
+                            call: Box::new(call),
+                        },
+                        Err(error) => Action::Reply(Action::error_response(Some(id), error)),
+                    };
+                }
                 match request.op {
                     Op::AppIcon => match serde_json::from_value::<
                         quartz_protocol::app_icon::AppIconRequest,
@@ -342,17 +327,6 @@ impl ConnectionSession {
                     }
                     Op::UiOpen | Op::UiFirstFrame => {
                         let command = if request.op == Op::UiOpen {
-                            if request.body.get("toast").is_some() {
-                                let parsed = serde_json::from_value::<
-                                    crate::core::app::selfreg::toast::ForwardRequest,
-                                >(request.body)
-                                .ok()
-                                .and_then(|request| request.toast.parse().ok());
-                                return match parsed {
-                                    Some(activation) => Action::Toast { id, activation },
-                                    None => Action::error(Some(id), ErrorKind::BadRequest),
-                                };
-                            }
                             if serde_json::from_value::<UiOpenRequest>(request.body).is_err() {
                                 return Action::error(Some(id), ErrorKind::BadRequest);
                             }
@@ -465,81 +439,7 @@ impl ConnectionSession {
                         Action::BrowserHostsStatus { id }
                     }
                     Op::Hello => Action::error(Some(id), ErrorKind::BadRequest),
-                    Op::SelfregPage
-                    | Op::FocusChains
-                    | Op::FocusEvidence
-                    | Op::FocusGet
-                    | Op::FocusHistory
-                    | Op::PolicyLibrary
-                    | Op::PolicyTree
-                    | Op::PolicyHistory
-                    | Op::PolicyReview
-                    | Op::PolicyPreviewExtinguish
-                    | Op::SignalSourcesList => {
-                        match super::selfreg::ReadRequest::decode(request.op, request.body) {
-                            Ok(request) => Action::Selfreg { id, request },
-                            Err(error) => Action::Reply(Action::error_response(Some(id), error)),
-                        }
-                    }
-                    Op::FocusSaveChain
-                    | Op::FocusCreate
-                    | Op::FocusUpdate
-                    | Op::FocusArchive
-                    | Op::FocusStart
-                    | Op::FocusReserve
-                    | Op::FocusImmediate
-                    | Op::FocusComplete
-                    | Op::FocusAbandon
-                    | Op::FocusReport
-                    | Op::FocusJudgeFail
-                    | Op::FocusJudgeAllow => {
-                        match super::selfreg::focus::WriteRequest::decode(request.op, request.body)
-                        {
-                            Ok(request) => Action::Focus { id, request },
-                            Err(error) => Action::Reply(Action::error_response(Some(id), error)),
-                        }
-                    }
-                    Op::FocusPreviewAllow => match serde_json::from_value(request.body) {
-                        Ok(request) => Action::FocusPreview { id, request },
-                        Err(_) => Action::error(Some(id), ErrorKind::BadRequest),
-                    },
-                    Op::PolicyCreate
-                    | Op::PolicyUpdate
-                    | Op::PolicyArchive
-                    | Op::PolicyGroupCreate
-                    | Op::PolicyGroupRelightMember
-                    | Op::PolicyStrengthen
-                    | Op::PolicyFreeze
-                    | Op::PolicyUnfreeze
-                    | Op::PolicyLight
-                    | Op::PolicyExtinguish
-                    | Op::PolicySettle => {
-                        match super::selfreg::policy::WriteRequest::decode(request.op, request.body)
-                        {
-                            Ok(request) => Action::Policy { id, request },
-                            Err(error) => Action::Reply(Action::error_response(Some(id), error)),
-                        }
-                    }
-                    Op::PolicyEvaluate => match serde_json::from_value(request.body) {
-                        Ok(request) => Action::PolicyEvaluate { id, request },
-                        Err(_) => Action::error(Some(id), ErrorKind::BadRequest),
-                    },
-                    Op::SignalSourcesCreate
-                    | Op::SignalSourcesUpdate
-                    | Op::SignalSourcesRotate
-                    | Op::SignalSourcesDelete
-                    | Op::SignalStart
-                    | Op::SignalReserve
-                    | Op::SignalImmediate
-                    | Op::SignalReport
-                    | Op::SignalPolicyEvidence
-                    | Op::SignalHeartbeat => {
-                        match super::selfreg::signal::Request::decode(request.op, request.body) {
-                            Ok(request) => Action::External { id, request },
-                            Err(error) => Action::Reply(Action::error_response(Some(id), error)),
-                        }
-                    }
-                    Op::Unknown => Action::error(Some(id), ErrorKind::UnknownOp),
+                    _ => Action::error(Some(id), ErrorKind::UnknownOp),
                 }
             }
             State::Closing => Action::error(Some(id), ErrorKind::BadRequest),
@@ -570,56 +470,6 @@ mod tests {
         ConnectionSession {
             state: State::Ready(role),
             allowed: AllowedRoles::Quartz,
-        }
-    }
-    #[test]
-    fn selfreg_page_dispatches_to_reads_for_ui_and_cli() {
-        let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("page".into()));
-        let status = status.subscribe();
-        let body = serde_json::json!({
-            "logical_day":{"date":"2026-11-28","start_utc_ms":0,"end_utc_ms":86400000},
-            "after":4,"policy_after":9,
-        });
-        for role in [
-            ReadyRole::Ui {
-                state: UiState::Visible,
-            },
-            ReadyRole::Cli,
-        ] {
-            let action = ready(role).receive(
-                request(18, Op::SelfregPage, body.clone()),
-                &status.borrow().status,
-            );
-            let Action::Selfreg {
-                id,
-                request: super::super::selfreg::ReadRequest::Page(page),
-            } = action
-            else {
-                panic!("self-regulation page read")
-            };
-            assert_eq!(id, RequestId(18));
-            assert_eq!(
-                page.after,
-                Some(quartz_protocol::selfreg::SelfregEventId(4))
-            );
-            assert_eq!(
-                page.policy_after,
-                Some(quartz_protocol::selfreg::SelfregEventId(9))
-            );
-        }
-        for role in [ReadyRole::Browser, ReadyRole::External] {
-            assert_eq!(
-                ready(role)
-                    .receive(
-                        request(18, Op::SelfregPage, body.clone()),
-                        &status.borrow().status
-                    )
-                    .reply()
-                    .outcome,
-                ResponseOutcome::Err {
-                    error: ProtocolError::new(ErrorKind::Forbidden)
-                }
-            );
         }
     }
     #[test]
@@ -1067,59 +917,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn toast_handoff_is_cli_or_ui_only_and_rejects_invalid_arguments() {
-        let publisher =
-            super::super::StatusPublisher::new(quartz_protocol::InstanceId("toast-role".into()));
-        let status = publisher.subscribe();
-        let args = "action=open_adjudicate&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7";
-        for role in [
-            ReadyRole::Cli,
-            ReadyRole::Ui {
-                state: UiState::Visible,
-            },
-        ] {
-            assert!(matches!(
-                ready(role).receive(
-                    request(2, Op::UiOpen, serde_json::json!({"toast":args})),
-                    &status.borrow().status
-                ),
-                Action::Toast { .. }
-            ));
-        }
-        for role in [ReadyRole::Browser, ReadyRole::External] {
-            assert!(matches!(
-                ready(role).receive(
-                    request(2, Op::UiOpen, serde_json::json!({"toast":args})),
-                    &status.borrow().status
-                ),
-                Action::Reply(Response {
-                    outcome: ResponseOutcome::Err {
-                        error: ProtocolError {
-                            kind: ErrorKind::Forbidden,
-                            ..
-                        }
-                    },
-                    ..
-                })
-            ));
-        }
-        assert!(matches!(
-            ready(ReadyRole::Cli).receive(
-                request(2, Op::UiOpen, serde_json::json!({"toast":"invalid"})),
-                &status.borrow().status
-            ),
-            Action::Reply(Response {
-                outcome: ResponseOutcome::Err {
-                    error: ProtocolError {
-                        kind: ErrorKind::BadRequest,
-                        ..
-                    }
-                },
-                ..
-            })
-        ));
-    }
     #[test]
     fn hotkey_settings_updates_are_ui_only() {
         let publisher = super::super::StatusPublisher::new(quartz_protocol::InstanceId(
