@@ -17,6 +17,58 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 
 pub use quartz_data::query::selfreg_reads::{ReadRequest, ReadResponse};
+/// Reads served from an immutable snapshot and one storage read transaction.
+#[derive(Debug)]
+pub(crate) enum ProjectionRequest {
+    Page(wire::selfreg::SelfregPageRequest),
+    Chains(wire::selfreg::FocusChainsRequest),
+    Get(wire::selfreg::FocusGetRequest),
+    FocusHistory(wire::selfreg::FocusHistoryRequest),
+    Library(wire::selfreg::PolicyLibraryRequest),
+    Tree(wire::selfreg::PolicyTreeRequest),
+    PolicyHistory(wire::selfreg::PolicyHistoryRequest),
+    Review(wire::selfreg::PolicyReviewRequest),
+    Sources(wire::selfreg::SignalSourcesListRequest),
+}
+/// Selects the read executor once, before acquiring its inputs.
+pub(crate) enum ReadRoute {
+    Projection(ProjectionRequest),
+    Snapshot(wire::InstanceId),
+    Preview(wire::selfreg::PolicyPreviewExtinguishRequest),
+    Evidence(wire::selfreg::FocusEvidenceRequest),
+}
+impl From<ReadRequest> for ReadRoute {
+    fn from(request: ReadRequest) -> Self {
+        match request {
+            ReadRequest::Page(request) => Self::Projection(ProjectionRequest::Page(request)),
+            ReadRequest::Chains(request) => Self::Projection(ProjectionRequest::Chains(request)),
+            ReadRequest::Get(request) => Self::Projection(ProjectionRequest::Get(request)),
+            ReadRequest::FocusHistory(request) => {
+                Self::Projection(ProjectionRequest::FocusHistory(request))
+            }
+            ReadRequest::Library(request) => Self::Projection(ProjectionRequest::Library(request)),
+            ReadRequest::Tree(request) => Self::Projection(ProjectionRequest::Tree(request)),
+            ReadRequest::PolicyHistory(request) => {
+                Self::Projection(ProjectionRequest::PolicyHistory(request))
+            }
+            ReadRequest::Review(request) => Self::Projection(ProjectionRequest::Review(request)),
+            ReadRequest::Sources(request) => Self::Projection(ProjectionRequest::Sources(request)),
+            ReadRequest::Snapshot(request) => Self::Snapshot(request),
+            ReadRequest::Preview(request) => Self::Preview(request),
+            ReadRequest::Evidence(request) => Self::Evidence(request),
+        }
+    }
+}
+#[cfg(test)]
+impl TryFrom<ReadRequest> for ProjectionRequest {
+    type Error = wire::ProtocolError;
+    fn try_from(request: ReadRequest) -> Result<Self, Self::Error> {
+        match ReadRoute::from(request) {
+            ReadRoute::Projection(request) => Ok(request),
+            _ => Err(error(wire::ErrorKind::BadRequest)),
+        }
+    }
+}
 pub type Reply<T> = oneshot::Receiver<Result<T, wire::ProtocolError>>;
 pub fn error(kind: wire::ErrorKind) -> wire::ProtocolError {
     wire::ProtocolError::new(kind)
@@ -45,8 +97,8 @@ pub(crate) fn read_snapshot(
     }
     Ok(summary)
 }
-pub fn execute(
-    request: ReadRequest,
+pub(crate) fn execute(
+    request: ProjectionRequest,
     store: &mut Store,
     snapshot: Option<Arc<Snapshot>>,
     context: &common::Context,
@@ -54,22 +106,18 @@ pub fn execute(
     store.read_selfreg(|read| execute_read(request, read, snapshot, context))
 }
 fn execute_read(
-    request: ReadRequest,
+    request: ProjectionRequest,
     store: &mut SelfregRead<'_>,
     snapshot: Option<Arc<Snapshot>>,
     context: &common::Context,
 ) -> Result<ReadResponse, wire::ProtocolError> {
-    if let ReadRequest::Snapshot(instance_id) = request {
-        return read_snapshot(store, snapshot.as_deref(), context, instance_id)
-            .map(|snapshot| ReadResponse::Snapshot(Arc::new(snapshot)));
-    }
     let snapshot = snapshot.ok_or_else(|| error(wire::ErrorKind::SelfregDisabled))?;
     let version = view::version(&snapshot)?;
     match request {
-        ReadRequest::Chains(request) => Ok(ReadResponse::Chains(view::chains(
+        ProjectionRequest::Chains(request) => Ok(ReadResponse::Chains(view::chains(
             store, &snapshot, request,
         )?)),
-        ReadRequest::Get(request) => {
+        ProjectionRequest::Get(request) => {
             let id = ObjectId::from(request.object.0);
             if !snapshot.ctdp.chains().contains_key(&id)
                 && !snapshot.ctdp.reservations().contains_key(&id)
@@ -84,32 +132,33 @@ fn execute_read(
                 },
             )))
         }
-        ReadRequest::FocusHistory(request) => view::history(
+        ProjectionRequest::FocusHistory(request) => view::history(
             store,
             &snapshot,
             (request.object, request.after, request.limit),
             storage::HistoryProtocol::Focus,
         )
         .map(ReadResponse::History),
-        ReadRequest::PolicyHistory(request) => view::history(
+        ProjectionRequest::PolicyHistory(request) => view::history(
             store,
             &snapshot,
             (request.object, request.after, request.limit),
             storage::HistoryProtocol::Policy,
         )
         .map(ReadResponse::History),
-        ReadRequest::Sources(request) => crate::selfreg_external::list_sources(store, &request)
-            .map_err(|e| e.protocol_error())
-            .map(ReadResponse::Sources),
-        ReadRequest::Library(request) => library(&snapshot, request).map(ReadResponse::Library),
-        ReadRequest::Tree(_) => tree(&snapshot, context).map(ReadResponse::Tree),
-        ReadRequest::Review(request) => review(&snapshot, request).map(ReadResponse::Review),
-        ReadRequest::Page(request) => page::read(store, &snapshot, context, request)
+        ProjectionRequest::Sources(request) => {
+            crate::selfreg_external::list_sources(store, &request)
+                .map_err(|e| e.protocol_error())
+                .map(ReadResponse::Sources)
+        }
+        ProjectionRequest::Library(request) => {
+            library(&snapshot, request).map(ReadResponse::Library)
+        }
+        ProjectionRequest::Tree(_) => tree(&snapshot, context).map(ReadResponse::Tree),
+        ProjectionRequest::Review(request) => review(&snapshot, request).map(ReadResponse::Review),
+        ProjectionRequest::Page(request) => page::read(store, &snapshot, context, request)
             .map(Box::new)
             .map(ReadResponse::Page),
-        ReadRequest::Evidence(_) => Err(error(wire::ErrorKind::Internal)),
-        ReadRequest::Preview(_) => Err(error(wire::ErrorKind::BadRequest)),
-        ReadRequest::Snapshot(_) => Err(error(wire::ErrorKind::Internal)),
     }
 }
 impl SelfregPort {

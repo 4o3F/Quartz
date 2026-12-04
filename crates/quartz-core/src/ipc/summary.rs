@@ -186,7 +186,7 @@ mod tests {
                 result = &mut compute => break result.expect("summary"),
                 _ = tokio::task::yield_now() => {
                     while let Ok(command) = channel.receiver.try_recv() {
-                        let crate::persistence::query_dispatch::QueryCommand::Query { request, reply, .. } = command else { panic!("summary submits a fact query") };
+                        let crate::persistence::query_dispatch::QueryCommand::Run(crate::persistence::query_dispatch::QueryWork::Query { request, reply, .. }) = command else { panic!("summary submits a fact query") };
                         let response = fixture.run(request).map_err(|error| ProtocolError::new(error.kind()));
                         reply.send(response).expect("query receiver");
                     }
@@ -260,7 +260,7 @@ mod tests {
             "main-side calls must not wait for the query or writer"
         );
         assert!(
-            matches!(slow_query, crate::persistence::query_dispatch::QueryCommand::Query { reply, .. } if !reply.is_closed())
+            matches!(slow_query, crate::persistence::query_dispatch::QueryCommand::Run(crate::persistence::query_dispatch::QueryWork::Query { reply, .. }) if !reply.is_closed())
         );
         task.abort();
         assert!(
@@ -319,11 +319,13 @@ mod tests {
                             .expect("service version command");
                     }
                     while let Ok(command) = self.queries.receiver.try_recv() {
-                        let crate::persistence::query_dispatch::QueryCommand::Query {
-                            request,
-                            reply,
-                            ..
-                        } = command
+                        let crate::persistence::query_dispatch::QueryCommand::Run(
+                            crate::persistence::query_dispatch::QueryWork::Query {
+                                request,
+                                reply,
+                                ..
+                            },
+                        ) = command
                         else {
                             panic!("summary submits fact queries")
                         };

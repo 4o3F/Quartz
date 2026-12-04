@@ -5,10 +5,14 @@ use quartz_domain::selfreg::common;
 impl DatabaseLoop {
     fn execute_selfreg(
         &mut self,
-        action: app::AdmittedSelfregAction,
+        action: app::SelfregAction,
     ) -> Result<(app::SelfregResponse, Option<app::SelfregPublication>), app::selfreg::Error> {
         let (selfreg, mut database) = self.selfreg_parts();
-        selfreg.execute_selfreg(action, &mut database)
+        selfreg.execute_selfreg(
+            action,
+            &mut database,
+            &mut super::requests::AdmissionContext::default(),
+        )
     }
     fn selfreg_context(&mut self) -> Result<common::Context, app::selfreg::Error> {
         let (selfreg, mut database) = self.selfreg_parts();
@@ -118,7 +122,7 @@ mod snapshots {
 
 mod monitors {
     use crate::core::app::{
-        self, AdmittedSelfregAction,
+        self, SelfregAction,
         database::tests::{Fixture, TestClock},
     };
     use crossbeam_channel::bounded;
@@ -167,7 +171,7 @@ mod monitors {
             let uuid = format!("00000000-0000-0000-0000-{:012x}", index + 10)
                 .parse::<quartz_domain::selfreg::signal::RequestId>()
                 .expect("request");
-            db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
+            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
                 uuid: uuid.clone(),
                 expected_version: index as i64,
                 command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
@@ -288,7 +292,7 @@ mod monitors {
             let uuid: RequestId = format!("00000000-0000-0000-0000-{:012x}", index + 10)
                 .parse()
                 .expect("request");
-            db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
+            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
                 uuid: uuid.clone(),
                 expected_version: index as i64,
                 command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
@@ -306,7 +310,7 @@ mod monitors {
         let uuid: RequestId = "00000000-0000-0000-0000-000000000020"
             .parse()
             .expect("request");
-        db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
+        db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
             uuid: uuid.clone(),
             expected_version: 2,
             command: selfreg::Command::Ctdp(ctdp::Command::Signal(Signal {
@@ -368,7 +372,7 @@ mod monitors {
                 .expect("receipt lookup")
                 .is_none()
         );
-        db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
+        db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
             uuid: "00000000-0000-0000-0000-000000000030"
                 .parse()
                 .expect("request"),
@@ -439,7 +443,7 @@ mod monitors {
                     .parse()
                     .expect("request")
             };
-            db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
+            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
                 uuid: uuid.clone(),
                 expected_version: index as i64,
                 command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {

@@ -23,64 +23,6 @@ pub enum WriteResponse {
     Accepted(quartz_protocol::status::AcceptedBody),
 }
 impl WriteRequest {
-    pub fn decode(
-        op: quartz_protocol::Op,
-        body: serde_json::Value,
-    ) -> Result<Self, serde_json::Error> {
-        use quartz_data::rules::write::RuleMutation;
-        let request = match op {
-            quartz_protocol::Op::RulesTextImport => serde_json::from_value(body)
-                .map(RuleMutation::Import)
-                .map(Self::Rules),
-            quartz_protocol::Op::RuleSetsEdit => serde_json::from_value(body)
-                .map(RuleMutation::Edit)
-                .map(Self::Rules),
-            quartz_protocol::Op::RuleSetsSetEnabled => serde_json::from_value(body)
-                .map(RuleMutation::SetEnabled)
-                .map(Self::Rules),
-            quartz_protocol::Op::RuleSetsDelete => serde_json::from_value(body)
-                .map(RuleMutation::Delete)
-                .map(Self::Rules),
-            quartz_protocol::Op::CategoriesCreate => serde_json::from_value(body)
-                .map(CategoryRequest::Create)
-                .map(Self::Categories),
-            quartz_protocol::Op::CategoriesUpdate => serde_json::from_value(body)
-                .map(CategoryRequest::Update)
-                .map(Self::Categories),
-            quartz_protocol::Op::CategoriesReorder => serde_json::from_value(body)
-                .map(CategoryRequest::Reorder)
-                .map(Self::Categories),
-            quartz_protocol::Op::CategoriesArchive => serde_json::from_value(body)
-                .map(CategoryRequest::Archive)
-                .map(Self::Categories),
-            quartz_protocol::Op::AnnotationsCreate => serde_json::from_value(body)
-                .map(AnnotationWrite::Create)
-                .map(Self::Annotations),
-            quartz_protocol::Op::AnnotationsUpdate => serde_json::from_value(body)
-                .map(AnnotationWrite::Update)
-                .map(Self::Annotations),
-            quartz_protocol::Op::AnnotationsDelete => serde_json::from_value(body)
-                .map(AnnotationWrite::Delete)
-                .map(Self::Annotations),
-            quartz_protocol::Op::SettingsSet => serde_json::from_value(body).map(Self::SettingsSet),
-            quartz_protocol::Op::DataBackup => {
-                serde_json::from_value::<quartz_protocol::data::DataBackupRequest>(body)
-                    .map(|_| Self::Data(DataRequest::Backup))
-            }
-            quartz_protocol::Op::DataCompact => {
-                serde_json::from_value::<quartz_protocol::data::DataCompactRequest>(body)
-                    .map(|_| Self::Data(DataRequest::Compact))
-            }
-            quartz_protocol::Op::DataDeleteSubject => serde_json::from_value(body)
-                .map(DataRequest::DeleteSubject)
-                .map(Self::Data),
-            quartz_protocol::Op::DataDeleteRange => serde_json::from_value(body)
-                .map(DataRequest::DeleteRange)
-                .map(Self::Data),
-            _ => unreachable!("write decoding follows implemented operation dispatch"),
-        }?;
-        Ok(request)
-    }
     pub fn execute(
         self,
         store: &mut Store,
@@ -559,7 +501,6 @@ mod tests {
             },
             crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe").0,
         );
-        let mut runner = crate::persistence::query_runner::QueryRunner::default();
         for (op, body) in [
             (quartz_protocol::Op::SettingsGet, serde_json::json!({})),
             (quartz_protocol::Op::CategoriesList, serde_json::json!({})),
@@ -571,17 +512,18 @@ mod tests {
         ] {
             let mut reply = queries
                 .port
-                .submit_read(
-                    crate::persistence::query_dispatch::decode_read(op, body).expect("typed read"),
-                )
+                .submit_read(crate::ipc::test_support::read(op, body).expect("typed read"))
                 .expect("read admitted independently");
             let command = queries.receiver.try_recv().expect("query channel");
-            assert!(matches!(command, QueryCommand::Read { .. }));
-            runner
-                .start(&mut store, command, &registry, || {
-                    Ok(quartz_protocol::state::Weekday::Monday)
-                })
-                .expect("read execution");
+            let QueryCommand::Read {
+                request,
+                settings,
+                reply: sender,
+            } = command
+            else {
+                panic!("read command")
+            };
+            let _ = sender.send(request.execute(&mut store, &registry, settings));
             let response = reply
                 .try_recv()
                 .expect("completed read")
@@ -606,7 +548,7 @@ mod tests {
             UtcInstant::try_from(0).expect("UTC"),
         )
         .expect("registry");
-        let request=WriteRequest::decode(quartz_protocol::Op::RuleSetsEdit,serde_json::json!({"key":"user.dispatch","base_version":0,"text":"format='quartz-rules/1'\n[set]\nkey='user.dispatch'\nkind='classification'\nname='Test'\n"})).expect("request");
+        let request=crate::ipc::test_support::write(quartz_protocol::Op::RuleSetsEdit,serde_json::json!({"key":"user.dispatch","base_version":0,"text":"format='quartz-rules/1'\n[set]\nkey='user.dispatch'\nkind='classification'\nname='Test'\n"})).expect("request");
         request
             .execute(
                 &mut store,

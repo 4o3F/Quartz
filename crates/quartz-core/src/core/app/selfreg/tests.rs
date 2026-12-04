@@ -596,7 +596,7 @@ fn precedent_text_limit_applies_to_text_and_machine_writes() {
             .handle(request.clone(), 4)
             .expect_err("overlong text");
         assert_eq!(
-            crate::ipc::selfreg::focus::protocol_error(error),
+            crate::core::app::selfreg::calls::focus::protocol_error(error),
             quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::BadRequest)
         );
         assert_eq!(before, fixture.service.snapshot().expect("unchanged"));
@@ -689,7 +689,7 @@ fn precedent_text_bytes_are_bounded_per_chain_generation() {
             .handle(request, 71)
             .expect_err("generation text limit");
         assert_eq!(
-            crate::ipc::selfreg::focus::protocol_error(error),
+            crate::core::app::selfreg::calls::focus::protocol_error(error),
             quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::BadRequest)
         );
         assert_eq!(before, fixture.service.snapshot().expect("unchanged"));
@@ -745,7 +745,7 @@ fn escaped_precedent_text_is_bounded_before_one_hundred_records() {
             Ok(_) => accepted += 1,
             Err(error) => {
                 assert_eq!(
-                    crate::ipc::selfreg::focus::protocol_error(error),
+                    crate::core::app::selfreg::calls::focus::protocol_error(error),
                     quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::BadRequest)
                 );
                 assert_eq!(before, fixture.service.snapshot().expect("unchanged"));
@@ -1232,7 +1232,7 @@ fn tray_abandon_is_idempotent_and_stale_requests_cannot_abandon_a_new_session() 
 
 #[test]
 fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
-    use crate::ipc::selfreg::focus::WriteRequest;
+    use crate::core::app::selfreg::calls::focus::WriteRequest;
     use quartz_protocol as wire;
     let mut fixture = Fixture::new();
     fixture.enable();
@@ -1563,7 +1563,7 @@ fn pure_decide_external_heartbeat_has_no_events_or_state_change() {
 
 #[test]
 fn coordinator_tray_confirmation_preserves_abandon_source() {
-    use crate::ipc::selfreg::focus::WriteRequest;
+    use crate::core::app::selfreg::calls::focus::WriteRequest;
     use quartz_protocol as wire;
     let mut fixture = Fixture::new();
     fixture.enable();

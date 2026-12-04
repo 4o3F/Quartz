@@ -1088,7 +1088,9 @@ pub(crate) mod tests {
         tokio::time::timeout(TEST_CLOSE_TIMEOUT, client.close())
             .await
             .expect("disconnect is observed promptly");
-        let crate::persistence::query_dispatch::QueryCommand::Query { reply, .. } = pending_query
+        let crate::persistence::query_dispatch::QueryCommand::Run(
+            crate::persistence::query_dispatch::QueryWork::Query { reply, .. },
+        ) = pending_query
         else {
             panic!("query command");
         };

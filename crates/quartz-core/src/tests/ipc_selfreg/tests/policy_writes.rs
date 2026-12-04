@@ -1,6 +1,6 @@
 use super::*;
+use crate::core::app::selfreg::calls::{focus::protocol_error, policy::WriteRequest};
 use crate::core::app::selfreg::policy::StartPolicyExt;
-use crate::ipc::selfreg::{focus::protocol_error, policy::WriteRequest};
 use quartz_domain::selfreg::common;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -722,7 +722,7 @@ fn evaluation_yields_to_writes_rejects_overlap_and_returns_its_reader_on_cancel(
         )
         .expect("start");
     assert!(runner.is_running());
-    let update = WriteRequest::decode(wire::Op::PolicyUpdate, json!({"request_uuid":super::request(2600),"expected_version":version,"definition":definition(11)})).expect("update");
+    let update = crate::ipc::test_support::policy(wire::Op::PolicyUpdate, json!({"request_uuid":super::request(2600),"expected_version":version,"definition":definition(11)})).expect("update");
     write(&mut data, update, 1000).expect("write between query batches");
     let input = data
         .service

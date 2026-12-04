@@ -176,19 +176,6 @@ pub enum SelfregAction {
     Monitor(Box<selfreg::MonitorCandidate>),
 }
 #[derive(Debug)]
-pub(in crate::core::app) enum AdmittedSelfregAction {
-    Tray(Box<selfreg::tray::TrayRequest>),
-    Toast(Box<selfreg::toast::Call>),
-    FocusPreview(Box<selfreg::calls::focus::PreviewCall>),
-    PolicyEvaluate(Box<selfreg::calls::policy::EvaluateCall>),
-    Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
-    HotkeyHint,
-    Execute(Box<selfreg::Request>),
-    SetEnabled(quartz_data::store::selfreg::Enablement),
-    OpenReview,
-    Monitor(Box<selfreg::MonitorCandidate>),
-}
-#[derive(Debug)]
 pub enum SelfregResponse {
     Handled,
     Receipt(selfreg::Receipt),

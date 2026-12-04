@@ -1,6 +1,6 @@
 //! Database-thread persistence shell; all core feedback is returned as values.
 
-mod categories;
+pub(crate) mod categories;
 pub(crate) mod data;
 pub(crate) mod diagnostics;
 pub mod dispatch;

@@ -108,14 +108,8 @@ impl Fixture {
                     .submit_read(request)
                     .expect("admit read request");
                 self.database
-                    .runner
-                    .start(
-                        &mut self.database.store,
-                        channel.receiver.try_recv().expect("read command"),
-                        &self.database.registry,
-                        || Ok(quartz_protocol::state::Weekday::Monday),
-                    )
-                    .expect("query runner");
+                    .query_command(channel.receiver.try_recv().expect("read command"))
+                    .expect("read execution");
                 reply
                     .try_recv()
                     .expect("read response")

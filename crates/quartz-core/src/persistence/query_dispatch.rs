@@ -1,10 +1,5 @@
 //! Non-blocking I/O-to-database query admission with asynchronous replies.
 
-mod decode;
-pub(crate) use decode::{
-    decode_preview, decode_query, decode_read, decode_rule_read, decode_selfreg_read,
-};
-
 use crossbeam_channel::{Receiver, Sender, bounded};
 use quartz_data::query::{QueryRequest, QueryResponse, progress::ProgressSink};
 use quartz_protocol::{ErrorKind, ProtocolError};
@@ -24,6 +19,12 @@ pub enum QueryCommand {
         settings: Option<quartz_data::query::read::SettingsReadContext>,
         reply: oneshot::Sender<Result<quartz_data::query::read::ReadResponse, ProtocolError>>,
     },
+    Run(QueryWork),
+}
+
+/// Work that can be started by the resumable query runner.
+#[derive(Debug)]
+pub enum QueryWork {
     Preview {
         request: quartz_data::query::preview::PreviewRequest,
         reply: oneshot::Sender<Result<QueryResponse, ProtocolError>>,
@@ -38,13 +39,11 @@ pub enum QueryCommand {
         reply: oneshot::Sender<Result<quartz_data::rules::read::ReadInputs, ProtocolError>>,
     },
 }
-impl QueryCommand {
+impl QueryWork {
     pub(super) fn reply_is_closed(&self) -> bool {
         match self {
             Self::Query { reply, .. } | Self::Preview { reply, .. } => reply.is_closed(),
             Self::RuleInputs { reply } => reply.is_closed(),
-            Self::Read { reply, .. } => reply.is_closed(),
-            Self::Selfreg { reply, .. } => reply.is_closed(),
         }
     }
 }
@@ -155,11 +154,11 @@ impl QueryPort {
         progress: ProgressSink,
     ) -> Result<oneshot::Receiver<Result<QueryResponse, ProtocolError>>, ProtocolError> {
         let (reply, received) = oneshot::channel();
-        self.send(QueryCommand::Preview {
+        self.send(QueryCommand::Run(QueryWork::Preview {
             request,
             reply,
             progress,
-        })?;
+        }))?;
         Ok(received)
     }
     fn send(&self, command: QueryCommand) -> Result<(), ProtocolError> {
@@ -178,7 +177,7 @@ impl QueryPort {
     ) -> Result<RuleReadReply, ProtocolError> {
         let (reply, received) = oneshot::channel();
         self.sender
-            .try_send(QueryCommand::RuleInputs { reply })
+            .try_send(QueryCommand::Run(QueryWork::RuleInputs { reply }))
             .map_err(|error| {
                 ProtocolError::new(match error {
                     crossbeam_channel::TrySendError::Full(_) => ErrorKind::Busy,
@@ -212,11 +211,11 @@ impl QueryPort {
         progress: ProgressSink,
     ) -> Result<oneshot::Receiver<Result<QueryResponse, ProtocolError>>, ProtocolError> {
         let (reply, received) = oneshot::channel();
-        self.send(QueryCommand::Query {
+        self.send(QueryCommand::Run(QueryWork::Query {
             request,
             reply,
             progress,
-        })?;
+        }))?;
         Ok(received)
     }
 }

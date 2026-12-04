@@ -1,4 +1,7 @@
-use super::SelfregRuntime;
+use super::{
+    SelfregRuntime,
+    requests::{AdmissionContext, ExternalAdmission},
+};
 use crate::core::app;
 use crate::core::app::database::context::DatabaseContext;
 use app::selfreg::{self, calls, policy::StartPolicyExt};
@@ -24,44 +27,45 @@ impl SelfregRuntime {
         self.selfreg_context(database)
             .map_err(calls::internal)
             .and_then(|context| {
-                if let calls::ReadRequest::Preview(request) = request {
-                    return self
+                let snapshot = || {
+                    self.selfreg
+                        .as_ref()
+                        .map(selfreg::Selfreg::snapshot)
+                        .transpose()
+                        .map_err(calls::internal)
+                };
+                match calls::ReadRoute::from(request) {
+                    calls::ReadRoute::Preview(request) => self
                         .selfreg
                         .as_mut()
                         .ok_or_else(|| calls::error(quartz_protocol::ErrorKind::SelfregDisabled))?
                         .preview_policy(request, &context)
                         .map_err(calls::focus::protocol_error)
-                        .map(calls::ReadResponse::Preview);
-                }
-                // This loop cannot commit a write between the immutable snapshot and its read transaction.
-                let snapshot = self
-                    .selfreg
-                    .as_ref()
-                    .map(selfreg::Selfreg::snapshot)
-                    .transpose()
-                    .map_err(calls::internal)?;
-                if let calls::ReadRequest::Snapshot(instance_id) = request {
-                    let mut response = database.store.read_selfreg(|read| {
-                        calls::read_snapshot(read, snapshot.as_deref(), &context, instance_id)
-                    })?;
-                    response.hotkey_status = self
-                        .hotkey_status
-                        .lock()
-                        .expect("bounded hotkey status lock")
-                        .clone();
-                    response.toast_feedback = self.toast_feedback;
-                    return Ok(calls::ReadResponse::Snapshot(std::sync::Arc::new(response)));
-                }
-                if let calls::ReadRequest::Evidence(request) = request {
-                    return calls::evidence::execute(
+                        .map(calls::ReadResponse::Preview),
+                    calls::ReadRoute::Snapshot(instance_id) => {
+                        let snapshot = snapshot()?;
+                        let mut response = database.store.read_selfreg(|read| {
+                            calls::read_snapshot(read, snapshot.as_deref(), &context, instance_id)
+                        })?;
+                        response.hotkey_status = self
+                            .hotkey_status
+                            .lock()
+                            .expect("bounded hotkey status lock")
+                            .clone();
+                        response.toast_feedback = self.toast_feedback;
+                        Ok(calls::ReadResponse::Snapshot(std::sync::Arc::new(response)))
+                    }
+                    calls::ReadRoute::Evidence(request) => calls::evidence::execute(
                         request,
                         database.store,
-                        snapshot,
+                        snapshot()?,
                         database.registry.snapshots().load(),
                     )
-                    .map(|body| calls::ReadResponse::Evidence(Box::new(body)));
+                    .map(|body| calls::ReadResponse::Evidence(Box::new(body))),
+                    calls::ReadRoute::Projection(request) => {
+                        calls::execute(request, database.store, snapshot()?, &context)
+                    }
                 }
-                calls::execute(request, database.store, snapshot, &context)
             })
     }
     pub(super) fn selfreg_context(
@@ -102,10 +106,9 @@ impl SelfregRuntime {
         &mut self,
         activation: app::selfreg::toast::Activation,
         database: &mut DatabaseContext<'_>,
+        admission: &mut AdmissionContext,
     ) -> Result<(app::SelfregResponse, Option<app::SelfregPublication>), app::selfreg::Error> {
-        use app::{
-            AdmittedSelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg,
-        };
+        use app::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
         use quartz_data::store::selfreg::Enablement;
         let Some(service) = &self.selfreg else {
             tracing::info!("ignored toast activation while selfreg is disabled");
@@ -123,8 +126,9 @@ impl SelfregRuntime {
                     .and_then(|id| activation.fail_request(id));
                 let result = request.and_then(|request| {
                     self.execute_selfreg(
-                        AdmittedSelfregAction::Execute(Box::new(request)),
+                        SelfregAction::Execute(Box::new(request)),
                         database,
+                        admission,
                     )
                 });
                 match result {
@@ -194,15 +198,74 @@ impl SelfregRuntime {
 
     pub(super) fn execute_selfreg(
         &mut self,
-        action: app::AdmittedSelfregAction,
+        action: app::SelfregAction,
         database: &mut DatabaseContext<'_>,
+        admission: &mut AdmissionContext,
     ) -> Result<(app::SelfregResponse, Option<app::SelfregPublication>), app::selfreg::Error> {
-        use app::{
-            AdmittedSelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg,
-        };
+        use app::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
         use quartz_data::store::selfreg::Enablement;
+        if !matches!(
+            &action,
+            SelfregAction::External(_) | SelfregAction::Focus(_) | SelfregAction::Policy(_)
+        ) {
+            database.store.limit_write_wait(app::COMMIT_HEADROOM);
+        }
         match action {
-            AdmittedSelfregAction::Tray(request) => {
+            SelfregAction::External(call) => {
+                let result = self.prepare_external(&call.request, database);
+                match result {
+                    Ok(ExternalAdmission::Execute(command)) => {
+                        admission.external_call = Some(call);
+                        self.execute_selfreg(SelfregAction::Execute(command), database, admission)
+                    }
+                    Ok(ExternalAdmission::Reply(body)) => {
+                        let _ = call.reply.send(Ok(*body));
+                        admission.replied = true;
+                        Ok((SelfregResponse::Handled, None))
+                    }
+                    Err(error) => {
+                        let _ = call.reply.send(Err(error));
+                        admission.replied = true;
+                        Ok((SelfregResponse::Handled, None))
+                    }
+                }
+            }
+            SelfregAction::Focus(call) => {
+                match app::selfreg::Selfreg::wire_request(call.request.clone()) {
+                    Ok(command) => {
+                        admission.focus = Some(call);
+                        self.execute_selfreg(
+                            SelfregAction::Execute(Box::new(command)),
+                            database,
+                            admission,
+                        )
+                    }
+                    Err(error) => {
+                        let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
+                        admission.replied = true;
+                        Ok((SelfregResponse::Handled, None))
+                    }
+                }
+            }
+            SelfregAction::Policy(call) => {
+                match app::selfreg::Selfreg::policy_request(call.request.clone()) {
+                    Ok(command) => {
+                        admission.policy = Some(call);
+                        self.execute_selfreg(
+                            SelfregAction::Execute(Box::new(command)),
+                            database,
+                            admission,
+                        )
+                    }
+                    Err(error) => {
+                        let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
+                        admission.replied = true;
+                        Ok((SelfregResponse::Handled, None))
+                    }
+                }
+            }
+
+            SelfregAction::Tray(request) => {
                 let snapshot = self
                     .selfreg
                     .as_ref()
@@ -210,10 +273,14 @@ impl SelfregRuntime {
                     .snapshot()?;
                 let context = self.selfreg_context(database)?;
                 let request = request.prepare(&snapshot, &context)?;
-                self.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(request)), database)
+                self.execute_selfreg(
+                    SelfregAction::Execute(Box::new(request)),
+                    database,
+                    admission,
+                )
             }
-            AdmittedSelfregAction::Toast(call) => {
-                let result = self.activate_toast(call.activation, database);
+            SelfregAction::Toast(call) => {
+                let result = self.activate_toast(call.activation, database, admission);
                 if let Some(reply) = call.reply {
                     let body = result
                         .as_ref()
@@ -227,7 +294,7 @@ impl SelfregRuntime {
                 }
                 result
             }
-            AdmittedSelfregAction::Hotkey(request) => {
+            SelfregAction::Hotkey(request) => {
                 let settings = database.store.selfreg_settings().map_err(|source| {
                     selfreg::Error::Storage {
                         source: quartz_data::store::selfreg::Error::Setting { source },
@@ -244,13 +311,17 @@ impl SelfregRuntime {
                         chain.status == quartz_domain::selfreg::ctdp::DefinitionStatus::Active
                     })
                 {
-                    return self.execute_selfreg(AdmittedSelfregAction::HotkeyHint, database);
+                    return self.execute_selfreg(SelfregAction::HotkeyHint, database, admission);
                 }
                 let context = self.selfreg_context(database)?;
                 let command = request.prepare(&snapshot, &context)?;
-                self.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(command)), database)
+                self.execute_selfreg(
+                    SelfregAction::Execute(Box::new(command)),
+                    database,
+                    admission,
+                )
             }
-            AdmittedSelfregAction::HotkeyHint => {
+            SelfregAction::HotkeyHint => {
                 let snapshot = self
                     .selfreg
                     .as_ref()
@@ -267,7 +338,7 @@ impl SelfregRuntime {
                     Some(publication),
                 ))
             }
-            AdmittedSelfregAction::FocusPreview(call) => {
+            SelfregAction::FocusPreview(call) => {
                 let calls::focus::PreviewCall { request, reply } = *call;
                 let result = self.selfreg_context(database).and_then(|context| {
                     self.selfreg
@@ -288,7 +359,7 @@ impl SelfregRuntime {
                 }
                 Ok((SelfregResponse::Handled, None))
             }
-            AdmittedSelfregAction::PolicyEvaluate(call) => {
+            SelfregAction::PolicyEvaluate(call) => {
                 let calls::policy::EvaluateCall { request, reply } = *call;
                 let result = self.selfreg_context(database).and_then(|context| {
                     let zone = quartz_data::query::RunQueryError::system_time_zone(
@@ -319,15 +390,19 @@ impl SelfregRuntime {
                 }
                 Ok((SelfregResponse::Handled, None))
             }
-            AdmittedSelfregAction::Monitor(candidate) => {
+            SelfregAction::Monitor(candidate) => {
                 let request = selfreg::Request {
                     uuid: candidate.signal.request_uuid.clone(),
                     expected_version: candidate.expected_version,
                     command: selfreg::Command::Monitor(candidate),
                 };
-                self.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(request)), database)
+                self.execute_selfreg(
+                    SelfregAction::Execute(Box::new(request)),
+                    database,
+                    admission,
+                )
             }
-            AdmittedSelfregAction::SetEnabled(mode) => {
+            SelfregAction::SetEnabled(mode) => {
                 let publication = match mode {
                     Enablement::Enabled => {
                         let loaded = if self.selfreg.is_none() {
@@ -370,7 +445,7 @@ impl SelfregRuntime {
                 };
                 Ok((SelfregResponse::State { mode, version }, publication))
             }
-            AdmittedSelfregAction::Execute(request) => {
+            SelfregAction::Execute(request) => {
                 if self.selfreg.is_none() {
                     return Err(selfreg::Error::Disabled);
                 }
@@ -398,7 +473,7 @@ impl SelfregRuntime {
                     .transpose()?;
                 Ok((SelfregResponse::Receipt(outcome.receipt), publication))
             }
-            AdmittedSelfregAction::OpenReview => {
+            SelfregAction::OpenReview => {
                 let snapshot = self
                     .selfreg
                     .as_ref()

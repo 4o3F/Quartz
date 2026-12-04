@@ -127,7 +127,7 @@ mod selfreg_wiring {
         let runtime = runtime(Enablement::Enabled);
         let port = runtime.workers.selfreg.clone();
         let call = |op, body| {
-            port.focus(crate::ipc::selfreg::focus::WriteRequest::decode(op, body).expect("decode"))
+            port.focus(crate::ipc::test_support::focus(op, body).expect("decode"))
                 .expect("admit")
                 .blocking_recv()
                 .expect("reply")
@@ -173,16 +173,15 @@ mod selfreg_wiring {
         let runtime = runtime(Enablement::Enabled);
         let port = runtime.workers.selfreg.clone();
         let call = |op, body| {
-            port.policy(
-                crate::ipc::selfreg::policy::WriteRequest::decode(op, body).expect("decode"),
-            )
-            .expect("admit")
-            .blocking_recv()
-            .expect("reply")
-            .and_then(|response| {
-                serde_json::to_value(response).map_err(crate::core::app::selfreg::calls::internal)
-            })
-            .expect("write")
+            port.policy(crate::ipc::test_support::policy(op, body).expect("decode"))
+                .expect("admit")
+                .blocking_recv()
+                .expect("reply")
+                .and_then(|response| {
+                    serde_json::to_value(response)
+                        .map_err(crate::core::app::selfreg::calls::internal)
+                })
+                .expect("write")
         };
         call(
             wire::Op::PolicyCreate,
@@ -248,7 +247,7 @@ mod selfreg_wiring {
         )
         .expect("chain");
         let call = |op, body| {
-            port.signal(crate::ipc::selfreg::signal::Request::decode(op, body).expect("request"))
+            port.signal(crate::ipc::test_support::signal(op, body).expect("request"))
                 .expect("admit")
                 .blocking_recv()
                 .expect("reply")
@@ -2973,7 +2972,6 @@ fn failed_persistence_recovers_without_any_new_capture_observation() {
 #[test]
 fn committed_classification_edit_immediately_splits_capture_without_another_observation() {
     use crate::core::app::MainCommand;
-    use crate::persistence::dispatch::WriteRequest;
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
     runtime.observe(CaptureEvent::Session(SessionStatus::Ready(BTreeSet::new())));
@@ -3003,7 +3001,7 @@ fn committed_classification_edit_immediately_splits_capture_without_another_obse
         "fixture title",
     ));
     let text = "format='quartz-rules/1'\n[set]\nkey='user.capture'\nkind='classification'\nname='Classification'\nparent='builtin.classification'\n[[rule]]\nid='test'\nlabel='Test'\ncategory='builtin:learning'\nwhen=[{field='app.exe_name',op='equals',value='app.exe'}]\n";
-    let request = WriteRequest::decode(
+    let request = crate::ipc::test_support::write(
         quartz_protocol::Op::RuleSetsEdit,
         serde_json::json!({"key":"user.capture","base_version":0,"text":text}),
     )
@@ -3038,7 +3036,7 @@ fn rule_validation_dispatch_returns_diagnostics_without_publishing_or_saving_a_r
     use quartz_data::query::read::ReadResponse;
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let request = crate::persistence::query_dispatch::decode_read(quartz_protocol::Op::RulesTextValidate, serde_json::json!({
+    let request = crate::ipc::test_support::read(quartz_protocol::Op::RulesTextValidate, serde_json::json!({
         "key":"user.validation", "base_version":0,
         "text":"format='quartz-rules/1'\n[set]\nkey='user.validation'\nkind='privacy'\nname='Draft'\n"
     })).expect("typed validation");

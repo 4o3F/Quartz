@@ -135,13 +135,7 @@ fn slow_failure_uses_completion_clock_and_leaves_other_channels_serviceable() {
     };
     fixture
         .database
-        .runner
-        .start(
-            &mut fixture.database.store,
-            command,
-            &fixture.database.registry,
-            || Ok(quartz_protocol::state::Weekday::Monday),
-        )
+        .query_command(command)
         .expect("service read");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()

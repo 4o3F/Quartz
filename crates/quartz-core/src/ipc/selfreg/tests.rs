@@ -547,7 +547,7 @@ async fn request_fixtures_reach_the_correct_port_and_preserve_errors() {
             "{name}"
         );
         assert_eq!(
-            IpcCall::decode(op, body)
+            crate::ipc::test_support::selfreg(op, body)
                 .expect("decoded request")
                 .submit(None)
                 .err(),
@@ -611,7 +611,7 @@ async fn toast_reply_preserves_accepted_wire_bytes_and_unavailable_port_is_busy(
         serde_json::to_string(&Envelope::Response(response)).expect("toast response JSON"),
         r#"{"t":"res","id":42,"ok":true,"body":{"accepted":true}}"#
     );
-    let call = IpcCall::decode(Op::UiOpen, serde_json::json!({"toast":
+    let call = crate::ipc::test_support::selfreg(Op::UiOpen, serde_json::json!({"toast":
         "action=open_adjudicate&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7"
     })).expect("toast activation");
     assert_eq!(

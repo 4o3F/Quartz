@@ -1,7 +1,7 @@
 //! M4 acceptance tests (A1/A2): cross-view consistency, extraction cache parity,
 //! and subscribed day-version invalidation.
 
-use crate::persistence::{CheckpointCollection, Persistence, dispatch::WriteRequest};
+use crate::persistence::{CheckpointCollection, Persistence};
 use crate::persistence::{
     test_support::CaptureFixture,
     version_dispatch::{PublishedVersions, VersionChannel, VersionPort, VersionPublisher},
@@ -99,8 +99,8 @@ fn run_preview(
     registry: &RegistryShell,
     body: serde_json::Value,
 ) -> wire::rules::RulesPreviewResponse {
-    let request =
-        crate::persistence::query_dispatch::decode_preview(body).expect("decode preview request");
+    let request = crate::ipc::test_support::preview(quartz_protocol::Op::RulesPreview, body)
+        .expect("decode preview request");
     let mut reader = store.take_query_reader();
     let mut job = PreviewJob::start(&mut reader, request, registry).expect("start preview");
     let response = loop {
@@ -1337,7 +1337,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n"
 
     // (c) Category rename (metadata)
     let dev = quartz_domain::categories::BuiltinCategory::Development;
-    let rename = WriteRequest::decode(
+    let rename = crate::ipc::test_support::write(
         wire::Op::CategoriesUpdate,
         serde_json::to_value(wire::categories::CategoriesUpdateRequest {
             entity: wire::categories::CategoryEdit {

@@ -3,7 +3,6 @@ use quartz_data::store::test_support::query::QueryFixture;
 use quartz_protocol::ErrorKind;
 #[test]
 fn write_failures_log_typed_causes_without_user_content() {
-    use crate::persistence::dispatch::WriteRequest;
     use std::io::{Read, Seek};
     let mut fixture = QueryFixture::new(0);
     let mut registry = quartz_data::rules::registry::RegistryShell::open(
@@ -32,12 +31,14 @@ fn write_failures_log_typed_causes_without_user_content() {
     ];
     for (op, body) in bodies {
         let error = tracing::dispatcher::with_default(&subscriber, || {
-            WriteRequest::decode(op, body).expect("decode").execute(
-                &mut fixture.store,
-                quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
-                None,
-                &mut registry,
-            )
+            crate::ipc::test_support::write(op, body)
+                .expect("decode")
+                .execute(
+                    &mut fixture.store,
+                    quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+                    None,
+                    &mut registry,
+                )
         })
         .expect_err("injected failure");
         assert_eq!(error.kind, ErrorKind::Internal);
@@ -55,7 +56,6 @@ fn write_failures_log_typed_causes_without_user_content() {
 }
 #[test]
 fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
-    use crate::persistence::dispatch::WriteRequest;
     use std::io::{Read, Seek};
     enum Fault {
         DanglingCategory,
@@ -111,7 +111,7 @@ fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
             .with_writer(std::sync::Mutex::new(log.try_clone().expect("writer")))
             .finish();
         let error = tracing::subscriber::with_default(subscriber, || {
-            WriteRequest::decode(
+            crate::ipc::test_support::write(
                 quartz_protocol::Op::AnnotationsCreate,
                 serde_json::to_value(request).expect("request"),
             )

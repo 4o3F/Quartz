@@ -172,19 +172,37 @@ impl Data {
         &mut self,
         request: ReadRequest,
     ) -> Result<quartz_data::query::selfreg_reads::ReadResponse, wire::ProtocolError> {
-        if self.enabled
-            && let ReadRequest::Preview(request) = request
-        {
-            return self
-                .service
-                .preview_policy(request, &context())
-                .map_err(super::focus::protocol_error)
-                .map(quartz_data::query::selfreg_reads::ReadResponse::Preview);
-        }
+        use crate::core::app::selfreg::calls::{self, ReadResponse, ReadRoute};
         let snapshot = self
             .enabled
             .then(|| self.service.snapshot().expect("snapshot"));
-        crate::core::app::selfreg::calls::execute(request, &mut self.store, snapshot, &context())
+        match ReadRoute::from(request) {
+            ReadRoute::Projection(request) => {
+                calls::execute(request, &mut self.store, snapshot, &context())
+            }
+            ReadRoute::Snapshot(instance_id) => self
+                .store
+                .read_selfreg(|read| {
+                    calls::read_snapshot(read, snapshot.as_deref(), &context(), instance_id)
+                })
+                .map(|snapshot| ReadResponse::Snapshot(Arc::new(snapshot))),
+            ReadRoute::Preview(request) => {
+                if !self.enabled {
+                    return Err(error(wire::ErrorKind::SelfregDisabled));
+                }
+                self.service
+                    .preview_policy(request, &context())
+                    .map_err(super::focus::protocol_error)
+                    .map(ReadResponse::Preview)
+            }
+            ReadRoute::Evidence(request) => calls::evidence::execute(
+                request,
+                &mut self.store,
+                snapshot,
+                self.rules.snapshots().load(),
+            )
+            .map(|response| ReadResponse::Evidence(Box::new(response))),
+        }
     }
     fn forbid_writes(&mut self) {
         {
@@ -787,7 +805,9 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
                 after: after.clone(),
                 limit: None,
                 archived: None,
-            }),
+            })
+            .try_into()
+            .expect("projection read"),
             &mut data.store,
             Some(snapshot.clone()),
             &context(),
@@ -804,7 +824,9 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
             let body = crate::core::app::selfreg::calls::execute(
                 ReadRequest::Get(wire::selfreg::FocusGetRequest {
                     object: object.clone(),
-                }),
+                })
+                .try_into()
+                .expect("projection read"),
                 &mut data.store,
                 Some(snapshot.clone()),
                 &context(),

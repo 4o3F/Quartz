@@ -2,12 +2,21 @@ use super::SelfregRuntime;
 use crate::core::app;
 use crate::core::app::database::{context::DatabaseContext, error::RunDatabaseLoopError};
 use crate::persistence::PersistenceState;
-use app::{COMMIT_HEADROOM, selfreg::calls};
+use app::selfreg::calls;
 use std::time::Duration;
 
-enum ExternalAdmission {
+pub(super) enum ExternalAdmission {
     Execute(Box<app::selfreg::Request>),
     Reply(Box<calls::signal::Response>),
+}
+
+/// Reply data retained while a wire command is admitted and executed.
+#[derive(Default)]
+pub(super) struct AdmissionContext {
+    pub(super) replied: bool,
+    pub(super) focus: Option<Box<calls::focus::WriteCall>>,
+    pub(super) policy: Option<Box<calls::policy::WriteCall>>,
+    pub(super) external_call: Option<Box<calls::signal::Call>>,
 }
 
 impl SelfregRuntime {
@@ -115,66 +124,12 @@ impl SelfregRuntime {
                 return Ok(());
             }
         }
-        use app::{AdmittedSelfregAction, SelfregAction};
-        let mut focus = None;
-        let mut policy = None;
-        let mut external_call = None;
-        let action = match request.action {
-            SelfregAction::External(call) => {
-                let result = self.prepare_external(&call.request, database);
-                match result {
-                    Ok(ExternalAdmission::Execute(command)) => {
-                        external_call = Some(call);
-                        AdmittedSelfregAction::Execute(command)
-                    }
-                    Ok(ExternalAdmission::Reply(body)) => {
-                        let _ = call.reply.send(Ok(*body));
-                        return Ok(());
-                    }
-                    Err(error) => {
-                        let _ = call.reply.send(Err(error));
-                        return Ok(());
-                    }
-                }
-            }
-            SelfregAction::Focus(call) => {
-                match app::selfreg::Selfreg::wire_request(call.request.clone()) {
-                    Ok(command) => {
-                        focus = Some(call);
-                        AdmittedSelfregAction::Execute(Box::new(command))
-                    }
-                    Err(error) => {
-                        let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
-                        return Ok(());
-                    }
-                }
-            }
-            SelfregAction::Policy(call) => {
-                match app::selfreg::Selfreg::policy_request(call.request.clone()) {
-                    Ok(command) => {
-                        policy = Some(call);
-                        AdmittedSelfregAction::Execute(Box::new(command))
-                    }
-                    Err(error) => {
-                        let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
-                        return Ok(());
-                    }
-                }
-            }
-            SelfregAction::Tray(request) => AdmittedSelfregAction::Tray(request),
-            SelfregAction::Toast(call) => AdmittedSelfregAction::Toast(call),
-            SelfregAction::FocusPreview(call) => AdmittedSelfregAction::FocusPreview(call),
-            SelfregAction::PolicyEvaluate(call) => AdmittedSelfregAction::PolicyEvaluate(call),
-            SelfregAction::Hotkey(request) => AdmittedSelfregAction::Hotkey(request),
-            SelfregAction::HotkeyHint => AdmittedSelfregAction::HotkeyHint,
-            SelfregAction::Execute(request) => AdmittedSelfregAction::Execute(request),
-            SelfregAction::SetEnabled(mode) => AdmittedSelfregAction::SetEnabled(mode),
-            SelfregAction::OpenReview => AdmittedSelfregAction::OpenReview,
-            SelfregAction::Monitor(candidate) => AdmittedSelfregAction::Monitor(candidate),
-        };
-        database.store.limit_write_wait(COMMIT_HEADROOM);
-        let result = self.execute_selfreg(action, database);
+        let mut admission = AdmissionContext::default();
+        let result = self.execute_selfreg(request.action, database, &mut admission);
         database.store.limit_write_wait(Duration::MAX);
+        if admission.replied {
+            return Ok(());
+        }
         match result {
             Ok((response, publication)) => {
                 let published = if let Some(publication) = publication {
@@ -183,7 +138,7 @@ impl SelfregRuntime {
                 } else {
                     Ok(())
                 };
-                if let Some(call) = focus {
+                if let Some(call) = admission.focus {
                     let value = match &response {
                         app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
                             app::selfreg::focus::response(&call.request, receipt)
@@ -192,7 +147,7 @@ impl SelfregRuntime {
                     };
                     let _ = call.reply.send(value);
                 }
-                if let Some(call) = policy {
+                if let Some(call) = admission.policy {
                     let value = match &response {
                         app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
                             calls::receipt(receipt)
@@ -201,7 +156,7 @@ impl SelfregRuntime {
                     };
                     let _ = call.reply.send(value);
                 }
-                if let Some(call) = external_call {
+                if let Some(call) = admission.external_call {
                     let value = match &response {
                         app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
                             calls::signal::response(&call.request, receipt)
@@ -216,11 +171,11 @@ impl SelfregRuntime {
             Err(error) => {
                 let committed_failure =
                     matches!(error, app::selfreg::Error::PublishCommitted { .. });
-                if let Some(call) = focus {
+                if let Some(call) = admission.focus {
                     let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
-                } else if let Some(call) = policy {
+                } else if let Some(call) = admission.policy {
                     let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
-                } else if let Some(call) = external_call {
+                } else if let Some(call) = admission.external_call {
                     let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
                 } else {
                     let _ = request.reply.try_send(Err(error));
@@ -233,7 +188,7 @@ impl SelfregRuntime {
         Ok(())
     }
 
-    fn prepare_external(
+    pub(super) fn prepare_external(
         &mut self,
         request: &calls::signal::Request,
         database: &mut DatabaseContext<'_>,

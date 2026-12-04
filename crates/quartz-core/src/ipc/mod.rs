@@ -12,8 +12,9 @@ pub(crate) mod selfreg;
 mod session;
 #[cfg(any(test, feature = "test-support"))]
 pub use session::Action;
+#[cfg(test)]
+pub(crate) use session::test_support;
 pub(crate) mod summary;
-mod timed;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::persistence::dispatch::WriteChannel;

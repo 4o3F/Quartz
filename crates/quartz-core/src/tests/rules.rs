@@ -4,7 +4,6 @@ use quartz_protocol as wire;
 #[test]
 fn validation_uses_live_category_references_and_marks_installed_conflict_locations_as_unavailable()
 {
-    use crate::persistence::dispatch::WriteRequest;
     let mut fixture = ValidationFixture::new();
     let source = "format='quartz-rules/1'\n[set]\nkey='user.category'\nkind='classification'\nname='Category'\n[[rule]]\nid='one'\nlabel='Label'\ncategory='builtin:development'\nwhen=[{field='app.exe_name',op='equals',value='code.exe'}]\n";
     assert!(
@@ -17,7 +16,7 @@ fn validation_uses_live_category_references_and_marks_installed_conflict_locatio
         quartz_domain::categories::BuiltinCategory::Development,
     )
     .0;
-    let archive = WriteRequest::decode(
+    let archive = crate::ipc::test_support::write(
         wire::Op::CategoriesArchive,
         serde_json::json!({"uuid":uuid,"archived":true}),
     )

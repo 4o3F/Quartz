@@ -53,10 +53,11 @@ impl TestDatabase {
                         Err(_) => return,
                     },
                     recv(channel.receiver) -> query => match query {
-                        Ok(QueryCommand::RuleInputs {reply}) => { let result = fixture.store.rule_read_metadata().map(|metadata_version| quartz_data::rules::read::ReadInputs {snapshot: snapshots.load(), metadata_version}).map_err(|_| ProtocolError::new(ErrorKind::Internal)); let _ = reply.send(result); }
-                        Ok(command @ (QueryCommand::Query {..} | QueryCommand::Preview {..} | QueryCommand::Read {..} | QueryCommand::Selfreg {..})) => {
+                        Ok(QueryCommand::Read {request, settings, reply}) => { let _ = reply.send(request.execute(&mut fixture.store, &registry, settings)); }
+                        Ok(QueryCommand::Selfreg {..}) => panic!("selfreg reads require the selfreg runtime"),
+                        Ok(QueryCommand::Run(work)) => {
                             let mut runner = crate::persistence::query_runner::QueryRunner::default();
-                            runner.start(&mut fixture.store, command, &registry, || Ok(quartz_protocol::state::Weekday::Monday)).expect("start query");
+                            runner.start(&mut fixture.store, work, &registry, || Ok(quartz_protocol::state::Weekday::Monday)).expect("start query");
                             while runner.is_running() { runner.step(&mut fixture.store).expect("step query"); }
                         }
                         Err(_) => return,
@@ -95,11 +96,13 @@ impl QueryChannel {
             let (reply, _) = oneshot::channel();
             self.port
                 .sender
-                .try_send(QueryCommand::Query {
-                    request: request.clone(),
-                    reply,
-                    progress: ProgressSink::disabled(),
-                })
+                .try_send(QueryCommand::Run(
+                    crate::persistence::query_dispatch::QueryWork::Query {
+                        request: request.clone(),
+                        reply,
+                        progress: ProgressSink::disabled(),
+                    },
+                ))
                 .expect("fill query queue");
         }
     }

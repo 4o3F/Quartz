@@ -206,12 +206,6 @@ impl DatabaseLoop {
                         return Ok(());
                     }
                 }
-                DatabaseInput::Query(
-                    crate::persistence::query_dispatch::QueryCommand::Selfreg { request, reply },
-                ) => {
-                    let (selfreg, mut database) = self.selfreg_parts();
-                    let _ = reply.send(selfreg.read(request, &mut database));
-                }
                 DatabaseInput::Query(command) => self.query_command(command)?,
                 DatabaseInput::Versions(command) => self.version_command(command)?,
                 DatabaseInput::UserWrite(command) => self.write_command(command)?,
@@ -222,21 +216,36 @@ impl DatabaseLoop {
         &mut self,
         command: crate::persistence::query_dispatch::QueryCommand,
     ) -> Result<(), RunDatabaseLoopError> {
-        let mut command = command;
-        if let crate::persistence::query_dispatch::QueryCommand::Read {
-            settings: Some(settings),
-            ..
-        } = &mut command
-        {
-            settings.hotkey_status = self.selfreg.hotkey_status();
+        use crate::persistence::query_dispatch::QueryCommand;
+        match command {
+            QueryCommand::Selfreg { request, reply } => {
+                let (selfreg, mut database) = self.selfreg_parts();
+                let _ = reply.send(selfreg.read(request, &mut database));
+                Ok(())
+            }
+            QueryCommand::Read {
+                request,
+                mut settings,
+                reply,
+            } => {
+                if reply.is_closed() {
+                    return Ok(());
+                }
+                if let Some(settings) = &mut settings {
+                    settings.hotkey_status = self.selfreg.hotkey_status();
+                }
+                let _ = reply.send(request.execute(&mut self.store, &self.registry, settings));
+                Ok(())
+            }
+            QueryCommand::Run(work) => self
+                .runner
+                .start(&mut self.store, work, &self.registry, || {
+                    (self.locale)()
+                        .map(|locale| locale.first_day_of_week)
+                        .map_err(|_| ())
+                })
+                .map_err(|source| RunDatabaseLoopError::Query { source }),
         }
-        self.runner
-            .start(&mut self.store, command, &self.registry, || {
-                (self.locale)()
-                    .map(|locale| locale.first_day_of_week)
-                    .map_err(|_| ())
-            })
-            .map_err(|source| RunDatabaseLoopError::Query { source })
     }
 
     pub(super) fn drain_ready(&mut self) -> Result<DrainProgress, RunDatabaseLoopError> {

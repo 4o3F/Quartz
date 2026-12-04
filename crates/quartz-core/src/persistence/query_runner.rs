@@ -1,5 +1,5 @@
 //! Resumable query ownership and reply delivery on the database thread.
-use super::query_dispatch::QueryCommand;
+use super::query_dispatch::QueryWork;
 use quartz_data::query::{QueryJob, QueryResponse, RunQueryError};
 use quartz_data::store::Store;
 use quartz_protocol::{ErrorKind, ProtocolError};
@@ -117,36 +117,17 @@ impl QueryRunner {
     pub fn start(
         &mut self,
         store: &mut Store,
-        command: QueryCommand,
+        command: QueryWork,
         registry: &quartz_data::rules::registry::RegistryShell,
         read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
     ) -> Result<(), RunQueryError> {
         if command.reply_is_closed() {
             return Ok(());
         }
-        let command = match command {
-            QueryCommand::Read {
-                request,
-                settings,
-                reply,
-            } => {
-                let _ = reply.send(request.execute(store, registry, settings));
-                return Ok(());
-            }
-            command => command,
-        };
         let rules = registry.snapshots().load();
         let mut reader = store.take_query_reader();
         let StartedQuery { result, reply } = match command {
-            QueryCommand::Selfreg { reply, .. } => {
-                if let Some(reader) = reader {
-                    store.return_query_reader(reader);
-                }
-                let _ = reply.send(Err(ProtocolError::new(ErrorKind::Internal)));
-                return Ok(());
-            }
-            QueryCommand::Read { .. } => unreachable!("small reads complete before query startup"),
-            QueryCommand::RuleInputs { reply } => {
+            QueryWork::RuleInputs { reply } => {
                 if let Some(reader) = reader {
                     store.return_query_reader(reader);
                 }
@@ -160,7 +141,7 @@ impl QueryRunner {
                 let _ = reply.send(result);
                 return Ok(());
             }
-            QueryCommand::Query {
+            QueryWork::Query {
                 request,
                 reply,
                 mut progress,
@@ -170,7 +151,7 @@ impl QueryRunner {
                     .map(|job| RunningJob::Query(Box::new(job.with_progress(progress))));
                 StartedQuery { result, reply }
             }
-            QueryCommand::Preview {
+            QueryWork::Preview {
                 request,
                 reply,
                 mut progress,
@@ -330,7 +311,10 @@ mod tests {
             runner
                 .start(
                     &mut fixture.store,
-                    channel.receiver.try_recv().expect("queued query"),
+                    match channel.receiver.try_recv().expect("queued query") {
+                        super::super::query_dispatch::QueryCommand::Run(work) => work,
+                        _ => panic!("query work"),
+                    },
                     &registry,
                     || Ok(quartz_protocol::state::Weekday::Monday),
                 )
@@ -374,7 +358,10 @@ mod tests {
         runner
             .start(
                 &mut fixture.store,
-                channel.receiver.try_recv().expect("queued query"),
+                match channel.receiver.try_recv().expect("queued query") {
+                    super::super::query_dispatch::QueryCommand::Run(work) => work,
+                    _ => panic!("query work"),
+                },
                 &registry,
                 || panic!("cancelled query must not prepare a calendar"),
             )

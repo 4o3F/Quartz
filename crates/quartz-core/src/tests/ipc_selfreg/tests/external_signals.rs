@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    ipc::selfreg::{focus::protocol_error, signal::Request as ExternalRequest},
+    core::app::selfreg::calls::{focus::protocol_error, signal::Request as ExternalRequest},
     selfreg_external::{self as external, crypto::SecretKey},
 };
 use quartz_data::store::selfreg::test_support::SelfregTestSupport;
@@ -75,13 +75,13 @@ impl Harness {
                         &context,
                     )
                     .map_err(protocol_error)?;
-                crate::ipc::selfreg::signal::response(&request, &result.receipt)
+                crate::core::app::selfreg::calls::signal::response(&request, &result.receipt)
             }
         }
     }
     fn focus(
         &mut self,
-        request: crate::ipc::selfreg::focus::WriteRequest,
+        request: crate::core::app::selfreg::calls::focus::WriteRequest,
     ) -> Result<crate::core::app::selfreg::calls::focus::Response, wire::ProtocolError> {
         let command = Selfreg::wire_request(request.clone()).map_err(protocol_error)?;
         let result = self
@@ -484,7 +484,7 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
 #[test]
 fn a_failed_last_seen_write_rolls_back_signal_events_receipt_and_cache() {
     let mut harness = Harness::new();
-    let source_request=ExternalRequest::decode(wire::Op::SignalSourcesCreate,json!({"request_uuid":request(3300),"expected_version":0,"name":"Atomic","scopes":{"kinds":["start"],"objects":[id(3)]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
+    let source_request=crate::ipc::test_support::signal(wire::Op::SignalSourcesCreate,json!({"request_uuid":request(3300),"expected_version":0,"name":"Atomic","scopes":{"kinds":["start"],"objects":[id(3)]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
     let source = serde_json::to_value(harness.receive(source_request).expect("source"))
         .expect("source JSON");
     let signed = signature(
@@ -495,7 +495,8 @@ fn a_failed_last_seen_write_rolls_back_signal_events_receipt_and_cache() {
     );
     let before = harness.data.service.snapshot().expect("snapshot");
     harness.data.store.selfreg().test_execute("CREATE TRIGGER fail_last_seen BEFORE UPDATE ON external_sources BEGIN SELECT RAISE(ABORT,'fail last seen'); END;").expect("trigger");
-    let command = ExternalRequest::decode(wire::Op::SignalStart, json!(signed)).expect("signal");
+    let command =
+        crate::ipc::test_support::signal(wire::Op::SignalStart, json!(signed)).expect("signal");
     assert_eq!(
         harness.receive(command.clone()).expect_err("rollback"),
         error(wire::ErrorKind::Internal)

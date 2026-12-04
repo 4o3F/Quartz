@@ -12,9 +12,7 @@ use main_queue::{MainChannel, MainSender};
 pub mod ports;
 mod runtime;
 pub mod selfreg;
-use selfreg::port::{
-    AdmittedSelfregAction, HotkeyStatus, MonitorPlan, MonitorPublisher, SelfregRequest,
-};
+use selfreg::port::{HotkeyStatus, MonitorPlan, MonitorPublisher, SelfregRequest};
 pub use selfreg::port::{
     SELFREG_REQUEST_CAPACITY, SelfregAction, SelfregAdmissionError, SelfregIntent, SelfregPort,
     SelfregPublication, SelfregResponse,

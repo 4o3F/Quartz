@@ -1,5 +1,5 @@
 use super::*;
-use crate::ipc::selfreg::focus::{WriteRequest, protocol_error};
+use crate::core::app::selfreg::calls::focus::{WriteRequest, protocol_error};
 use quartz_protocol::selfreg::ChainId;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -660,7 +660,7 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
         );
         write(
             &mut data,
-            WriteRequest::decode(op, body).expect("request"),
+            crate::ipc::test_support::focus(op, body).expect("request"),
             at,
         )
         .expect("write");
@@ -690,10 +690,10 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
         (1000, 7000)
     );
     let current = data.service.snapshot().expect("snapshot").last_event_id;
-    let report=write(&mut data,WriteRequest::decode(wire::Op::FocusReport,json!({"request_uuid":request(954),"expected_version":current,"target":task_target(3,953)})).expect("report request"),7000).expect("report");
+    let report=write(&mut data,crate::ipc::test_support::focus(wire::Op::FocusReport,json!({"request_uuid":request(954),"expected_version":current,"target":task_target(3,953)})).expect("report request"),7000).expect("report");
     let report = serde_json::to_value(report).expect("report JSON");
     let current = data.service.snapshot().expect("snapshot").last_event_id;
-    write(&mut data,WriteRequest::decode(wire::Op::FocusJudgeFail,json!({"request_uuid":request(955),"expected_version":current,"suspect":report.pointer("/suspect").expect("/suspect field")})).expect("judgment request"),8000).expect("reset");
+    write(&mut data,crate::ipc::test_support::focus(wire::Op::FocusJudgeFail,json!({"request_uuid":request(955),"expected_version":current,"suspect":report.pointer("/suspect").expect("/suspect field")})).expect("judgment request"),8000).expect("reset");
     assert!(
         data.store
             .selfreg()
