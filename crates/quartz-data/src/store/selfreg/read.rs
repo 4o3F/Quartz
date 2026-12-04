@@ -538,10 +538,11 @@ fn history_page(
             let source_uuid = row
                 .external_source_id
                 .and_then(|id| sources.get(&id).cloned());
-            let kind = serde_json::to_value(row.kind)?
-                .as_str()
-                .ok_or(Error::InvalidRecord)?
-                .to_owned();
+            let kind =
+                serde_json::to_value(quartz_protocol::selfreg::SelfregEventKind::from(row.kind))?
+                    .as_str()
+                    .ok_or(Error::InvalidRecord)?
+                    .to_owned();
             Ok(HistoryEvent {
                 id,
                 event,

@@ -96,107 +96,146 @@ pub enum PrecedentScope {
     TextOnly,
 }
 
-/// Requested fixed-duration or open-ended focus task.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum FocusTaskSpec {
-    Fixed { duration_ms: NonZeroU64 },
-    Open {},
+// Requests reject unknown fields at every level; views accept fields from newer peers.
+macro_rules! focus_definition_family {
+    ([$($strict:tt)*], [$($unit:tt)*], $task:ident, $condition:ident, $monitor:ident, $group:ident, $level:ident, $hierarchy:ident, $chain:ident, $stage:ident, $reservation:ident, $definition:ident, $suspect:ident) => {
+        /// Fixed-duration or open-ended focus task.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        pub enum $task {
+            Fixed { duration_ms: NonZeroU64 },
+            Open $($unit)*,
+        }
+
+        /// Condition that makes a focus activity suspect.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        pub enum $condition {
+            Distraction $($unit)*,
+            Locked { after_ms: u64 },
+            Away { after_ms: u64 },
+        }
+
+        /// Monitor version, grace period, and suspect conditions.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        pub struct $monitor {
+            pub version: u32,
+            pub grace_ms: NonZeroU64,
+            pub conditions: Vec<$condition>,
+        }
+
+        /// Completion requirement for a focus hierarchy group.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        pub enum $group {
+            ReservationAfterUnits {
+                positions: Vec<NonZeroU64>,
+            },
+            UnitTypeTarget {
+                unit_type: String,
+                count: NonZeroU64,
+            },
+        }
+
+        /// Group requirements at one focus hierarchy level.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        pub struct $level {
+            pub level: NonZeroU32,
+            pub requirements: Vec<$group>,
+        }
+
+        /// Hierarchy arities and requirements for a focus chain.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        pub struct $hierarchy {
+            pub version: u32,
+            pub arities: Vec<NonZeroU32>,
+            pub requirements: Vec<$level>,
+        }
+
+        /// Focus chain configuration, including task, hierarchy, and monitoring.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        pub struct $chain {
+            pub version: u32,
+            pub id: ProtocolObjectId,
+            pub name: String,
+            pub marker: String,
+            pub task: $task,
+            pub observability: FocusObservability,
+            pub default_unit_type: Option<String>,
+            pub hierarchy: Option<$hierarchy>,
+            pub monitor: $monitor,
+        }
+
+        /// Signal and time window for a reservation stage.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        pub struct $stage {
+            pub signal: FocusStageSignal,
+            pub within_ms: Option<NonZeroU64>,
+        }
+
+        /// Sequence of reservation stages targeting a focus chain.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        pub struct $reservation {
+            pub version: u32,
+            pub id: ProtocolObjectId,
+            pub target_chain: ProtocolObjectId,
+            pub stages: Vec<$stage>,
+            pub per_count_ms: Option<NonZeroU64>,
+        }
+
+        /// Definition of a focus chain or reservation.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        pub enum $definition {
+            Chain {
+                definition: $chain,
+            },
+            Reservation {
+                definition: $reservation,
+            },
+        }
+
+        /// Reference to a suspect event in a focus chain generation.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        $($strict)*
+        pub struct $suspect {
+            pub object: ProtocolObjectId,
+            pub generation: ChainGeneration,
+            pub event_id: SelfregEventId,
+        }
+
+    };
 }
 
-/// Requested condition that makes a focus activity suspect.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum FocusMonitorCondition {
-    Distraction {},
-    Locked { after_ms: u64 },
-    Away { after_ms: u64 },
-}
-
-/// Requested monitor version, grace period, and suspect conditions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FocusMonitorSettings {
-    pub version: u32,
-    pub grace_ms: NonZeroU64,
-    pub conditions: Vec<FocusMonitorCondition>,
-}
-
-/// Requested completion requirement for a focus hierarchy group.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum FocusGroupRequirement {
-    ReservationAfterUnits {
-        positions: Vec<NonZeroU64>,
-    },
-    UnitTypeTarget {
-        unit_type: String,
-        count: NonZeroU64,
-    },
-}
-
-/// Requested group requirements at one focus hierarchy level.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FocusLevelRequirements {
-    pub level: NonZeroU32,
-    pub requirements: Vec<FocusGroupRequirement>,
-}
-
-/// Requested hierarchy arities and requirements for a focus chain.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FocusHierarchy {
-    pub version: u32,
-    pub arities: Vec<NonZeroU32>,
-    pub requirements: Vec<FocusLevelRequirements>,
-}
-
-/// Requested focus chain configuration, including task, hierarchy, and monitoring.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FocusChainDefinition {
-    pub version: u32,
-    pub id: ProtocolObjectId,
-    pub name: String,
-    pub marker: String,
-    pub task: FocusTaskSpec,
-    pub observability: FocusObservability,
-    pub default_unit_type: Option<String>,
-    pub hierarchy: Option<FocusHierarchy>,
-    pub monitor: FocusMonitorSettings,
-}
-
-/// Requested signal and time window for a reservation stage.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FocusReservationStage {
-    pub signal: FocusStageSignal,
-    pub within_ms: Option<NonZeroU64>,
-}
-
-/// Requested sequence of reservation stages targeting a focus chain.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FocusReservationDefinition {
-    pub version: u32,
-    pub id: ProtocolObjectId,
-    pub target_chain: ProtocolObjectId,
-    pub stages: Vec<FocusReservationStage>,
-    pub per_count_ms: Option<NonZeroU64>,
-}
-
-/// Requested definition of a focus chain or reservation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum FocusDefinition {
-    Chain {
-        definition: FocusChainDefinition,
-    },
-    Reservation {
-        definition: FocusReservationDefinition,
-    },
-}
+focus_definition_family!(
+    [#[serde(deny_unknown_fields)]], [{}],
+    FocusTaskSpec, FocusMonitorCondition, FocusMonitorSettings, FocusGroupRequirement, FocusLevelRequirements, FocusHierarchy, FocusChainDefinition, FocusReservationStage, FocusReservationDefinition, FocusDefinition, FocusSuspectRef
+);
+focus_definition_family!(
+    [],
+    [],
+    FocusTaskSpecView,
+    FocusMonitorConditionView,
+    FocusMonitorSettingsView,
+    FocusGroupRequirementView,
+    FocusLevelRequirementsView,
+    FocusHierarchyView,
+    FocusChainDefinitionView,
+    FocusReservationStageView,
+    FocusReservationDefinitionView,
+    FocusDefinitionView,
+    FocusSuspectRefView
+);
 
 /// Optional continuous and cumulative duration limits for a precedent rule.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,119 +288,6 @@ pub enum FocusActivityRef {
         generation: ChainGeneration,
         stage: u32,
     },
-}
-
-/// Requested reference to a suspect event in a focus chain generation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FocusSuspectRef {
-    pub object: ProtocolObjectId,
-    pub generation: ChainGeneration,
-    pub event_id: SelfregEventId,
-}
-
-/// Response representation of a fixed-duration or open-ended focus task.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum FocusTaskSpecView {
-    Fixed { duration_ms: NonZeroU64 },
-    Open,
-}
-
-/// Response representation of a focus monitor condition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum FocusMonitorConditionView {
-    Distraction,
-    Locked { after_ms: u64 },
-    Away { after_ms: u64 },
-}
-
-/// Response representation of focus monitor settings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusMonitorSettingsView {
-    pub version: u32,
-    pub grace_ms: NonZeroU64,
-    pub conditions: Vec<FocusMonitorConditionView>,
-}
-
-/// Response representation of a focus hierarchy group requirement.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum FocusGroupRequirementView {
-    ReservationAfterUnits {
-        positions: Vec<NonZeroU64>,
-    },
-    UnitTypeTarget {
-        unit_type: String,
-        count: NonZeroU64,
-    },
-}
-
-/// Response representation of requirements at one focus hierarchy level.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusLevelRequirementsView {
-    pub level: NonZeroU32,
-    pub requirements: Vec<FocusGroupRequirementView>,
-}
-
-/// Response representation of focus hierarchy arities and requirements.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusHierarchyView {
-    pub version: u32,
-    pub arities: Vec<NonZeroU32>,
-    pub requirements: Vec<FocusLevelRequirementsView>,
-}
-
-/// Response representation of a focus chain configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusChainDefinitionView {
-    pub version: u32,
-    pub id: ProtocolObjectId,
-    pub name: String,
-    pub marker: String,
-    pub task: FocusTaskSpecView,
-    pub observability: FocusObservability,
-    pub default_unit_type: Option<String>,
-    pub hierarchy: Option<FocusHierarchyView>,
-    pub monitor: FocusMonitorSettingsView,
-}
-
-/// Response representation of a focus reservation stage.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusReservationStageView {
-    pub signal: FocusStageSignal,
-    pub within_ms: Option<NonZeroU64>,
-}
-
-/// Response representation of a focus reservation configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusReservationDefinitionView {
-    pub version: u32,
-    pub id: ProtocolObjectId,
-    pub target_chain: ProtocolObjectId,
-    pub stages: Vec<FocusReservationStageView>,
-    pub per_count_ms: Option<NonZeroU64>,
-}
-
-/// Response representation of a focus chain or reservation definition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum FocusDefinitionView {
-    Chain {
-        definition: FocusChainDefinitionView,
-    },
-    Reservation {
-        definition: FocusReservationDefinitionView,
-    },
-}
-
-/// Response reference to a suspect event in a focus chain generation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusSuspectRefView {
-    pub object: ProtocolObjectId,
-    pub generation: ChainGeneration,
-    pub event_id: SelfregEventId,
 }
 
 impl Default for FocusMonitorSettings {

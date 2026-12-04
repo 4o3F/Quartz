@@ -238,13 +238,7 @@ fn tree(
                 })
             })
             .collect::<Result<_, wire::ProtocolError>>()?,
-        lit_today: snapshot
-            .rsip
-            .lit_today(&common::Context {
-                at: context.at,
-                logical_day: view::rsip_day(&context.logical_day),
-            })
-            .map_err(bad)?,
+        lit_today: snapshot.rsip.lit_today(context).map_err(bad)?,
         logical_day: view::day(&context.logical_day)?,
         version: view::version(snapshot)?,
     })
@@ -300,7 +294,7 @@ fn review(
         }
     }
     Ok(wire::selfreg::PolicyReviewResponse {
-        logical_day: view::policy_day(&day)?,
+        logical_day: view::day(&day)?,
         policies,
         version: view::version(snapshot)?,
         history_complete: snapshot

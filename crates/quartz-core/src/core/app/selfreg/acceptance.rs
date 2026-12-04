@@ -2,6 +2,11 @@ use super::*;
 use crate::ipc::selfreg::ReadRequest;
 use quartz_data::store::selfreg::test_support::SelfregTestSupport;
 use quartz_data::store::{Store, selfreg::Enablement, test_support::query::QueryFixture};
+use quartz_domain::selfreg::signal::SignalKind;
+use quartz_domain::{
+    capture::{RowId, RunId, UtcInstant},
+    selfreg::{rsip, signal::SignalSource},
+};
 
 use quartz_domain::capture::{CaptureCore, CaptureEvent, CaptureInput, MonoInstant, Timestamp};
 use quartz_domain::selfreg::common;

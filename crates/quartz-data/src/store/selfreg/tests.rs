@@ -1,4 +1,12 @@
 use super::*;
+use crate::store::enums::ProtocolEventKind;
+use diesel::{RunQueryDsl, SqliteConnection};
+use quartz_domain::selfreg::common;
+use quartz_domain::selfreg::{
+    ctdp,
+    signal::{RequestId, UtcMillis},
+};
+use snafu::Snafu;
 
 #[test]
 fn payload_version_is_checked_before_decoding_event_shape() {
@@ -284,48 +292,6 @@ fn selfreg_event_kind_covers_every_stored_domain_variant() {
     use std::collections::HashSet;
     use strum::VariantArray;
 
-    // Exhaustive matches make new domain variants require a protocol coverage update.
-    fn expected(event: &Event) -> K {
-        match event {
-            Event::Ctdp(event) => match event {
-                ctdp::Event::ChainCreated { .. } => K::ChainCreated,
-                ctdp::Event::ChainUpdated { .. } => K::ChainUpdated,
-                ctdp::Event::ChainArchived { .. } => K::ChainArchived,
-                ctdp::Event::ReservationCreated { .. } => K::ReservationCreated,
-                ctdp::Event::ReservationUpdated { .. } => K::ReservationUpdated,
-                ctdp::Event::ReservationArchived { .. } => K::ReservationArchived,
-                ctdp::Event::SessionStarted { .. } => K::SessionStarted,
-                ctdp::Event::SessionCompleted { .. } => K::SessionCompleted,
-                ctdp::Event::SessionAbandoned { .. } => K::SessionAbandoned,
-                ctdp::Event::ReservationMade { .. } => K::ReservationMade,
-                ctdp::Event::ReservationAdvanced { .. } => K::ReservationAdvanced,
-                ctdp::Event::ReservationFulfilled { .. } => K::ReservationFulfilled,
-                ctdp::Event::ReservationExpired { .. } => K::ReservationExpired,
-                ctdp::Event::ViolationSuspected { .. } => K::ViolationSuspected,
-                ctdp::Event::JudgedFail { .. } => K::JudgedFail,
-                ctdp::Event::JudgedAllow { .. } => K::JudgedAllow,
-                ctdp::Event::ChainReset { .. } => K::ChainReset,
-            },
-            Event::Rsip(event) => match event {
-                rsip::Event::PolicyGroupCreated { .. } => K::PolicyGroupCreated,
-                rsip::Event::PolicyGroupMemberFailed { .. } => K::PolicyGroupMemberFailed,
-                rsip::Event::PolicyGroupMemberRelit { .. } => K::PolicyGroupMemberRelit,
-                rsip::Event::PolicyStrengthened { .. } => K::PolicyStrengthened,
-                rsip::Event::PolicyFrozen { .. } => K::PolicyFrozen,
-                rsip::Event::PolicyUnfrozen { .. } => K::PolicyUnfrozen,
-                rsip::Event::PolicyStrengthReset { .. } => K::PolicyStrengthReset,
-                rsip::Event::PolicyCreated { .. } => K::PolicyCreated,
-                rsip::Event::PolicyUpdated { .. } => K::PolicyUpdated,
-                rsip::Event::PolicyLit { .. } => K::PolicyLit,
-                rsip::Event::PoliciesExtinguished { .. } => K::PoliciesExtinguished,
-                rsip::Event::EvidenceRecorded { .. } => K::EvidenceRecorded,
-                rsip::Event::SettlementDeferred { .. } => K::SettlementDeferred,
-                rsip::Event::PolicySettled { .. } => K::PolicySettled,
-            },
-            Event::HistoryRedacted { .. } => K::HistoryRedacted,
-        }
-    }
-
     let history: SelfregHistoryResponse = serde_json::from_str(include_str!(
         "../../../../quartz-protocol/tests/fixtures/selfreg-history.json"
     ))
@@ -337,7 +303,7 @@ fn selfreg_event_kind_covers_every_stored_domain_variant() {
         let payload: SelfregEventPayload =
             serde_json::from_str(&encode(&event).expect("serialize stored event"))
                 .expect("protocol payload");
-        assert_eq!(payload.kind(), expected(&event), "{}", record.kind);
+        assert_eq!(payload.kind(), K::from(event.kind()), "{}", record.kind);
         assert_ne!(payload.kind(), K::Unknown, "{}", record.kind);
         covered.insert(<&str>::from(event.kind()));
     }
