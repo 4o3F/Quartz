@@ -124,6 +124,7 @@ impl SelfRegScreen {
                 let Some(link) = self.link.clone() else {
                     return;
                 };
+                let instance = self.selfreg.instance.clone();
                 cx.spawn(async move |this, cx| {
                     let result = async {
                         let mut response = link
@@ -152,7 +153,8 @@ impl SelfRegScreen {
                     .await;
                     let _ = this.update(cx, |this, cx| {
                         let visible = this.selfreg_visible();
-                        this.selfreg.finish_policy_evaluation(result, visible);
+                        this.selfreg
+                            .finish_policy_evaluation(&instance, result, visible);
                         if visible {
                             cx.notify();
                         }

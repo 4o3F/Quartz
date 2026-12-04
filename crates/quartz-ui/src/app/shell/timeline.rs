@@ -656,8 +656,6 @@ impl TodayScreen {
         let Some(prefill) = prefill_for_domain(domain) else {
             return;
         };
-        self.state.segment_menu = None;
-        self.state.today_menu = None;
         self.set_page(super::Page::Rules, cx);
         self.open_prefilled_classification_rule_set(prefill, cx);
     }

@@ -653,14 +653,32 @@ fn preview_failure_restores_retry_and_submit_failure_invalidates_its_token() {
 }
 
 #[test]
-fn unavailable_connection_preserves_the_existing_submission_state() {
-    let mut state = adjudication();
-    let mut page = page();
-    state.select_outcome(false);
-    assert!(matches!(
-        state.begin_submit(&mut page, uuid(9), 100, PageConnection::Unavailable),
-        Effect::None
-    ));
-    assert_eq!(current(&state).model.submission, Submission::Submitting);
-    assert!(!page.busy);
+fn unavailable_connection_reports_an_error_and_allows_submission_retry() {
+    for allow in [true, false] {
+        let mut state = adjudication();
+        let mut page = page();
+        state.set_text("Research".into());
+        state.select_outcome(allow);
+        assert!(matches!(
+            state.begin_submit(&mut page, uuid(9), 100, PageConnection::Unavailable),
+            Effect::ReloadPage {
+                cancel_expiry: false
+            }
+        ));
+        assert_eq!(current(&state).model.submission, Submission::Editing);
+        assert!(matches!(
+            state.error,
+            Some(LoadDataError::Request {
+                source: crate::link::RequestCoreError::Disconnected
+            })
+        ));
+        assert!(!page.busy);
+        assert!(matches!(
+            state.begin_submit(&mut page, uuid(9), 101, PageConnection::Available),
+            Effect::SendWrite { .. }
+        ));
+        assert_eq!(current(&state).model.submission, Submission::Submitting);
+        assert!(state.error.is_none());
+        assert!(page.busy);
+    }
 }

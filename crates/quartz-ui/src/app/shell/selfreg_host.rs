@@ -226,7 +226,7 @@ impl AppShell {
                 self.side_panel = None;
             }
             if self.page == Page::SelfReg {
-                self.page = Page::Today;
+                self.change_page(Page::Today, cx);
             }
             return;
         }
@@ -341,7 +341,7 @@ impl AppShell {
         if self.page == Page::Settings {
             self.close_settings_source(cx);
         }
-        self.page = Page::SelfReg;
+        self.change_page(Page::SelfReg, cx);
         self.cancel_details(cx);
         self.today_page().update(cx, |page, cx| {
             page.state.annotation_editor.close_draft();

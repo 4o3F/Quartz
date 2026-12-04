@@ -87,12 +87,6 @@ impl TodayScreen {
     pub(super) fn rules_page(&self) -> &Entity<RulesScreen> {
         &self.rules
     }
-    pub(super) fn reset_navigation(&mut self) {
-        self.state.hover = None;
-        self.state.pan = None;
-        self.state.range_select = None;
-        self.state.segment_menu = None;
-    }
     pub(super) fn select(
         &mut self,
         subject: DetailsSubject,

@@ -674,6 +674,36 @@ fn history_continuation_preserves_snapshot_version_and_accumulates_completeness(
 }
 
 #[test]
+fn disabling_invalidates_loads_without_reusing_their_generation_after_reenable() {
+    let mut page = enabled_page();
+    let Effect::LoadPage(old_load) = page.open_page(PageConnection::Available) else {
+        panic!("old load");
+    };
+    page.disable();
+    assert!(
+        page.apply_page_loaded(&old_load, Ok(page_response()), 100)
+            .is_none()
+    );
+    let Effect::LoadPage(current_load) = page.open_page(PageConnection::Available) else {
+        panic!("current load after reenable");
+    };
+    assert!(current_load.generation > old_load.generation);
+    assert!(
+        page.apply_page_loaded(&old_load, Ok(page_response()), 100)
+            .is_none()
+    );
+    assert!(page.page_loading);
+    assert!(page.chains.is_empty());
+    assert!(page.page_error.is_none());
+    assert!(matches!(
+        page.apply_page_loaded(&current_load, Ok(page_response()), 200),
+        Some(Effect::RefreshReviewTarget)
+    ));
+    assert!(!page.page_loading);
+    assert_eq!(page.display_at, 200);
+}
+
+#[test]
 fn disable_clears_interaction_state_and_preserves_the_observed_instance() {
     let mut page = enabled_page();
     assert!(!page.sync_instance());

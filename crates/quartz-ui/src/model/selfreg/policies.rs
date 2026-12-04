@@ -685,11 +685,11 @@ impl SelfRegPage {
 
     pub(crate) fn finish_policy_evaluation(
         &mut self,
+        instance: &Option<wire::InstanceId>,
         result: Result<wire::selfreg::PolicyEvaluateResponse, LoadDataError>,
         visible: bool,
     ) {
-        self.busy = false;
-        if !visible {
+        if !self.accept_write_completion(instance) || !visible {
             return;
         }
         match result {

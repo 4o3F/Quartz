@@ -835,6 +835,62 @@ fn stale_preview_response_reports_an_error_and_keeps_confirmation_disabled() {
 }
 
 #[test]
+fn evaluation_rejects_old_core_success_and_error_without_releasing_current_work() {
+    for success in [true, false] {
+        let mut page = settlement_page();
+        assert!(matches!(
+            page.begin_policy_evaluation(),
+            Effect::Evaluate(_)
+        ));
+        let old_instance = page.instance.clone();
+        let suggestion = wire::selfreg::PolicySuggestion {
+            policy: id(1),
+            configuration_version: 1,
+            check: None,
+            logical_day: page.policies.review_day.clone().expect("review day"),
+            result: wire::selfreg::PolicyCheckResult::Satisfied,
+            evidence: wire::selfreg::PolicyCheckEvidence {
+                first_fact: None,
+                last_fact: None,
+                duration_ms: 100,
+                active_time: None,
+            },
+            unknown: vec![],
+        };
+        let response = wire::selfreg::PolicyEvaluateResponse {
+            suggestions: vec![suggestion],
+            next: None,
+            version: page.policies.version,
+        };
+        page.snapshot.as_mut().expect("snapshot").instance_id =
+            wire::InstanceId("restarted".into());
+        assert!(page.sync_instance());
+        // A restarted core can reach the same data version as its predecessor.
+        page.policies.version = response.version;
+        page.policies.review_day = page.snapshot.as_ref().map(|s| s.logical_day.clone());
+        assert!(matches!(
+            page.begin_policy_evaluation(),
+            Effect::Evaluate(_)
+        ));
+        let result = if success {
+            Ok(response.clone())
+        } else {
+            Err(LoadDataError::InvalidData)
+        };
+
+        page.finish_policy_evaluation(&old_instance, result, true);
+
+        assert!(page.busy);
+        assert!(page.policies.suggestions.is_empty());
+        assert!(page.page_error.is_none());
+        let current_instance = page.instance.clone();
+        page.finish_policy_evaluation(&current_instance, Ok(response.clone()), true);
+        assert!(!page.busy);
+        assert_eq!(page.policies.suggestions, response.suggestions);
+    }
+}
+
+#[test]
 fn evaluation_uses_the_selected_day_and_clears_busy_when_hidden() {
     let mut page = settlement_page();
     page.policies.review_day.as_mut().expect("review day").date =
@@ -844,10 +900,11 @@ fn evaluation_uses_the_selected_day_and_clears_busy_when_hidden() {
     };
     assert_eq!(day.date.to_string(), "2026-11-28");
     assert!(page.busy);
-    page.finish_policy_evaluation(Err(LoadDataError::InvalidData), false);
+    let instance = page.instance.clone();
+    page.finish_policy_evaluation(&instance, Err(LoadDataError::InvalidData), false);
     assert!(!page.busy);
     assert!(page.page_error.is_none());
-    page.finish_policy_evaluation(Err(LoadDataError::InvalidData), true);
+    page.finish_policy_evaluation(&instance, Err(LoadDataError::InvalidData), true);
     assert!(matches!(page.page_error, Some(LoadDataError::InvalidData)));
 }
 

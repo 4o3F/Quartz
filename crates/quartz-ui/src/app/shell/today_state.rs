@@ -81,6 +81,16 @@ impl TodayState {
         }
     }
 
+    /// Discard overlays and pointer gestures when leaving the current page or day.
+    pub(super) fn reset_navigation(&mut self) {
+        self.calendar = None;
+        self.hover = None;
+        self.pan = None;
+        self.range_select = None;
+        self.segment_menu = None;
+        self.today_menu = None;
+    }
+
     /// The subject of the open details sidebar.
     pub(super) fn details_subject(&self) -> Option<DetailsSubject> {
         self.details
@@ -395,6 +405,47 @@ mod tests {
     use crate::model::{
         AnnotationEditorEffect, DayTimeContext, MutationActivity, PageVisibility, SegmentId,
     };
+
+    #[test]
+    fn navigation_discards_today_menus_calendar_and_pointer_overlays() {
+        let mut page = today();
+        let position = gpui_kit::point(gpui_kit::px(10.), gpui_kit::px(20.));
+        for menu in [
+            TodayMenu::View(position),
+            TodayMenu::Details(position),
+            TodayMenu::Website {
+                domain: "example.org".into(),
+                position,
+            },
+        ] {
+            page.today_menu = Some(menu);
+            page.calendar = Some(CalendarMonth::new(page.day.date()));
+            page.hover = Some(Hover {
+                target: HoverTarget::Segment(SegmentId::new(1)),
+                position,
+            });
+            page.range_select = Some(crate::timeline_scale::RangeSelectGesture::new(
+                10.,
+                page.view(),
+            ));
+            page.segment_menu = Some(SegmentContextMenu::new(
+                UtcRange { start: 0, end: 100 },
+                position,
+                None,
+            ));
+
+            page.reset_navigation();
+
+            assert!(page.today_menu.is_none());
+            assert!(page.calendar.is_none());
+            assert!(page.hover.is_none());
+            assert!(page.pan.is_none());
+            assert!(page.range_select.is_none());
+            assert!(page.segment_menu.is_none());
+            page.reset_navigation();
+            assert!(page.today_menu.is_none());
+        }
+    }
 
     #[test]
     fn today_tabs_retain_selection_and_draft_until_the_panel_closes() {

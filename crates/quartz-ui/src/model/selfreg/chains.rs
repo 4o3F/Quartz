@@ -407,7 +407,8 @@ impl SelfRegPage {
         self.count_values.clear();
         self.display_at = 0;
         self.loaded_version = None;
-        self.generation = 0;
+        // Invalidate requests that can complete after self-regulation is enabled again.
+        self.generation = self.generation.wrapping_add(1);
         self.reload_pending = false;
         self.abandon = None;
         self.conflicted = false;

@@ -367,6 +367,18 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Applies an accepted page change and discards Today overlays.
+    fn change_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == page {
+            return;
+        }
+        self.page = page;
+        self.today_page().update(cx, |page, cx| {
+            page.state.reset_navigation();
+            cx.notify();
+        });
+    }
+
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.page == Page::Settings && !self.settings_screen.read(cx).can_leave() {
             return;
@@ -415,12 +427,8 @@ impl AppShell {
             if self.page == Page::SelfReg {
                 self.close_policy_panel(cx);
             }
-            self.page = page;
+            self.change_page(page, cx);
             self.sync_selfreg_data_context(cx);
-            self.today_page().update(cx, |page, cx| {
-                page.reset_navigation();
-                cx.notify();
-            });
             self.settings_screen
                 .update(cx, |page, cx| page.reset_navigation(cx));
 

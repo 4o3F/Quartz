@@ -551,7 +551,13 @@ impl Adjudication {
             return Effect::None;
         };
         if connection == PageConnection::Unavailable {
-            return Effect::None;
+            return self
+                .finish_write(
+                    page,
+                    self.generation,
+                    Err(crate::link::RequestCoreError::Disconnected.into()),
+                )
+                .unwrap_or(Effect::None);
         }
         page.busy = true;
         page.conflicted = false;

@@ -297,6 +297,7 @@ impl TodayScreen {
         }
     }
     pub(crate) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
+        self.state.reset_navigation();
         self.state.day = Day::empty(snapshot.logical_date);
         self.state.range = RangeChoice::FullDay;
         self.live = Some(LivePage {
@@ -332,17 +333,13 @@ impl TodayScreen {
             .is_some_and(|live| !live.snapshot.recording && snapshot.recording);
         if follow {
             self.cancel_details(cx);
+            self.state.reset_navigation();
         }
         if let Some(live) = &mut self.live {
             live.snapshot = snapshot;
             live.observe_recording();
             if follow {
                 live.change_date();
-                self.state.calendar = None;
-                self.state.hover = None;
-                self.state.pan = None;
-                self.state.range_select = None;
-                self.state.segment_menu = None;
                 self.state.range = RangeChoice::FullDay;
                 self.state.day = Day::empty(live.snapshot.logical_date);
                 live.request = None;
@@ -366,12 +363,8 @@ impl TodayScreen {
     /// hiding the resident window so nothing polls or renders while hidden and re-showing reloads
     /// fresh data.
     pub(crate) fn prepare_hide(&mut self, _cx: &mut Context<Self>) {
-        self.state.calendar = None;
-        self.state.hover = None;
-        self.state.pan = None;
-        self.state.range_select = None;
+        self.state.reset_navigation();
         self.state.selected_range = None;
-        self.state.segment_menu = None;
         self.state.details = None;
         if matches!(
             self.side_panel,
@@ -575,11 +568,8 @@ impl TodayScreen {
         if date > live.snapshot.logical_date || date == self.state.day.date() {
             return;
         }
-        self.state.calendar = None;
-        self.state.pan = None;
-        self.state.range_select = None;
+        self.state.reset_navigation();
         self.state.selected_range = None;
-        self.state.segment_menu = None;
         let previous = live.request;
         live.generation = live.generation.next();
         live.change_date();
@@ -589,7 +579,6 @@ impl TodayScreen {
         live.timer = None;
         live.indicator = Indicator::Hidden;
         self.state.day = Day::empty(date);
-        self.state.hover = None;
         self.cancel_details(cx);
         self.on_live_day_context_changed(None, cx);
         self.state.range = RangeChoice::FullDay;
