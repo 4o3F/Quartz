@@ -66,6 +66,9 @@ pub(crate) const MAIN_COMMAND_CAPACITY: usize = 64;
 /// Non-blocking delivery to the main thread; failure closes or rejects the request.
 pub type UiPort = Arc<dyn Fn(UiCommand) -> Result<(), QueueUiError> + Send + Sync>;
 
+/// Signals that the main thread has queued UI work.
+pub type UiWake = Arc<dyn Fn() -> Result<(), QueueUiError> + Send + Sync>;
+
 #[derive(Debug, snafu::Snafu)]
 #[snafu(display("main-thread UI queue is unavailable"))]
 pub struct QueueUiError;
@@ -77,7 +80,7 @@ pub struct UiCommands {
     settings: tokio::sync::watch::Receiver<Option<quartz_protocol::settings::EffectiveUiSettings>>,
 }
 impl UiCommands {
-    pub fn channel(wake: UiPort) -> UiCommandChannel {
+    pub fn channel(wake: UiWake) -> UiCommandChannel {
         let (sender, commands) = crossbeam_channel::bounded(MAIN_COMMAND_CAPACITY);
         let (settings_sender, settings) = tokio::sync::watch::channel(None);
         let port: UiPort = Arc::new(move |command| {
@@ -94,7 +97,7 @@ impl UiCommands {
                     QueueUiError
                 })?,
             }
-            wake(command)
+            wake()
         });
         UiCommandChannel {
             port,
@@ -146,7 +149,7 @@ mod tests {
     use super::*;
     #[test]
     fn settings_notification_coalesces_without_waiting_for_a_full_ui_command_queue() {
-        let mut channel = UiCommands::channel(Arc::new(|_| Ok(())));
+        let mut channel = UiCommands::channel(Arc::new(|| Ok(())));
         for _ in 0..MAIN_COMMAND_CAPACITY {
             (channel.port)(UiCommand::Open).expect("fill UI queue");
         }

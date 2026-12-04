@@ -271,12 +271,9 @@ impl Workers {
         )
         .map_err(|source| StartWorkersError::Query { source })?;
         let capture = CaptureLoop {
-            deadlines: Default::default(),
-            deadline_requests: deadline_publisher,
+            schedule: super::capture_loop::CaptureSchedule::new(deadline_publisher),
             committed_sequence: 0,
             monitor: monitor_plans,
-            monitor_plan: None,
-            task_monitor: None,
             pending_control: None,
             discard_remaining: 0,
             core: started.core,

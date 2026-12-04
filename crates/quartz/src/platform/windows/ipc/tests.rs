@@ -1054,7 +1054,7 @@ fn core_runtime_with_fake_ports_flushes_shutdown_over_test_pipe() {
         &quartz_data::DataDirectory::new(temporary.path()),
         PlatformPorts {
             wake: Arc::new(|| {}),
-            ui_wake: Arc::new(|_| Ok(())),
+            ui_wake: Arc::new(|| Ok(())),
             clock: Arc::new(TestClock),
             session_id: WindowsSessionId::new(7),
             proposed_device_id: "runtime-test-device-guid".into(),

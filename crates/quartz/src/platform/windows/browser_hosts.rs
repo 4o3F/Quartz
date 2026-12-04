@@ -19,8 +19,40 @@ use windows::{
 use super::WideString;
 use quartz_core::core::browser_hosts::{
     BrowserHostRegistry, BrowserHostsPort, ManageBrowserHostsError, NativeHostManager,
-    RegistryHostEntry, StdBrowserHostFs, registry_subkey, resolve_host_executable,
+    RegistryHostEntry, StdBrowserHostFs,
 };
+
+/// Executable file name expected beside the running `quartz.exe`.
+const HOST_EXECUTABLE_NAME: &str = "quartz-host.exe";
+
+/// HKCU registry subkey for Google Chrome Native Messaging host registration.
+const CHROME_REGISTRY_SUBKEY: &str = r"Software\Google\Chrome\NativeMessagingHosts\dev.4o3f.quartz";
+
+/// HKCU registry subkey for Microsoft Edge Native Messaging host registration.
+const EDGE_REGISTRY_SUBKEY: &str = r"Software\Microsoft\Edge\NativeMessagingHosts\dev.4o3f.quartz";
+
+/// HKCU registry subkey for Mozilla Firefox Native Messaging host registration.
+const FIREFOX_REGISTRY_SUBKEY: &str = r"Software\Mozilla\NativeMessagingHosts\dev.4o3f.quartz";
+
+/// Returns the HKCU registry subkey for a browser's Native Messaging host entry.
+#[must_use]
+const fn registry_subkey(browser: BrowserKind) -> &'static str {
+    match browser {
+        BrowserKind::Chrome => CHROME_REGISTRY_SUBKEY,
+        BrowserKind::Edge => EDGE_REGISTRY_SUBKEY,
+        BrowserKind::Firefox => FIREFOX_REGISTRY_SUBKEY,
+    }
+}
+
+/// Resolves `quartz-host.exe` next to the currently running `quartz.exe`.
+fn resolve_host_executable() -> Result<PathBuf, ManageBrowserHostsError> {
+    let current = std::env::current_exe()
+        .map_err(|source| ManageBrowserHostsError::ResolveCoreExecutable { source })?;
+    let parent = current
+        .parent()
+        .ok_or(ManageBrowserHostsError::ResolveCoreExecutableDir)?;
+    Ok(parent.join(HOST_EXECUTABLE_NAME))
+}
 
 /// Retry once if the default value grows between the size query and data read.
 const MAX_QUERY_ATTEMPTS: usize = 2;
@@ -226,4 +258,25 @@ pub(super) fn browser_hosts_port(manifests_dir: PathBuf) -> Arc<dyn BrowserHosts
         manifests_dir,
         resolve_host_executable,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_subkeys_match_contract() {
+        assert_eq!(
+            registry_subkey(BrowserKind::Chrome),
+            r"Software\Google\Chrome\NativeMessagingHosts\dev.4o3f.quartz"
+        );
+        assert_eq!(
+            registry_subkey(BrowserKind::Edge),
+            r"Software\Microsoft\Edge\NativeMessagingHosts\dev.4o3f.quartz"
+        );
+        assert_eq!(
+            registry_subkey(BrowserKind::Firefox),
+            r"Software\Mozilla\NativeMessagingHosts\dev.4o3f.quartz"
+        );
+    }
 }

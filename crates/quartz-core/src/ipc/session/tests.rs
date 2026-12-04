@@ -80,16 +80,48 @@ fn settings_typed_fields_preserve_authorization_before_validation() {
 }
 
 #[test]
-fn positional_settings_body_keeps_existing_admission() {
-    let body = serde_json::json!([{}]);
-    let typed: quartz_protocol::settings::SettingsSetRequest =
-        serde_json::from_value(body.clone()).expect("existing positional body");
-    assert!(typed.selfreg.is_some());
+fn positional_settings_body_enforces_selfreg_authorization() {
     let publisher =
         crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("positional-settings".into()));
     let status = publisher.subscribe();
+    for selfreg in [
+        serde_json::json!({}),
+        serde_json::json!({"enabled":true}),
+        serde_json::Value::Null,
+        serde_json::json!(false),
+        serde_json::json!("invalid"),
+    ] {
+        let body = serde_json::json!([selfreg]);
+        for role in [ReadyRole::Cli, ReadyRole::Browser, ReadyRole::External] {
+            assert_eq!(
+                ready(role)
+                    .receive(
+                        request(1, Op::SettingsSet, body.clone()),
+                        &status.borrow().status
+                    )
+                    .reply()
+                    .outcome,
+                ResponseOutcome::Err {
+                    error: ProtocolError::new(ErrorKind::Forbidden)
+                }
+            );
+        }
+    }
     assert!(matches!(
-        ready(ReadyRole::Cli).receive(request(1, Op::SettingsSet, body), &status.borrow().status),
+        ready(ReadyRole::Ui {
+            state: UiState::Visible
+        })
+        .receive(
+            request(1, Op::SettingsSet, serde_json::json!([{}])),
+            &status.borrow().status
+        ),
+        Action::Write { .. }
+    ));
+    assert!(matches!(
+        ready(ReadyRole::Cli).receive(
+            request(1, Op::SettingsSet, serde_json::json!([])),
+            &status.borrow().status
+        ),
         Action::Write { .. }
     ));
 }

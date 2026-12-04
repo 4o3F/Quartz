@@ -31,12 +31,11 @@ fn resume_notifications_create_only_one_clock_segment() {
         .expect("rules")
         .snapshots();
     let mut capture = CaptureLoop {
-        deadlines: Default::default(),
-        deadline_requests: super::deadlines::DeadlinePublisher::channel().0,
+        schedule: capture_loop::CaptureSchedule::new(
+            super::deadlines::DeadlinePublisher::channel().0,
+        ),
         committed_sequence: 0,
         monitor: crossbeam_channel::never(),
-        monitor_plan: None,
-        task_monitor: None,
         pending_control: None,
         discard_remaining: 0,
         core: started.core,

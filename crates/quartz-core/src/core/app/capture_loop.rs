@@ -1,5 +1,11 @@
 //! Capture work units and nonblocking submission to the shared command budget.
 
+mod browser;
+mod schedule;
+
+use browser::browser_observation;
+pub(super) use schedule::CaptureSchedule;
+
 use super::browser_input::BrowserInput;
 use super::timed::PublishTimedPolicies;
 use super::{
@@ -15,11 +21,10 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, select_biased};
 use quartz_data::store::capture::CaptureStartup;
 use quartz_domain::{
     capture::{
-        BrowserAudible, BrowserFamily, BrowserFocus, BrowserSnapshot, BrowserStreamKey,
-        BrowserStreamRef, BrowserTab, BrowserWindowState, CaptureCore, CaptureEffect, CaptureEvent,
-        CaptureInput, CaptureParts, CaptureState, CaptureStep, CaptureWrite, ClockChange, Deadline,
-        MonoInstant, PolicyObservation, RunEndReason, RunId, SchedulerKind, SessionStatus,
-        StepCaptureError, StopChange, StopReason, Timestamp, Title,
+        CaptureCore, CaptureEffect, CaptureEvent, CaptureInput, CaptureParts, CaptureState,
+        CaptureStep, CaptureWrite, ClockChange, Deadline, MonoInstant, PolicyObservation,
+        RunEndReason, RunId, SchedulerKind, SessionStatus, StepCaptureError, StopChange,
+        StopReason, Timestamp,
     },
     rules::registry::SnapshotCell,
 };
@@ -45,6 +50,10 @@ pub enum RunCaptureLoopError {
     #[snafu(display("could not create foreground resolver"))]
     CreateResolver {
         source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    #[snafu(display("could not read capture monitoring clock"))]
+    ReadClock {
+        source: crate::core::sources::ReadClockError,
     },
     #[snafu(display("capture input channel disconnected"))]
     Receive {
@@ -85,12 +94,9 @@ enum CaptureWork {
 }
 
 pub(super) struct CaptureLoop {
-    pub deadlines: super::deadlines::AppDeadlines,
-    pub deadline_requests: super::deadlines::DeadlinePublisher,
+    pub schedule: CaptureSchedule,
     pub committed_sequence: u64,
     pub monitor: Receiver<super::MonitorPlan>,
-    pub monitor_plan: Option<super::MonitorPlan>,
-    pub task_monitor: Option<super::selfreg::monitor::Monitor>,
     pub core: CaptureCore,
     pub run: RunId,
     pub at: Timestamp,
@@ -149,43 +155,15 @@ impl CaptureLoop {
                     self.observe(observation, foreground.as_mut())?
                 }
                 CaptureWork::Feedback(feedback) => self.feedback(feedback)?,
-                CaptureWork::Monitor(mut plan) => {
-                    if self
-                        .monitor_plan
-                        .as_ref()
-                        .is_none_or(|previous| plan.version >= previous.version)
-                    {
-                        let now = self.clock.read().map_err(|source| {
-                            RunCaptureLoopError::CreateResolver {
-                                source: Box::new(source),
-                            }
-                        })?;
-                        self.deadlines
-                            .replace_protocol(plan.deadlines.clone())
-                            .map_err(|source| RunCaptureLoopError::Deadline { source })?;
-                        match plan.monitoring.take() {
-                            Some(plan) => match &mut self.task_monitor {
-                                Some(monitor) => monitor.configure(plan, &mut self.deadlines),
-                                None => {
-                                    self.task_monitor = Some(super::selfreg::monitor::Monitor::new(
-                                        plan,
-                                        &mut self.deadlines,
-                                    ))
-                                }
-                            },
-                            None => {
-                                if let Some(monitor) = self.task_monitor.take() {
-                                    monitor.stop(&mut self.deadlines);
-                                }
-                            }
-                        }
-                        self.monitor_plan = if plan.snapshot.is_some() {
-                            Some(plan)
-                        } else {
-                            None
-                        };
-                        self.monitor_turn(now)?;
-                        self.protocol_turn(now)?;
+                CaptureWork::Monitor(plan) => {
+                    if self.schedule.accepts(&plan) {
+                        let now = self
+                            .clock
+                            .read()
+                            .map_err(|source| RunCaptureLoopError::ReadClock { source })?;
+                        let barrier = self.capture_barrier();
+                        self.schedule
+                            .configure(plan, now, &self.core, barrier, &self.main)?;
                     }
                 }
             }
@@ -431,12 +409,14 @@ impl CaptureLoop {
             .map_err(|source| RunCaptureLoopError::Step { source })?;
         self.at = observation.at;
         self.publish(step, observation.at, settlement)?;
-        if monitor_changed {
-            self.monitor_turn(observation.at)?;
-        }
-        if self.monitor_plan.is_some() {
-            self.protocol_turn(observation.at)?;
-        }
+        let barrier = self.capture_barrier();
+        self.schedule.after_capture(
+            observation.at,
+            &self.core,
+            barrier,
+            monitor_changed,
+            &self.main,
+        )?;
         if let Some(command) = calendar_change {
             self.main.send(command)?;
         }
@@ -556,64 +536,11 @@ impl CaptureLoop {
             self.discard_observations();
         }
         if let CaptureEffect::ScheduleTimer(timer) = effect {
-            use super::deadlines::DeadlineKey;
-            match timer {
-                quartz_domain::capture::Timer::Arm(at) => self
-                    .deadlines
-                    .register(DeadlineKey::CaptureWake, Deadline::Mono(at)),
-                quartz_domain::capture::Timer::Cancel => {
-                    self.deadlines.cancel(DeadlineKey::CaptureWake)
-                }
-            }
-            return self.schedule_timer(self.at);
+            return self.schedule.capture_timer(timer, self.at, &self.main);
         }
         self.main
             .send(MainCommand::Effect(effect))
             .map_err(RunCaptureLoopError::from)
-    }
-    fn schedule_timer(&self, now: Timestamp) -> Result<(), RunCaptureLoopError> {
-        let next = self
-            .deadlines
-            .next(now)
-            .map_err(|source| RunCaptureLoopError::Deadline { source })?;
-        let timer = next.map_or(
-            quartz_domain::capture::Timer::Cancel,
-            quartz_domain::capture::Timer::Arm,
-        );
-        self.main
-            .send(MainCommand::Effect(CaptureEffect::ScheduleTimer(timer)))?;
-        Ok(())
-    }
-    fn protocol_turn(&mut self, now: Timestamp) -> Result<(), RunCaptureLoopError> {
-        let due = self.deadlines.protocol_due(now);
-        if !due.is_empty() {
-            self.deadline_requests
-                .publish(due)
-                .map_err(|source| RunCaptureLoopError::ProtocolDeadline { source })?;
-        }
-        self.schedule_timer(now)
-    }
-    fn monitor_turn(&mut self, now: Timestamp) -> Result<(), RunCaptureLoopError> {
-        if self
-            .task_monitor
-            .as_ref()
-            .is_none_or(|monitor| !monitor.is_active())
-        {
-            return Ok(());
-        }
-        let input = self.core.monitoring_input();
-        let barrier = self.capture_barrier();
-        if let Some(monitor) = &mut self.task_monitor {
-            let due = monitor
-                .observe(input, now, barrier, &mut self.deadlines)
-                .map_err(|source| RunCaptureLoopError::Deadline { source })?;
-            if !due.is_empty() {
-                self.deadline_requests
-                    .publish(due)
-                    .map_err(|source| RunCaptureLoopError::ProtocolDeadline { source })?;
-            }
-        }
-        Ok(())
     }
     pub(super) fn capture_barrier(&self) -> super::selfreg::CaptureBarrier {
         super::selfreg::CaptureBarrier {
@@ -640,86 +567,9 @@ impl CaptureLoop {
     }
 }
 
-fn browser_observation(input: BrowserInput) -> ObservedEvent {
-    match input {
-        BrowserInput::State {
-            stream_id,
-            key,
-            at,
-            state,
-        } => ObservedEvent {
-            at,
-            event: CaptureEvent::BrowserState {
-                stream: browser_stream_ref(stream_id, key.browser),
-                snapshot: browser_snapshot(state),
-            },
-        },
-        BrowserInput::StreamClosed(closed) => ObservedEvent {
-            at: closed.at,
-            event: CaptureEvent::BrowserStreamClosed {
-                stream: browser_stream_ref(closed.stream_id, closed.key.browser),
-            },
-        },
-    }
-}
-
-fn browser_stream_ref(
-    stream_id: quartz_data::store::BrowserStreamRowId,
-    kind: quartz_protocol::browser::BrowserKind,
-) -> BrowserStreamRef {
-    BrowserStreamRef {
-        id: BrowserStreamKey::new(stream_id.get()),
-        family: browser_family(kind),
-    }
-}
-
-const fn browser_family(kind: quartz_protocol::browser::BrowserKind) -> BrowserFamily {
-    match kind {
-        quartz_protocol::browser::BrowserKind::Chrome => BrowserFamily::Chrome,
-        quartz_protocol::browser::BrowserKind::Edge => BrowserFamily::Edge,
-        quartz_protocol::browser::BrowserKind::Firefox => BrowserFamily::Firefox,
-    }
-}
-
-fn browser_snapshot(state: quartz_protocol::browser::BrowserStateRequest) -> BrowserSnapshot {
-    let focus = match state.focused {
-        quartz_protocol::browser::BrowserFocus::Focused => BrowserFocus::Focused,
-        quartz_protocol::browser::BrowserFocus::Unfocused => BrowserFocus::Unfocused,
-    };
-    let window_id = state.window.map(|window| window.id);
-    let window_state = state.window.map(|window| match window.state {
-        quartz_protocol::browser::BrowserWindowState::Normal => BrowserWindowState::Normal,
-        quartz_protocol::browser::BrowserWindowState::Maximized => BrowserWindowState::Maximized,
-        quartz_protocol::browser::BrowserWindowState::Minimized => BrowserWindowState::Minimized,
-        quartz_protocol::browser::BrowserWindowState::Fullscreen => BrowserWindowState::Fullscreen,
-    });
-    let tab = state.tab.map(|tab| {
-        let title = match tab.title_status {
-            quartz_protocol::browser::BrowserTitleStatus::Truncated => Title::truncated(&tab.title),
-            quartz_protocol::browser::BrowserTitleStatus::Ok
-            | quartz_protocol::browser::BrowserTitleStatus::Empty => Title::readable(&tab.title),
-        };
-        let audible = match tab.audible {
-            quartz_protocol::browser::BrowserAudible::Audible => BrowserAudible::Audible,
-            quartz_protocol::browser::BrowserAudible::Silent => BrowserAudible::Silent,
-        };
-        BrowserTab {
-            id: tab.id,
-            domain: tab.domain,
-            title,
-            audible,
-        }
-    });
-    BrowserSnapshot {
-        focus,
-        window_id,
-        window_state,
-        tab,
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::browser::browser_snapshot;
     use super::*;
     use crate::core::app::{CONTROL_CAPACITY, CaptureSender};
     use crate::core::sources::ReadClockError;
@@ -743,51 +593,64 @@ mod tests {
         }
     }
     #[test]
-    fn browser_wire_snapshots_preserve_shared_extension_contract_in_capture() {
-        let wire: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../quartz-protocol/tests/fixtures/browser_contract.json"
-        ))
-        .expect("shared browser contract");
-        for vector in wire["cases"].as_array().expect("browser cases") {
-            let state: quartz_protocol::browser::BrowserStateRequest =
-                serde_json::from_value(vector["expected"].clone()).expect("decode extension state");
-            let snapshot = browser_snapshot(state);
-            let window = snapshot.window_id.map(|id| {
-                serde_json::json!({
-                    "id": id,
-                    "state": match snapshot.window_state.expect("window state") {
-                        BrowserWindowState::Normal => "normal",
-                        BrowserWindowState::Maximized => "maximized",
-                        BrowserWindowState::Minimized => "minimized",
-                        BrowserWindowState::Fullscreen => "fullscreen",
-                    },
+    fn monitor_clock_failure_keeps_its_error_source() {
+        struct FailedClock;
+        impl ClockReader for FailedClock {
+            fn read(&self) -> Result<Timestamp, ReadClockError> {
+                Err(ReadClockError::Interrupt {
+                    source: Box::new(std::io::Error::other("clock unavailable")),
                 })
-            });
-            let tab = snapshot.tab.map(|tab| {
-                serde_json::json!({
-                    "id": tab.id,
-                    "domain": tab.domain,
-                    "title": tab.title.text(),
-                    "title_status": match tab.title.status() {
-                        TitleStatus::Ok => "ok",
-                        TitleStatus::Empty => "empty",
-                        TitleStatus::Truncated => "truncated",
-                        status => panic!("unexpected browser title status: {status:?}"),
-                    },
-                    "audible": tab.audible == BrowserAudible::Audible,
-                })
-            });
-            let actual = serde_json::json!({
-                "focused": snapshot.focus == BrowserFocus::Focused,
-                "window": window,
-                "tab": tab,
-            });
-            assert_eq!(
-                actual, vector["expected"],
-                "browser case {}",
-                vector["name"]
-            );
+            }
         }
+        let run = RunId::new(1);
+        let (_observations, observed) = bounded(1);
+        let (_feedback, replies) = bounded(1);
+        let (_shutdown, stop) = bounded(1);
+        let (database, _writes) = bounded(1);
+        let (plans, monitor) = bounded(1);
+        plans
+            .send(super::super::MonitorPlan {
+                version: 1,
+                monitoring: None,
+                deadlines: Vec::new(),
+                snapshot: None,
+            })
+            .expect("monitor plan");
+        let channel = crate::core::app::MainChannel::new(8);
+        let mut capture = CaptureLoop {
+            schedule: CaptureSchedule::new(super::super::deadlines::DeadlinePublisher::channel().0),
+            committed_sequence: 0,
+            monitor,
+            core: CaptureCore::start(run, at(0)).expect("capture").core,
+            run,
+            at: at(0),
+            snapshots: RuleRegistry::from_state(RegistryState::default())
+                .expect("rules")
+                .snapshots(),
+            observed,
+            pending_control: None,
+            discard_remaining: 0,
+            replies,
+            stop,
+            database,
+            writer: WriteQueue::new(),
+            main: MainPort {
+                sender: channel.sender,
+                wake: Arc::new(|| {}),
+            },
+            overloaded: Arc::new(AtomicBool::new(false)),
+            clock: Arc::new(FailedClock),
+        };
+        let error = capture
+            .run(super::super::tests::create_foreground())
+            .expect_err("clock failure");
+        assert!(matches!(
+            error,
+            RunCaptureLoopError::ReadClock {
+                source: ReadClockError::Interrupt { .. }
+            }
+        ));
+        assert!(error.to_string().contains("monitoring clock"));
     }
 
     #[test]
@@ -846,12 +709,9 @@ mod tests {
         let main = channel.sender;
         let commands = channel.receiver;
         let mut capture = CaptureLoop {
-            deadlines: Default::default(),
-            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            schedule: CaptureSchedule::new(super::super::deadlines::DeadlinePublisher::channel().0),
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
-            monitor_plan: None,
-            task_monitor: None,
             pending_control: None,
             discard_remaining: 0,
             core: started.core,
@@ -962,12 +822,9 @@ mod tests {
             .expect("rules")
             .snapshots();
         let mut capture = CaptureLoop {
-            deadlines: Default::default(),
-            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            schedule: CaptureSchedule::new(super::super::deadlines::DeadlinePublisher::channel().0),
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
-            monitor_plan: None,
-            task_monitor: None,
             pending_control: None,
             discard_remaining: 0,
             core: started.core,
@@ -1150,12 +1007,9 @@ mod tests {
         let main = channel.sender;
         let commands = channel.receiver;
         let mut capture = CaptureLoop {
-            deadlines: Default::default(),
-            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            schedule: CaptureSchedule::new(super::super::deadlines::DeadlinePublisher::channel().0),
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
-            monitor_plan: None,
-            task_monitor: None,
             core: started.core,
             run,
             at: at(20),
@@ -1249,12 +1103,9 @@ mod tests {
         let main = channel.sender;
         let _commands = channel.receiver;
         let mut capture = CaptureLoop {
-            deadlines: Default::default(),
-            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            schedule: CaptureSchedule::new(super::super::deadlines::DeadlinePublisher::channel().0),
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
-            monitor_plan: None,
-            task_monitor: None,
             core: started.core,
             run,
             at: at(0),
@@ -1357,12 +1208,9 @@ mod tests {
         let channel = crate::core::app::MainChannel::new(limits::MAIN_QUEUE_CAPACITY);
         let _commands = channel.receiver;
         let mut capture = CaptureLoop {
-            deadlines: Default::default(),
-            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            schedule: CaptureSchedule::new(super::super::deadlines::DeadlinePublisher::channel().0),
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
-            monitor_plan: None,
-            task_monitor: None,
             core: started.core,
             run,
             at: at(0),

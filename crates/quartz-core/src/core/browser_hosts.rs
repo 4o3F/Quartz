@@ -29,9 +29,6 @@ const NATIVE_HOST_DESCRIPTION: &str = "Quartz browser activity host";
 /// Native Messaging transport type required by all supported browsers.
 const NATIVE_HOST_TYPE: &str = "stdio";
 
-/// Executable file name expected beside the running `quartz.exe`.
-pub(crate) const HOST_EXECUTABLE_NAME: &str = "quartz-host.exe";
-
 /// Shared manifest file name used by Chrome and Edge under `native-hosts/`.
 pub(crate) const CHROMIUM_MANIFEST_FILE: &str = "dev.4o3f.quartz.chrome.json";
 
@@ -42,30 +39,8 @@ pub(crate) const FIREFOX_MANIFEST_FILE: &str = "dev.4o3f.quartz.firefox.json";
 pub(crate) const ALL_BROWSERS: [BrowserKind; 3] =
     [BrowserKind::Chrome, BrowserKind::Edge, BrowserKind::Firefox];
 
-/// HKCU registry subkey for Google Chrome Native Messaging host registration.
-pub(crate) const CHROME_REGISTRY_SUBKEY: &str =
-    r"Software\Google\Chrome\NativeMessagingHosts\dev.4o3f.quartz";
-
-/// HKCU registry subkey for Microsoft Edge Native Messaging host registration.
-pub(crate) const EDGE_REGISTRY_SUBKEY: &str =
-    r"Software\Microsoft\Edge\NativeMessagingHosts\dev.4o3f.quartz";
-
-/// HKCU registry subkey for Mozilla Firefox Native Messaging host registration.
-pub(crate) const FIREFOX_REGISTRY_SUBKEY: &str =
-    r"Software\Mozilla\NativeMessagingHosts\dev.4o3f.quartz";
-
 /// Maximum attempts to create a collision-free temporary file in `native-hosts/`.
 const MAX_TEMP_FILE_ATTEMPTS: usize = 16;
-
-/// Returns the HKCU registry subkey for a browser's Native Messaging host entry.
-#[must_use]
-pub const fn registry_subkey(browser: BrowserKind) -> &'static str {
-    match browser {
-        BrowserKind::Chrome => CHROME_REGISTRY_SUBKEY,
-        BrowserKind::Edge => EDGE_REGISTRY_SUBKEY,
-        BrowserKind::Firefox => FIREFOX_REGISTRY_SUBKEY,
-    }
-}
 
 /// Returns the manifest file name used by a browser family.
 #[must_use]
@@ -154,7 +129,7 @@ pub enum FilePresence {
     Absent,
 }
 
-/// Low-level HKCU registry access for browser Native Messaging host keys.
+/// Low-level platform registration access for browser Native Messaging host keys.
 pub trait BrowserHostRegistry: Send + Sync {
     /// Reads the default string value of `browser`'s Native Messaging host key.
     fn read_default_value(
@@ -190,7 +165,7 @@ pub type BrowserHostsStatusFuture<'a> = Pin<
 
 /// Core-facing port for Native Messaging host startup registration and status inspection.
 pub trait BrowserHostsPort: Send + Sync {
-    /// Idempotently writes manifests and HKCU keys for all supported browsers on core startup.
+    /// Idempotently writes manifests and registration entries for all supported browsers on core startup.
     fn register_all(&self);
     /// Refreshes the disk and registry snapshot on the existing background worker.
     fn refresh_status(&self);
@@ -306,16 +281,6 @@ impl BrowserHostFs for StdBrowserHostFs {
             }),
         })
     }
-}
-
-/// Resolves `quartz-host.exe` next to the currently running `quartz.exe`.
-pub fn resolve_host_executable() -> Result<PathBuf, ManageBrowserHostsError> {
-    let current = std::env::current_exe()
-        .map_err(|source| ManageBrowserHostsError::ResolveCoreExecutable { source })?;
-    let parent = current
-        .parent()
-        .ok_or(ManageBrowserHostsError::ResolveCoreExecutableDir)?;
-    Ok(parent.join(HOST_EXECUTABLE_NAME))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1344,7 +1309,7 @@ mod tests {
     fn std_filesystem_auto_registration_operates_idempotently_inside_temp_dir() {
         let temp = tempfile::tempdir().expect("isolated temp dir");
         let manifests_dir = temp.path().join("native-hosts");
-        let host_exe = temp.path().join(HOST_EXECUTABLE_NAME);
+        let host_exe = temp.path().join("test-native-host");
         fs::write(&host_exe, b"stub").expect("create stub host exe");
         let registry = FakeBrowserHostRegistry::default();
         let host_for_closure = host_exe.clone();
@@ -1369,21 +1334,5 @@ mod tests {
 
         manager.register_all();
         assert_eq!(registry.write_count(), 3);
-    }
-
-    #[test]
-    fn registry_subkeys_match_contract() {
-        assert_eq!(
-            registry_subkey(BrowserKind::Chrome),
-            r"Software\Google\Chrome\NativeMessagingHosts\dev.4o3f.quartz"
-        );
-        assert_eq!(
-            registry_subkey(BrowserKind::Edge),
-            r"Software\Microsoft\Edge\NativeMessagingHosts\dev.4o3f.quartz"
-        );
-        assert_eq!(
-            registry_subkey(BrowserKind::Firefox),
-            r"Software\Mozilla\NativeMessagingHosts\dev.4o3f.quartz"
-        );
     }
 }

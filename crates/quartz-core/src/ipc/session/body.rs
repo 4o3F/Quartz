@@ -46,61 +46,15 @@ struct SettingsFields {
     hour_cycle: Field<HourCycleSetting>,
     first_day_of_week: Field<FirstDayOfWeekSetting>,
 }
+#[derive(Deserialize)]
+#[serde(transparent)]
 pub(super) struct SettingsBody {
     fields: SettingsFields,
-    named: bool,
-}
-impl<'de> Deserialize<'de> for SettingsBody {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Visitor;
-        impl<'de> serde::de::Visitor<'de> for Visitor {
-            type Value = SettingsBody;
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("a settings request")
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                map: A,
-            ) -> Result<Self::Value, A::Error> {
-                SettingsFields::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(
-                    |fields| SettingsBody {
-                        fields,
-                        named: true,
-                    },
-                )
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                seq: A,
-            ) -> Result<Self::Value, A::Error> {
-                SettingsFields::deserialize(serde::de::value::SeqAccessDeserializer::new(seq)).map(
-                    |fields| SettingsBody {
-                        fields,
-                        named: false,
-                    },
-                )
-            }
-        }
-        deserializer.deserialize_struct(
-            "SettingsSetRequest",
-            &[
-                "selfreg",
-                "autostart",
-                "title_retention",
-                "resident",
-                "prewarm",
-                "language",
-                "hour_cycle",
-                "first_day_of_week",
-            ],
-            Visitor,
-        )
-    }
 }
 impl SettingsBody {
     pub(super) fn request(self, role: Role) -> Result<SettingsSetRequest, ProtocolError> {
-        let Self { fields, named } = self;
-        if role != Role::Ui && named && fields.selfreg.present() {
+        let Self { fields } = self;
+        if role != Role::Ui && fields.selfreg.present() {
             return Err(ProtocolError::new(ErrorKind::Forbidden));
         }
         Ok(SettingsSetRequest {

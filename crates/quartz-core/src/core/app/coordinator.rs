@@ -48,12 +48,11 @@ pub enum Event {
     SwitchChain(ProtocolObjectId),
     TrayWrite(selfreg_tray::Target),
     LogicalDay(LogicalDayTransition),
-    RefreshLogicalDay(RefreshLogicalDay),
 }
 
 /// Work for the platform adapter to execute in the returned order.
 #[derive(Debug)]
-pub enum Effect {
+pub enum MainEffect {
     SubmitWrite {
         kind: WriteKind,
         request: WriteRequest,
@@ -68,6 +67,11 @@ pub enum Effect {
     RefreshTray,
     OpenUi,
     PurgeTitles,
+}
+
+/// Ordered calendar refresh work for the platform adapter.
+#[derive(Debug)]
+pub enum LogicalDayEffect {
     ResetTimeZone,
     RefreshVersions,
     RequestLogicalDay(RefreshLogicalDay),
@@ -176,20 +180,33 @@ impl Coordinator {
         self.pending_review.take()
     }
 
+    /// Plans calendar refresh work, resetting the zone before refreshing dependent state.
+    pub fn refresh_logical_day(&self, change: RefreshLogicalDay) -> Vec<LogicalDayEffect> {
+        let mut effects = Vec::new();
+        if matches!(change, RefreshLogicalDay::ResetZone) {
+            effects.extend([
+                LogicalDayEffect::ResetTimeZone,
+                LogicalDayEffect::RefreshVersions,
+            ]);
+        }
+        effects.push(LogicalDayEffect::RequestLogicalDay(change));
+        effects
+    }
+
     /// Applies one observation and returns ordered effects without accessing platform services.
-    pub fn handle(&mut self, event: Event) -> Vec<Effect> {
+    pub fn handle(&mut self, event: Event) -> Vec<MainEffect> {
         match event {
             Event::Idle(change) => self.annotation.observe(change),
             Event::Capture(update) => {
                 self.capture = Some(update.state);
-                return vec![Effect::PublishCapture {
+                return vec![MainEffect::PublishCapture {
                     foreground: update.foreground,
                     timed: update.timed,
                 }];
             }
             Event::Persistence(state) => {
                 self.persistence = state;
-                return vec![Effect::PublishStatus];
+                return vec![MainEffect::PublishStatus];
             }
             Event::Annotate {
                 choice,
@@ -198,7 +215,7 @@ impl Coordinator {
             } => {
                 if let Some(period) = self.idle(now_ms) {
                     self.annotation_pending = Some(period);
-                    return vec![Effect::SubmitWrite {
+                    return vec![MainEffect::SubmitWrite {
                         kind: WriteKind::Annotation,
                         request: WriteRequest::Annotations(AnnotationWrite::Create(
                             choice.request(period, uuid),
@@ -226,7 +243,7 @@ impl Coordinator {
                     .as_ref()
                     .is_some_and(|previous| publication.version < previous.version)
                 {
-                    return vec![Effect::RefreshTray];
+                    return vec![MainEffect::RefreshTray];
                 }
                 let open = publication.intent == SelfregIntent::OpenReview
                     || (publication.intent == SelfregIntent::ToastExpired
@@ -235,14 +252,14 @@ impl Coordinator {
                     self.pending_review = Some(review_target(&publication));
                 }
                 self.selfreg = Some(*publication);
-                let mut effects = vec![Effect::PublishSelfreg, Effect::RefreshTray];
+                let mut effects = vec![MainEffect::PublishSelfreg, MainEffect::RefreshTray];
                 if open {
-                    effects.push(Effect::OpenUi);
+                    effects.push(MainEffect::OpenUi);
                 }
                 return effects;
             }
             Event::SwitchChain(object) => {
-                return vec![Effect::SubmitWrite {
+                return vec![MainEffect::SubmitWrite {
                     kind: WriteKind::Chain,
                     request: WriteRequest::SettingsSet(SettingsSetRequest {
                         selfreg: Some(SelfregUpdate {
@@ -263,20 +280,14 @@ impl Coordinator {
                         generation: ChainGeneration(target.generation),
                         version: SelfregVersion(version),
                     });
-                    return vec![Effect::OpenUi];
+                    return vec![MainEffect::OpenUi];
                 }
-                return vec![Effect::SubmitTray(target)];
+                return vec![MainEffect::SubmitTray(target)];
             }
-            Event::LogicalDay(LogicalDayTransition::Changed) => return vec![Effect::PurgeTitles],
+            Event::LogicalDay(LogicalDayTransition::Changed) => {
+                return vec![MainEffect::PurgeTitles];
+            }
             Event::LogicalDay(_) => {}
-            Event::RefreshLogicalDay(change) => {
-                let mut effects = Vec::new();
-                if matches!(change, RefreshLogicalDay::ResetZone) {
-                    effects.extend([Effect::ResetTimeZone, Effect::RefreshVersions]);
-                }
-                effects.push(Effect::RequestLogicalDay(change));
-                return effects;
-            }
         }
         Vec::new()
     }
@@ -416,7 +427,7 @@ mod tests {
             reason: AvailabilityEndReason::Resumed,
         }));
     }
-    fn annotate(coordinator: &mut Coordinator, now_ms: i64) -> Vec<Effect> {
+    fn annotate(coordinator: &mut Coordinator, now_ms: i64) -> Vec<MainEffect> {
         coordinator.handle(Event::Annotate {
             choice: AnnotationChoice::Rest,
             uuid: AnnotationId(
@@ -468,7 +479,11 @@ mod tests {
             coordinator
                 .handle(Event::Selfreg(Box::new(publication.clone())))
                 .as_slice(),
-            [Effect::PublishSelfreg, Effect::RefreshTray, Effect::OpenUi]
+            [
+                MainEffect::PublishSelfreg,
+                MainEffect::RefreshTray,
+                MainEffect::OpenUi
+            ]
         ));
         let mut stale = publication.clone();
         stale.version -= 1;
@@ -477,7 +492,7 @@ mod tests {
             coordinator
                 .handle(Event::Selfreg(Box::new(stale)))
                 .as_slice(),
-            [Effect::RefreshTray]
+            [MainEffect::RefreshTray]
         ));
         assert_eq!(
             coordinator.take_review(),
@@ -523,7 +538,7 @@ mod tests {
             coordinator
                 .handle(Event::TrayWrite(target.clone()))
                 .as_slice(),
-            [Effect::OpenUi]
+            [MainEffect::OpenUi]
         ));
         assert_eq!(
             coordinator.take_review(),
@@ -538,12 +553,12 @@ mod tests {
             ..target
         };
         assert!(
-            matches!(coordinator.handle(Event::TrayWrite(target.clone())).as_slice(), [Effect::SubmitTray(actual)] if actual == &target)
+            matches!(coordinator.handle(Event::TrayWrite(target.clone())).as_slice(), [MainEffect::SubmitTray(actual)] if actual == &target)
         );
         let object = ProtocolObjectId(target.object.into());
         let effects = coordinator.handle(Event::SwitchChain(object.clone()));
         assert!(
-            matches!(&effects[0], Effect::SubmitWrite { kind: WriteKind::Chain, request: WriteRequest::SettingsSet(request) } if request.selfreg.as_ref().expect("selfreg").hotkey_chain == Some(Some(object)))
+            matches!(effects.first().expect("chain effect"), MainEffect::SubmitWrite { kind: WriteKind::Chain, request: WriteRequest::SettingsSet(request) } if request.selfreg.as_ref().expect("selfreg").hotkey_chain == Some(Some(object)))
         );
     }
     #[test]
@@ -558,16 +573,16 @@ mod tests {
             coordinator
                 .handle(Event::LogicalDay(LogicalDayTransition::Changed))
                 .as_slice(),
-            [Effect::PurgeTitles]
+            [MainEffect::PurgeTitles]
         ));
         assert!(matches!(
             coordinator
-                .handle(Event::RefreshLogicalDay(RefreshLogicalDay::ResetZone))
+                .refresh_logical_day(RefreshLogicalDay::ResetZone)
                 .as_slice(),
             [
-                Effect::ResetTimeZone,
-                Effect::RefreshVersions,
-                Effect::RequestLogicalDay(RefreshLogicalDay::ResetZone)
+                LogicalDayEffect::ResetTimeZone,
+                LogicalDayEffect::RefreshVersions,
+                LogicalDayEffect::RequestLogicalDay(RefreshLogicalDay::ResetZone)
             ]
         ));
     }
@@ -642,14 +657,22 @@ mod tests {
         assert_eq!(next_wait(None, None, None), None);
         for earliest in 0..3 {
             let mut waits = [Some(Duration::from_secs(60)); 3];
-            waits[earliest] = Some(Duration::from_secs(2));
+            *waits.get_mut(earliest).expect("deadline slot") = Some(Duration::from_secs(2));
             assert_eq!(
-                next_wait(waits[0], waits[1], waits[2]),
+                next_wait(
+                    *waits.first().expect("logical day"),
+                    *waits.get(1).expect("prewarm"),
+                    *waits.get(2).expect("resident")
+                ),
                 Some(Duration::from_secs(2))
             );
-            waits[earliest] = Some(Duration::ZERO);
+            *waits.get_mut(earliest).expect("deadline slot") = Some(Duration::ZERO);
             assert_eq!(
-                next_wait(waits[0], waits[1], waits[2]),
+                next_wait(
+                    *waits.first().expect("logical day"),
+                    *waits.get(1).expect("prewarm"),
+                    *waits.get(2).expect("resident")
+                ),
                 Some(Duration::ZERO)
             );
         }

@@ -27,7 +27,9 @@ mod tray;
 mod ui_supervisor;
 use ui_supervisor::{UiProcessSupervisor, UiWake};
 
-use quartz_core::core::app::coordinator::{Coordinator, Effect, Event, WriteKind};
+use quartz_core::core::app::coordinator::{
+    Coordinator, Event, LogicalDayEffect, MainEffect, WriteKind,
+};
 use quartz_core::core::app::{
     Autostart, CoreRuntime, MainCommand, PlatformPorts, RuntimeExit, StartCoreError, StopCoreError,
     Worker,
@@ -471,16 +473,15 @@ impl CoreProcess {
         }
     }
     fn refresh_logical_day(&mut self, status: &StatusPublisher, change: RefreshLogicalDay) {
-        for effect in self.coordinator.handle(Event::RefreshLogicalDay(change)) {
+        for effect in self.coordinator.refresh_logical_day(change) {
             match effect {
-                Effect::ResetTimeZone => jiff::tz::reset_system_time_zone_cache(),
-                Effect::RefreshVersions => {
+                LogicalDayEffect::ResetTimeZone => jiff::tz::reset_system_time_zone_cache(),
+                LogicalDayEffect::RefreshVersions => {
                     if let Some(versions) = &self.versions {
                         versions.refresh();
                     }
                 }
-                Effect::RequestLogicalDay(change) => status.request_logical_day(change),
-                _ => unreachable!("logical day refresh effects"),
+                LogicalDayEffect::RequestLogicalDay(change) => status.request_logical_day(change),
             }
         }
     }
@@ -735,7 +736,7 @@ impl CoreProcess {
             uuid,
             now_ms,
         }) {
-            if let Effect::SubmitWrite { kind, request } = effect {
+            if let MainEffect::SubmitWrite { kind, request } = effect {
                 self.submit_write(kind, request, runtime);
             }
         }
@@ -780,8 +781,10 @@ impl CoreProcess {
     ) {
         for effect in self.coordinator.handle(event) {
             match effect {
-                Effect::SubmitWrite { kind, request } => self.submit_write(kind, request, runtime),
-                Effect::SubmitTray(target) => {
+                MainEffect::SubmitWrite { kind, request } => {
+                    self.submit_write(kind, request, runtime)
+                }
+                MainEffect::SubmitTray(target) => {
                     match quartz_protocol::Uuid::new_v4() {
                         Ok(uuid) => {
                             let request = quartz_core::core::app::selfreg::tray::TrayRequest {
@@ -799,7 +802,7 @@ impl CoreProcess {
                         }
                     }
                 }
-                Effect::PublishCapture { foreground, timed } => {
+                MainEffect::PublishCapture { foreground, timed } => {
                     status.publish_capture(
                         self.coordinator.capture(),
                         self.coordinator.persistence(),
@@ -807,10 +810,10 @@ impl CoreProcess {
                         timed,
                     );
                 }
-                Effect::PublishStatus => {
+                MainEffect::PublishStatus => {
                     status.publish(self.coordinator.capture(), self.coordinator.persistence())
                 }
-                Effect::PublishSelfreg => {
+                MainEffect::PublishSelfreg => {
                     if let (Some(port), Some(publication)) =
                         (&self.hotkey_port, self.coordinator.selfreg())
                     {
@@ -824,12 +827,9 @@ impl CoreProcess {
                             .publish(publication, status.ui_settings().ui_language, port);
                     }
                 }
-                Effect::RefreshTray => self.refresh_tray(tray, status, TrayRefresh::Capture),
-                Effect::OpenUi => self.open_ui(tray, status, runtime),
-                Effect::PurgeTitles => runtime.writes().request_title_purge(),
-                Effect::ResetTimeZone | Effect::RefreshVersions | Effect::RequestLogicalDay(_) => {
-                    unreachable!("handled by logical day executor")
-                }
+                MainEffect::RefreshTray => self.refresh_tray(tray, status, TrayRefresh::Capture),
+                MainEffect::OpenUi => self.open_ui(tray, status, runtime),
+                MainEffect::PurgeTitles => runtime.writes().request_title_purge(),
             }
         }
     }

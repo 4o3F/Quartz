@@ -127,7 +127,7 @@ impl PlatformPortsWindowsExt for PlatformPorts {
         let ui_wake = Arc::clone(&main_wake);
         Ok(Self {
             wake: main_wake,
-            ui_wake: Arc::new(move |_command| {
+            ui_wake: Arc::new(move || {
                 ui_wake();
                 Ok(())
             }),
