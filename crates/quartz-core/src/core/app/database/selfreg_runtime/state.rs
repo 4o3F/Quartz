@@ -107,8 +107,11 @@ impl SelfregRuntime {
                     | selfreg::Error::RequestDeleted
                     | selfreg::Error::Ctdp {
                         source:
-                            quartz_domain::selfreg::ctdp::Error::Archived
-                            | quartz_domain::selfreg::ctdp::Error::UnknownObject,
+                            quartz_domain::selfreg::ctdp::Error::Operation {
+                                source:
+                                    quartz_domain::selfreg::ctdp::OperationError::Archived
+                                    | quartz_domain::selfreg::ctdp::OperationError::UnknownObject,
+                            },
                     },
                 ) => {
                     tracing::info!(object = %deadline.uuid, "discarded selfreg deadline for an unavailable object");

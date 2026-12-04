@@ -2,11 +2,14 @@
 
 mod adjudication;
 mod definition;
+mod error;
 mod hierarchy;
 mod precedent;
 mod replay;
 mod reservation;
 mod state;
+
+pub use error::{ConfigurationError, Error, EventError, JudgmentError, OperationError};
 
 pub use adjudication::{JudgmentTarget, PendingViolation, SuspectId, SuspicionReason};
 pub use definition::{ChainDefinition, MonitorCondition, MonitorSettings, Observability, TaskSpec};
@@ -23,8 +26,8 @@ pub use reservation::{
     StageSignal,
 };
 pub use state::{
-    ChainPhase, ChainState, Command, DeadlineCommand, DefinitionStatus, Error, Event, Session,
-    State, UserAction, UserCommand, apply, decide,
+    ChainPhase, ChainState, Command, DeadlineCommand, DefinitionStatus, Event, Session, State,
+    UserAction, UserCommand, apply, decide,
 };
 
 #[cfg(test)]

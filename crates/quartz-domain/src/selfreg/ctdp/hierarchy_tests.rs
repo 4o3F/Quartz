@@ -1,4 +1,5 @@
 use super::*;
+use crate::selfreg::ctdp::{ConfigurationError, EventError, OperationError};
 use std::num::NonZeroU64;
 
 fn nonzero(value: u32) -> NonZeroU32 {
@@ -163,7 +164,9 @@ fn state_queries_show_empty_partial_and_completed_current_groups() {
         harness
             .state
             .node_coordinates(&object(1), NonZeroU64::new(5).expect("node")),
-        Err(Error::UnknownNode { node: 5 })
+        Err(Error::Configuration {
+            source: ConfigurationError::UnknownNode { node: 5 }
+        })
     );
 }
 
@@ -212,7 +215,9 @@ fn explicit_unit_type_overrides_default_and_unset_type_falls_back() {
     let before = harness.state.clone();
     assert_eq!(
         decide(&harness.state, &command, &context(40)),
-        Err(Error::InvalidUnitType)
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidUnitType
+        })
     );
     assert_eq!(harness.state, before);
 }
@@ -605,11 +610,23 @@ fn changed_configuration_regroups_nodes_without_relabeling_completed_units() {
 
 #[test]
 fn invalid_hierarchy_requirements_and_overflow_are_rejected() {
-    assert_eq!(Hierarchy::new(Vec::new()), Err(Error::InvalidHierarchy));
-    assert_eq!(Hierarchy::ternary(nonzero(41)), Err(Error::Overflow));
+    assert_eq!(
+        Hierarchy::new(Vec::new()),
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidHierarchy
+        })
+    );
+    assert_eq!(
+        Hierarchy::ternary(nonzero(41)),
+        Err(Error::Event {
+            source: EventError::Overflow
+        })
+    );
     assert_eq!(
         Hierarchy::new(vec![nonzero(u32::MAX), nonzero(u32::MAX), nonzero(2)]),
-        Err(Error::Overflow)
+        Err(Error::Event {
+            source: EventError::Overflow
+        })
     );
     assert!(serde_json::from_str::<Hierarchy>(r#"{"arities":[0]}"#).is_err());
     let mut config = hierarchy(&[3]);
@@ -617,7 +634,12 @@ fn invalid_hierarchy_requirements_and_overflow_are_rejected() {
         level: nonzero(2),
         requirements: Vec::new(),
     });
-    assert_eq!(config.validate(), Err(Error::InvalidHierarchy));
+    assert_eq!(
+        config.validate(),
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidHierarchy
+        })
+    );
     for requirement in [
         GroupRequirement::ReservationAfterUnits {
             positions: Vec::new(),
@@ -642,7 +664,12 @@ fn invalid_hierarchy_requirements_and_overflow_are_rejected() {
             level: nonzero(1),
             requirements: vec![requirement],
         });
-        assert_eq!(config.validate(), Err(Error::InvalidHierarchy));
+        assert_eq!(
+            config.validate(),
+            Err(Error::Configuration {
+                source: ConfigurationError::InvalidHierarchy
+            })
+        );
     }
     let mut config = hierarchy(&[3]);
     config.requirements.push(LevelRequirements {
@@ -658,17 +685,26 @@ fn invalid_hierarchy_requirements_and_overflow_are_rejected() {
             },
         ],
     });
-    assert_eq!(config.validate(), Err(Error::InvalidHierarchy));
+    assert_eq!(
+        config.validate(),
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidHierarchy
+        })
+    );
     let mut harness = Harness::default();
     let command = harness.command(UserAction::CreateChain(configured(config)));
     assert_eq!(
         decide(&harness.state, &command, &context(0)),
-        Err(Error::InvalidHierarchy)
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidHierarchy
+        })
     );
     assert_eq!(harness.state, State::default());
     assert_eq!(
         harness.state.current_groups(&object(999)),
-        Err(Error::UnknownObject)
+        Err(Error::Operation {
+            source: OperationError::UnknownObject
+        })
     );
 }
 

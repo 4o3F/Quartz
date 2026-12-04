@@ -1,6 +1,7 @@
 //! 按配置推导层级坐标、组进度与有限的组级要求。
 
 use super::{Error, State};
+use crate::selfreg::ctdp::{ConfigurationError, EventError};
 use crate::selfreg::signal::ObjectId;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -41,7 +42,9 @@ impl Hierarchy {
         for _ in 0..levels.get() {
             capacity = capacity
                 .checked_mul(u64::from(arity.get()))
-                .ok_or(Error::Overflow)?;
+                .ok_or(Error::Event {
+                    source: EventError::Overflow,
+                })?;
             arities.push(arity);
         }
         Self::new(arities)
@@ -53,22 +56,32 @@ impl Hierarchy {
     /// 无效要求或级别返回错误，容量计算溢出时返回溢出错误。
     pub fn validate(&self) -> Result<(), Error> {
         if self.arities.is_empty() {
-            return Err(Error::InvalidHierarchy);
+            return Err(Error::Configuration {
+                source: ConfigurationError::InvalidHierarchy,
+            });
         }
         let mut capacities = Vec::new();
         let mut capacity = 1_u64;
         for arity in &self.arities {
             capacity = capacity
                 .checked_mul(u64::from(arity.get()))
-                .ok_or(Error::Overflow)?;
+                .ok_or(Error::Event {
+                    source: EventError::Overflow,
+                })?;
             capacities.push(capacity);
         }
         let mut levels = BTreeSet::new();
         for config in &self.requirements {
-            let index = usize::try_from(config.level.get() - 1).map_err(|_| Error::Overflow)?;
-            let arity = self.arities.get(index).ok_or(Error::InvalidHierarchy)?;
+            let index = usize::try_from(config.level.get() - 1).map_err(|_| Error::Event {
+                source: EventError::Overflow,
+            })?;
+            let arity = self.arities.get(index).ok_or(Error::Configuration {
+                source: ConfigurationError::InvalidHierarchy,
+            })?;
             if !levels.insert(config.level) {
-                return Err(Error::InvalidHierarchy);
+                return Err(Error::Configuration {
+                    source: ConfigurationError::InvalidHierarchy,
+                });
             }
             let mut labels = BTreeSet::new();
             let mut targets = 0_u64;
@@ -80,21 +93,30 @@ impl Hierarchy {
                             || unique.len() != positions.len()
                             || positions.iter().any(|position| position > arity)
                         {
-                            return Err(Error::InvalidHierarchy);
+                            return Err(Error::Configuration {
+                                source: ConfigurationError::InvalidHierarchy,
+                            });
                         }
                     }
                     GroupRequirement::UnitTypeTarget { unit_type, count } => {
                         if unit_type.trim().is_empty() || !labels.insert(unit_type) {
-                            return Err(Error::InvalidHierarchy);
+                            return Err(Error::Configuration {
+                                source: ConfigurationError::InvalidHierarchy,
+                            });
                         }
-                        targets = targets
-                            .checked_add(u64::from(count.get()))
-                            .ok_or(Error::Overflow)?;
+                        targets =
+                            targets
+                                .checked_add(u64::from(count.get()))
+                                .ok_or(Error::Event {
+                                    source: EventError::Overflow,
+                                })?;
                     }
                 }
             }
             if targets > capacities[index] {
-                return Err(Error::InvalidHierarchy);
+                return Err(Error::Configuration {
+                    source: ConfigurationError::InvalidHierarchy,
+                });
             }
         }
         Ok(())
@@ -112,11 +134,15 @@ impl Hierarchy {
             let offset = child - 1;
             let group = offset / u64::from(arity.get()) + 1;
             let position =
-                u32::try_from(offset % u64::from(arity.get()) + 1).map_err(|_| Error::Overflow)?;
+                u32::try_from(offset % u64::from(arity.get()) + 1).map_err(|_| Error::Event {
+                    source: EventError::Overflow,
+                })?;
             coordinates.push(LevelCoordinate {
                 level: level(index)?,
                 group,
-                position: NonZeroU32::new(position).ok_or(Error::InvalidHierarchy)?,
+                position: NonZeroU32::new(position).ok_or(Error::Configuration {
+                    source: ConfigurationError::InvalidHierarchy,
+                })?,
                 arity: *arity,
             });
             child = group;
@@ -218,9 +244,13 @@ pub(super) fn record_completion(
         .completed
         .last()
         .map_or(Some(1), |unit| unit.node.checked_add(1))
-        .ok_or(Error::Overflow)?;
+        .ok_or(Error::Event {
+            source: EventError::Overflow,
+        })?;
     if node != expected {
-        return Err(Error::InvalidEvent);
+        return Err(Error::Event {
+            source: EventError::InvalidEvent,
+        });
     }
     history.completed.push(CompletedUnit { node, unit_type });
     Ok(())
@@ -241,10 +271,16 @@ pub(super) fn record_reservation(state: &mut State, object: &ObjectId) -> Result
 
 fn level(index: usize) -> Result<NonZeroU32, Error> {
     let value = u32::try_from(index)
-        .map_err(|_| Error::Overflow)?
+        .map_err(|_| Error::Event {
+            source: EventError::Overflow,
+        })?
         .checked_add(1)
-        .ok_or(Error::Overflow)?;
-    NonZeroU32::new(value).ok_or(Error::InvalidHierarchy)
+        .ok_or(Error::Event {
+            source: EventError::Overflow,
+        })?;
+    NonZeroU32::new(value).ok_or(Error::Configuration {
+        source: ConfigurationError::InvalidHierarchy,
+    })
 }
 
 impl State {
@@ -258,7 +294,9 @@ impl State {
         node: NonZeroU64,
     ) -> Result<Vec<LevelCoordinate>, Error> {
         if node.get() > self.nodes(object)? {
-            return Err(Error::UnknownNode { node: node.get() });
+            return Err(Error::Configuration {
+                source: ConfigurationError::UnknownNode { node: node.get() },
+            });
         }
         match self
             .chains
@@ -288,11 +326,16 @@ impl State {
         let mut child_capacity = 1_u64;
         let mut groups = Vec::new();
         for (index, arity) in hierarchy.arities.iter().enumerate() {
-            let capacity = child_capacity
-                .checked_mul(u64::from(arity.get()))
-                .ok_or(Error::Overflow)?;
+            let capacity =
+                child_capacity
+                    .checked_mul(u64::from(arity.get()))
+                    .ok_or(Error::Event {
+                        source: EventError::Overflow,
+                    })?;
             let group = nodes.saturating_sub(1) / capacity + 1;
-            let start = (group - 1).checked_mul(capacity).ok_or(Error::Overflow)?;
+            let start = (group - 1).checked_mul(capacity).ok_or(Error::Event {
+                source: EventError::Overflow,
+            })?;
             let completed_nodes = nodes - start;
             let level = level(index)?;
             let requirements = hierarchy
@@ -369,7 +412,9 @@ fn requirement_progress(
                         && unit.unit_type.as_ref() == Some(unit_type)
                 })
                 .count();
-            let completed = u64::try_from(completed).map_err(|_| Error::Overflow)?;
+            let completed = u64::try_from(completed).map_err(|_| Error::Event {
+                source: EventError::Overflow,
+            })?;
             let status = if completed >= u64::from(count.get()) {
                 RequirementStatus::Satisfied
             } else {

@@ -1,9 +1,14 @@
 //! 命令校验与事件应用；本模块不读取时钟或持久化数据。
 
+mod definitions;
+mod reservations;
+mod sessions;
+mod violations;
+
 use super::{
-    ActiveReservation, ChainDefinition, JudgmentTarget, PrecedentChoice, PrecedentId,
-    ReservationDefinition, ReservationPhase, ReservationState, StageSignal, SuspectId,
-    SuspicionReason, TaskSpec,
+    ActiveReservation, ChainDefinition, ConfigurationError, Error, EventError, JudgmentTarget,
+    OperationError, PrecedentChoice, ReservationDefinition, ReservationPhase, ReservationState,
+    StageSignal, SuspicionReason, TaskSpec,
     adjudication::{self, Adjudications},
     hierarchy::{self, UnitHistory},
 };
@@ -12,85 +17,7 @@ use crate::selfreg::signal::{
     Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis,
 };
 use serde::{Deserialize, Serialize};
-use snafu::Snafu;
 use std::collections::BTreeMap;
-
-/// 配置、时钟或状态不允许本次转换。
-#[derive(Debug, Clone, PartialEq, Eq, Snafu)]
-pub enum Error {
-    #[snafu(display("unsupported configuration version {version}"))]
-    UnsupportedVersion { version: u32 },
-    #[snafu(display("invalid protocol definition"))]
-    InvalidDefinition,
-    #[snafu(display("invalid hierarchy configuration"))]
-    InvalidHierarchy,
-    #[snafu(display("unit type must not be blank"))]
-    InvalidUnitType,
-    #[snafu(display("completed node {node} does not exist"))]
-    UnknownNode { node: u64 },
-    #[snafu(display("duration must be positive whole milliseconds within range"))]
-    InvalidDuration,
-    #[snafu(display("invalid reservation count"))]
-    InvalidCount,
-    #[snafu(display("invalid logical day or event clock"))]
-    InvalidContext,
-    #[snafu(display("object already exists"))]
-    ObjectExists,
-    #[snafu(display("object does not exist"))]
-    UnknownObject,
-    #[snafu(display("object is archived"))]
-    Archived,
-    #[snafu(display("object has an active task or reservation"))]
-    Busy,
-    #[snafu(display("no task is running"))]
-    NoSession,
-    #[snafu(display("no reservation is waiting"))]
-    NoReservation,
-    #[snafu(display("fixed task duration has not elapsed"))]
-    TaskNotComplete,
-    #[snafu(display("reservation deadline has elapsed"))]
-    ReservationOverdue,
-    #[snafu(display("deadline has not elapsed"))]
-    NotDue,
-    #[snafu(display("user judgment is pending"))]
-    PendingJudgment,
-    #[snafu(display("unexpected reservation signal"))]
-    UnexpectedSignal,
-    #[snafu(display("event clock precedes the active operation"))]
-    TimeOrder,
-    #[snafu(display("protocol arithmetic overflow"))]
-    Overflow,
-    #[snafu(display("event does not match the current state"))]
-    InvalidEvent,
-    #[snafu(display("signal is not supported by the ctdp foundation"))]
-    UnsupportedSignal,
-    #[snafu(display("invalid signal evidence or object"))]
-    InvalidSignal,
-    #[snafu(display("precedent text must not be blank"))]
-    InvalidPrecedentText,
-    #[snafu(display("invalid machine condition reference"))]
-    InvalidMachineCondition,
-    #[snafu(display("precedent text already exists as {id}"))]
-    PrecedentTextExists { id: PrecedentId },
-    #[snafu(display("precedent id already exists as {id}"))]
-    PrecedentIdExists { id: PrecedentId },
-    #[snafu(display("precedent {id} is not in the current generation"))]
-    UnknownPrecedent { id: PrecedentId },
-    #[snafu(display("suspected event {id} does not exist"))]
-    UnknownSuspect { id: SuspectId },
-    #[snafu(display("suspected event {id} already exists"))]
-    SuspectExists { id: SuspectId },
-    #[snafu(display("suspected event {id} has already been judged"))]
-    AlreadyJudged { id: SuspectId },
-    #[snafu(display("judgment generation {actual} does not match current generation {expected}"))]
-    StaleGeneration { expected: u64, actual: u64 },
-}
-
-impl From<crate::selfreg::common::ValidationError> for Error {
-    fn from(_: crate::selfreg::common::ValidationError) -> Self {
-        Self::InvalidContext
-    }
-}
 
 /// 用户入口可发出的定义、任务与裁决命令。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,20 +244,26 @@ impl State {
     }
 
     pub(super) fn chain(&self, id: &ObjectId) -> Result<&ChainState, Error> {
-        let chain = self.chains.get(id).ok_or(Error::UnknownObject)?;
+        let chain = self.chains.get(id).ok_or(Error::Operation {
+            source: OperationError::UnknownObject,
+        })?;
         require_active(chain.status)?;
         Ok(chain)
     }
 
     pub(super) fn reservation(&self, id: &ObjectId) -> Result<&ReservationState, Error> {
-        let reservation = self.reservations.get(id).ok_or(Error::UnknownObject)?;
+        let reservation = self.reservations.get(id).ok_or(Error::Operation {
+            source: OperationError::UnknownObject,
+        })?;
         require_active(reservation.status)?;
         Ok(reservation)
     }
 
     fn vacant(&self, id: &ObjectId) -> Result<(), Error> {
         if self.chains.contains_key(id) || self.reservations.contains_key(id) {
-            return Err(Error::ObjectExists);
+            return Err(Error::Operation {
+                source: OperationError::ObjectExists,
+            });
         }
         Ok(())
     }
@@ -346,15 +279,21 @@ impl State {
         let chain = self.chain(id)?;
         match chain.phase {
             ChainPhase::Ready => Ok(chain),
-            ChainPhase::Running(_) => Err(Error::Busy),
-            ChainPhase::AwaitingJudgment(_) => Err(Error::PendingJudgment),
+            ChainPhase::Running(_) => Err(Error::Operation {
+                source: OperationError::Busy,
+            }),
+            ChainPhase::AwaitingJudgment(_) => Err(Error::Operation {
+                source: OperationError::PendingJudgment,
+            }),
         }
     }
 
     fn definition_ready(&self, id: &ObjectId) -> Result<(), Error> {
         self.chain_ready(id)?;
         if self.reservation_for(id).is_some() {
-            return Err(Error::Busy);
+            return Err(Error::Operation {
+                source: OperationError::Busy,
+            });
         }
         Ok(())
     }
@@ -362,13 +301,17 @@ impl State {
 
 fn require_active(status: DefinitionStatus) -> Result<(), Error> {
     if status == DefinitionStatus::Archived {
-        return Err(Error::Archived);
+        return Err(Error::Operation {
+            source: OperationError::Archived,
+        });
     }
     Ok(())
 }
 
 pub(super) fn next(value: u64) -> Result<u64, Error> {
-    value.checked_add(1).ok_or(Error::Overflow)
+    value.checked_add(1).ok_or(Error::Event {
+        source: EventError::Overflow,
+    })
 }
 
 pub(super) fn metadata(
@@ -524,9 +467,13 @@ fn signal_events(
 ) -> Result<Vec<Event>, Error> {
     validate_evidence(&signal.source, &signal.evidence)?;
     if signal.at > context.at {
-        return Err(Error::TimeOrder);
+        return Err(Error::Event {
+            source: EventError::TimeOrder,
+        });
     }
-    let id = signal.object.as_ref().ok_or(Error::InvalidSignal)?;
+    let id = signal.object.as_ref().ok_or(Error::Event {
+        source: EventError::InvalidSignal,
+    })?;
     let make = |object: &ObjectId, version| {
         metadata(
             object,
@@ -540,14 +487,18 @@ fn signal_events(
     let event = match &signal.kind {
         SignalKind::Start { goal } => {
             if unit_type.is_some_and(|label| label.trim().is_empty()) {
-                return Err(Error::InvalidUnitType);
+                return Err(Error::Configuration {
+                    source: ConfigurationError::InvalidUnitType,
+                });
             }
             let chain = state.chain_ready(id)?;
             let reservation = state.reservation_for(id);
             let task = start_task(chain, reservation, context.at)?;
             let deadline = match &task {
                 TaskSpec::Fixed { duration } => {
-                    Some(context.at.checked_add(*duration).ok_or(Error::Overflow)?)
+                    Some(context.at.checked_add(*duration).ok_or(Error::Event {
+                        source: EventError::Overflow,
+                    })?)
                 }
                 TaskSpec::Open => None,
             };
@@ -604,7 +555,9 @@ fn signal_events(
                 if signal.source == SignalSource::Monitor
                     && chain.definition.observability == super::Observability::OffComputer
                 {
-                    return Err(Error::InvalidSignal);
+                    return Err(Error::Event {
+                        source: EventError::InvalidSignal,
+                    });
                 }
                 chain.configuration_version
             } else {
@@ -617,7 +570,9 @@ fn signal_events(
             }
         }
         SignalKind::PolicyEvidence { .. } | SignalKind::Heartbeat => {
-            return Err(Error::UnsupportedSignal);
+            return Err(Error::Event {
+                source: EventError::UnsupportedSignal,
+            });
         }
     };
     Ok(vec![event])
@@ -634,16 +589,22 @@ fn start_task(
     let active = waiting(&reservation.phase)?;
     active.check_time(at)?;
     if active.definition.stages[active.stage].signal != StageSignal::StartTask {
-        return Err(Error::UnexpectedSignal);
+        return Err(Error::Operation {
+            source: OperationError::UnexpectedSignal,
+        });
     }
     Ok(active.task.clone())
 }
 
 fn waiting(phase: &ReservationPhase) -> Result<&ActiveReservation, Error> {
     match phase {
-        ReservationPhase::Ready => Err(Error::NoReservation),
+        ReservationPhase::Ready => Err(Error::Operation {
+            source: OperationError::NoReservation,
+        }),
         ReservationPhase::Waiting(active) => Ok(active),
-        ReservationPhase::AwaitingJudgment(_) => Err(Error::PendingJudgment),
+        ReservationPhase::AwaitingJudgment(_) => Err(Error::Operation {
+            source: OperationError::PendingJudgment,
+        }),
     }
 }
 
@@ -688,21 +649,27 @@ fn validate_evidence(source: &SignalSource, evidence: &Evidence) -> Result<(), E
         evidence
         && (first.get() == 0 || first > last || matches!(source, SignalSource::External(_)))
     {
-        return Err(Error::InvalidSignal);
+        return Err(Error::Event {
+            source: EventError::InvalidSignal,
+        });
     }
     Ok(())
 }
 
 pub(super) fn version(metadata: &EventMetadata, expected: u64) -> Result<(), Error> {
     if metadata.configuration_version != expected {
-        return Err(Error::InvalidEvent);
+        return Err(Error::Event {
+            source: EventError::InvalidEvent,
+        });
     }
     Ok(())
 }
 
 pub(super) fn user(metadata: &EventMetadata) -> Result<(), Error> {
     if metadata.source != SignalSource::User || metadata.signal_at.is_some() {
-        return Err(Error::InvalidEvent);
+        return Err(Error::Event {
+            source: EventError::InvalidEvent,
+        });
     }
     Ok(())
 }
@@ -719,339 +686,27 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
             .signal_at
             .is_some_and(|at| at > metadata.context.at)
     {
-        return Err(Error::InvalidEvent);
+        return Err(Error::Event {
+            source: EventError::InvalidEvent,
+        });
     }
     let mut updated = state.clone();
     let id = &metadata.object;
-    let at = metadata.context.at;
     match event {
-        Event::ChainCreated { definition, .. } => {
-            user(metadata)?;
-            version(metadata, 1)?;
-            state.vacant(id)?;
-            definition.validate()?;
-            if &definition.id != id {
-                return Err(Error::InvalidEvent);
-            }
-            updated.chains.insert(
-                id.clone(),
-                ChainState {
-                    definition: definition.clone(),
-                    configuration_version: 1,
-                    status: DefinitionStatus::Active,
-                    nodes: 0,
-                    generation: 0,
-                    phase: ChainPhase::Ready,
-                },
-            );
-        }
-        Event::ChainUpdated { definition, .. } => {
-            user(metadata)?;
-            state.definition_ready(id)?;
-            version(metadata, next(state.chain(id)?.configuration_version)?)?;
-            definition.validate()?;
-            if &definition.id != id {
-                return Err(Error::InvalidEvent);
-            }
-            let chain = updated.chains.get_mut(id).ok_or(Error::UnknownObject)?;
-            chain.definition = definition.clone();
-            chain.configuration_version = metadata.configuration_version;
-        }
-        Event::ChainArchived { .. } => {
-            user(metadata)?;
-            state.definition_ready(id)?;
-            version(metadata, next(state.chain(id)?.configuration_version)?)?;
-            let chain = updated.chains.get_mut(id).ok_or(Error::UnknownObject)?;
-            chain.status = DefinitionStatus::Archived;
-            chain.configuration_version = metadata.configuration_version;
-        }
-        Event::ReservationCreated { definition, .. } => {
-            user(metadata)?;
-            version(metadata, 1)?;
-            state.vacant(id)?;
-            definition.validate()?;
-            state.chain(&definition.target_chain)?;
-            if &definition.id != id {
-                return Err(Error::InvalidEvent);
-            }
-            updated.reservations.insert(
-                id.clone(),
-                ReservationState {
-                    definition: definition.clone(),
-                    configuration_version: 1,
-                    status: DefinitionStatus::Active,
-                    nodes: 0,
-                    generation: 0,
-                    last_generation: 0,
-                    phase: ReservationPhase::Ready,
-                },
-            );
-        }
-        Event::ReservationUpdated { definition, .. } => {
-            user(metadata)?;
-            let reservation = state.reservation(id)?;
-            if !matches!(reservation.phase, ReservationPhase::Ready) {
-                return Err(Error::Busy);
-            }
-            version(metadata, next(reservation.configuration_version)?)?;
-            definition.validate()?;
-            state.chain(&definition.target_chain)?;
-            if &definition.id != id {
-                return Err(Error::InvalidEvent);
-            }
-            let reservation = updated
-                .reservations
-                .get_mut(id)
-                .ok_or(Error::UnknownObject)?;
-            reservation.definition = definition.clone();
-            reservation.configuration_version = metadata.configuration_version;
-        }
-        Event::ReservationArchived { .. } => {
-            user(metadata)?;
-            let reservation = state.reservation(id)?;
-            if !matches!(reservation.phase, ReservationPhase::Ready) {
-                return Err(Error::Busy);
-            }
-            version(metadata, next(reservation.configuration_version)?)?;
-            let reservation = updated
-                .reservations
-                .get_mut(id)
-                .ok_or(Error::UnknownObject)?;
-            reservation.status = DefinitionStatus::Archived;
-            reservation.configuration_version = metadata.configuration_version;
-        }
-        Event::SessionStarted { session, .. } => {
-            let chain = state.chain_ready(id)?;
-            version(metadata, chain.configuration_version)?;
-            let reservation = state.reservation_for(id);
-            let task = start_task(chain, reservation, at)?;
-            let deadline = match &task {
-                TaskSpec::Fixed { duration } => {
-                    Some(at.checked_add(*duration).ok_or(Error::Overflow)?)
-                }
-                TaskSpec::Open => None,
-            };
-            if session.started_at != at
-                || session.request_uuid != metadata.request_uuid
-                || session.configuration_version != metadata.configuration_version
-                || session.task != task
-                || session.deadline != deadline
-                || session
-                    .unit_type
-                    .as_ref()
-                    .is_some_and(|label| label.trim().is_empty())
-                || (session.unit_type.is_none() && chain.definition.default_unit_type.is_some())
-                || session.reservation.as_ref() != reservation.map(|state| &state.definition.id)
-            {
-                return Err(Error::InvalidEvent);
-            }
-            updated
-                .chains
-                .get_mut(id)
-                .ok_or(Error::UnknownObject)?
-                .phase = ChainPhase::Running(session.clone());
-        }
-        Event::SessionCompleted { node, .. } => {
-            if !matches!(metadata.source, SignalSource::User | SignalSource::Tray)
-                || metadata.signal_at.is_some()
-            {
-                return Err(Error::InvalidEvent);
-            }
-            let chain = state.chain(id)?;
-            version(metadata, chain.configuration_version)?;
-            let ChainPhase::Running(session) = &chain.phase else {
-                return Err(Error::NoSession);
-            };
-            if at < session.started_at {
-                return Err(Error::TimeOrder);
-            }
-            if session.deadline.is_some_and(|deadline| at < deadline) {
-                return Err(Error::TaskNotComplete);
-            }
-            if *node != next(chain.nodes)? {
-                return Err(Error::InvalidEvent);
-            }
-            let chain = updated.chains.get_mut(id).ok_or(Error::UnknownObject)?;
-            chain.nodes = *node;
-            chain.phase = ChainPhase::Ready;
-            hierarchy::record_completion(&mut updated, id, *node, session.unit_type.clone())?;
-        }
-        Event::SessionAbandoned { .. } => {
-            if !matches!(metadata.source, SignalSource::User | SignalSource::Tray)
-                || metadata.signal_at.is_some()
-            {
-                return Err(Error::InvalidEvent);
-            }
-            let chain = state.chain(id)?;
-            version(metadata, chain.configuration_version)?;
-            let session = match &chain.phase {
-                ChainPhase::Running(session) | ChainPhase::AwaitingJudgment(session) => session,
-                ChainPhase::Ready => return Err(Error::NoSession),
-            };
-            if at < session.started_at {
-                return Err(Error::TimeOrder);
-            }
-            updated
-                .chains
-                .get_mut(id)
-                .ok_or(Error::UnknownObject)?
-                .phase = ChainPhase::AwaitingJudgment(session.clone());
-            adjudication::report(
-                &mut updated,
-                metadata,
-                Evidence::None,
-                SuspicionReason::Abandoned,
-            )?;
-        }
-        Event::ReservationMade {
-            reservation: active,
-            ..
-        } => {
-            let reservation = state.reservation(id)?;
-            version(metadata, reservation.configuration_version)?;
-            let chain = state.chain_ready(&reservation.definition.target_chain)?;
-            if state
-                .reservation_for(&reservation.definition.target_chain)
-                .is_some()
-            {
-                return Err(Error::Busy);
-            }
-            let expected =
-                ActiveReservation::begin(reservation, &chain.definition.task, active.count, at)?;
-            if *active != expected {
-                return Err(Error::InvalidEvent);
-            }
-            let reservation = updated
-                .reservations
-                .get_mut(id)
-                .ok_or(Error::UnknownObject)?;
-            reservation.last_generation = active.generation;
-            reservation.phase = ReservationPhase::Waiting(active.clone());
-            hierarchy::record_reservation(&mut updated, &active.definition.target_chain)?;
-        }
-        Event::ReservationAdvanced {
-            reservation: advanced,
-            ..
-        } => {
-            let reservation = state.reservation(id)?;
-            let active = waiting(&reservation.phase)?;
-            version(metadata, active.configuration_version)?;
-            if *advanced != active.advance(at)? {
-                return Err(Error::InvalidEvent);
-            }
-            updated
-                .reservations
-                .get_mut(id)
-                .ok_or(Error::UnknownObject)?
-                .phase = ReservationPhase::Waiting(advanced.clone());
-        }
-        Event::ReservationFulfilled { node, .. } => {
-            let reservation = state.reservation(id)?;
-            let active = waiting(&reservation.phase)?;
-            version(metadata, active.configuration_version)?;
-            active.check_time(at)?;
-            let chain = state.chain(&reservation.definition.target_chain)?;
-            let ChainPhase::Running(session) = &chain.phase else {
-                return Err(Error::InvalidEvent);
-            };
-            if active.definition.stages[active.stage].signal != StageSignal::StartTask
-                || session.reservation.as_ref() != Some(id)
-                || session.request_uuid != metadata.request_uuid
-                || session.started_at != at
-                || *node != next(reservation.nodes)?
-            {
-                return Err(Error::InvalidEvent);
-            }
-            let reservation = updated
-                .reservations
-                .get_mut(id)
-                .ok_or(Error::UnknownObject)?;
-            reservation.nodes = *node;
-            reservation.phase = ReservationPhase::Ready;
-        }
-        Event::ReservationExpired {
-            generation, stage, ..
-        } => {
-            if metadata.source != SignalSource::Monitor || metadata.signal_at.is_some() {
-                return Err(Error::InvalidEvent);
-            }
-            let reservation = state.reservation(id)?;
-            let active = match &reservation.phase {
-                ReservationPhase::Waiting(active) | ReservationPhase::AwaitingJudgment(active) => {
-                    active
-                }
-                ReservationPhase::Ready => return Err(Error::NoReservation),
-            };
-            version(metadata, active.configuration_version)?;
-            if active.generation != *generation || active.stage != *stage {
-                return Err(Error::InvalidEvent);
-            }
-            let deadline = active.deadline.ok_or(Error::UnexpectedSignal)?;
-            if at < deadline {
-                return Err(Error::NotDue);
-            }
-            if adjudication::has_expiry(state, id, *generation, *stage) {
-                return Err(Error::InvalidEvent);
-            }
-            updated
-                .reservations
-                .get_mut(id)
-                .ok_or(Error::UnknownObject)?
-                .phase = ReservationPhase::AwaitingJudgment(active.clone());
-            adjudication::report(
-                &mut updated,
-                metadata,
-                Evidence::None,
-                SuspicionReason::ReservationExpired {
-                    attempt: *generation,
-                    stage: *stage,
-                },
-            )?;
-        }
-        Event::ViolationSuspected { evidence, .. } => {
-            validate_evidence(&metadata.source, evidence)?;
-            if let Some(chain) = state.chains.get(id) {
-                require_active(chain.status)?;
-                version(metadata, chain.configuration_version)?;
-                let session = match &chain.phase {
-                    ChainPhase::Running(session) | ChainPhase::AwaitingJudgment(session) => session,
-                    ChainPhase::Ready => return Err(Error::NoSession),
-                };
-                if at < session.started_at
-                    || (metadata.source == SignalSource::Monitor
-                        && chain.definition.observability == super::Observability::OffComputer)
-                {
-                    return Err(Error::InvalidSignal);
-                }
-                updated
-                    .chains
-                    .get_mut(id)
-                    .ok_or(Error::UnknownObject)?
-                    .phase = ChainPhase::AwaitingJudgment(session.clone());
-            } else {
-                let reservation = state.reservation(id)?;
-                let active = match &reservation.phase {
-                    ReservationPhase::Waiting(active)
-                    | ReservationPhase::AwaitingJudgment(active) => active,
-                    ReservationPhase::Ready => return Err(Error::NoReservation),
-                };
-                version(metadata, active.configuration_version)?;
-                if at < active.stage_started_at {
-                    return Err(Error::TimeOrder);
-                }
-                updated
-                    .reservations
-                    .get_mut(id)
-                    .ok_or(Error::UnknownObject)?
-                    .phase = ReservationPhase::AwaitingJudgment(active.clone());
-            }
-            adjudication::report(
-                &mut updated,
-                metadata,
-                evidence.clone(),
-                SuspicionReason::Reported,
-            )?;
-        }
+        Event::ChainCreated { .. }
+        | Event::ChainUpdated { .. }
+        | Event::ChainArchived { .. }
+        | Event::ReservationCreated { .. }
+        | Event::ReservationUpdated { .. }
+        | Event::ReservationArchived { .. } => definitions::apply(state, &mut updated, event)?,
+        Event::SessionStarted { .. }
+        | Event::SessionCompleted { .. }
+        | Event::SessionAbandoned { .. } => sessions::apply(state, &mut updated, event)?,
+        Event::ReservationMade { .. }
+        | Event::ReservationAdvanced { .. }
+        | Event::ReservationFulfilled { .. }
+        | Event::ReservationExpired { .. } => reservations::apply(state, &mut updated, event)?,
+        Event::ViolationSuspected { .. } => violations::apply(state, &mut updated, event)?,
         Event::JudgedFail { .. } | Event::JudgedAllow { .. } | Event::ChainReset { .. } => {
             let mut judged = adjudication::apply(state, event)?;
             if matches!(event, Event::ChainReset { .. }) {
@@ -1074,12 +729,16 @@ impl State {
     ) -> Result<(), Error> {
         definition.validate()?;
         if revision == 0 {
-            return Err(Error::InvalidDefinition);
+            return Err(Error::Configuration {
+                source: ConfigurationError::InvalidDefinition,
+            });
         }
         let chain = self
             .chains
             .get_mut(&definition.id)
-            .ok_or(Error::UnknownObject)?;
+            .ok_or(Error::Operation {
+                source: OperationError::UnknownObject,
+            })?;
         if chain.generation < generation {
             self.unit_history.remove(&definition.id);
             chain.generation = generation;
@@ -1101,10 +760,14 @@ impl State {
     ) -> Result<(), Error> {
         definition.validate()?;
         if revision == 0 || !self.chains.contains_key(&definition.target_chain) {
-            return Err(Error::InvalidDefinition);
+            return Err(Error::Configuration {
+                source: ConfigurationError::InvalidDefinition,
+            });
         }
         if self.chains.contains_key(&definition.id) {
-            return Err(Error::ObjectExists);
+            return Err(Error::Operation {
+                source: OperationError::ObjectExists,
+            });
         }
         let reservation = self
             .reservations

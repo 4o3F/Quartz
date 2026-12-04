@@ -6,6 +6,7 @@ use super::{
     state::{metadata, next, user, version},
 };
 use crate::selfreg::common::{Context, EventMetadata};
+use crate::selfreg::ctdp::{EventError, JudgmentError, OperationError};
 use crate::selfreg::signal::{Evidence, ObjectId, RequestId, SignalSource, UtcMillis};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -105,7 +106,9 @@ impl State {
             .get(object)
             .map(|chain| chain.nodes)
             .or_else(|| self.reservations.get(object).map(|chain| chain.nodes))
-            .ok_or(Error::UnknownObject)
+            .ok_or(Error::Operation {
+                source: OperationError::UnknownObject,
+            })
     }
 
     /// 返回主链或预约链当前代次。
@@ -117,7 +120,9 @@ impl State {
             .get(object)
             .map(|chain| chain.generation)
             .or_else(|| self.reservations.get(object).map(|chain| chain.generation))
-            .ok_or(Error::UnknownObject)
+            .ok_or(Error::Operation {
+                source: OperationError::UnknownObject,
+            })
     }
 
     /// 按报告顺序返回本代次的待裁决列表。
@@ -175,7 +180,9 @@ pub(super) fn report(
         .entry(metadata.object.clone())
         .or_default();
     if records.cases.iter().any(|case| case.violation.id == id) {
-        return Err(Error::SuspectExists { id });
+        return Err(Error::Judgment {
+            source: JudgmentError::SuspectExists { id },
+        });
     }
     records.cases.push(Case {
         violation: PendingViolation {
@@ -201,9 +208,11 @@ pub(super) fn has_expiry(state: &State, object: &ObjectId, attempt: u64, stage: 
 fn check_generation(state: &State, target: &JudgmentTarget) -> Result<(), Error> {
     let expected = state.generation(&target.object)?;
     if target.generation != expected {
-        return Err(Error::StaleGeneration {
-            expected,
-            actual: target.generation,
+        return Err(Error::Judgment {
+            source: JudgmentError::StaleGeneration {
+                expected,
+                actual: target.generation,
+            },
         });
     }
     Ok(())
@@ -220,13 +229,17 @@ fn case<'state>(state: &'state State, target: &JudgmentTarget) -> Result<&'state
                 .iter()
                 .find(|case| case.violation.id == target.suspect)
         })
-        .ok_or_else(|| Error::UnknownSuspect {
-            id: target.suspect.clone(),
+        .ok_or_else(|| Error::Judgment {
+            source: JudgmentError::UnknownSuspect {
+                id: target.suspect.clone(),
+            },
         })?;
     if case.violation.generation != target.generation {
-        return Err(Error::StaleGeneration {
-            expected: target.generation,
-            actual: case.violation.generation,
+        return Err(Error::Judgment {
+            source: JudgmentError::StaleGeneration {
+                expected: target.generation,
+                actual: case.violation.generation,
+            },
         });
     }
     Ok(case)
@@ -239,12 +252,16 @@ fn pending<'state>(
 ) -> Result<&'state Case, Error> {
     let case = case(state, target)?;
     if case.status != CaseStatus::Pending {
-        return Err(Error::AlreadyJudged {
-            id: target.suspect.clone(),
+        return Err(Error::Judgment {
+            source: JudgmentError::AlreadyJudged {
+                id: target.suspect.clone(),
+            },
         });
     }
     if at < case.violation.metadata.context.at {
-        return Err(Error::TimeOrder);
+        return Err(Error::Event {
+            source: EventError::TimeOrder,
+        });
     }
     Ok(case)
 }
@@ -259,8 +276,10 @@ fn check_precedent(
             precedent.validate()?;
             for record in state.precedents(&target.object)? {
                 if record.precedent.text.trim() == precedent.text.trim() {
-                    return Err(Error::PrecedentTextExists {
-                        id: record.precedent.id.clone(),
+                    return Err(Error::Judgment {
+                        source: JudgmentError::PrecedentTextExists {
+                            id: record.precedent.id.clone(),
+                        },
                     });
                 }
             }
@@ -270,8 +289,10 @@ fn check_precedent(
                     .iter()
                     .any(|record| record.precedent.id == precedent.id)
             }) {
-                return Err(Error::PrecedentIdExists {
-                    id: precedent.id.clone(),
+                return Err(Error::Judgment {
+                    source: JudgmentError::PrecedentIdExists {
+                        id: precedent.id.clone(),
+                    },
                 });
             }
         }
@@ -280,7 +301,9 @@ fn check_precedent(
                 .precedents(&target.object)?
                 .into_iter()
                 .find(|record| &record.precedent.id == id)
-                .ok_or_else(|| Error::UnknownPrecedent { id: id.clone() })?;
+                .ok_or_else(|| Error::Judgment {
+                    source: JudgmentError::UnknownPrecedent { id: id.clone() },
+                })?;
             next(record.reuse_count)?;
         }
     }
@@ -294,7 +317,11 @@ pub(super) fn decide(
 ) -> Result<Vec<Event>, Error> {
     let target = match &command.action {
         UserAction::JudgeFail(target) | UserAction::JudgeAllow { target, .. } => target,
-        _ => return Err(Error::InvalidEvent),
+        _ => {
+            return Err(Error::Event {
+                source: EventError::InvalidEvent,
+            });
+        }
     };
     pending(state, target, context.at)?;
     let metadata = metadata(
@@ -325,7 +352,9 @@ pub(super) fn decide(
                 precedent: precedent.clone(),
             }])
         }
-        _ => Err(Error::InvalidEvent),
+        _ => Err(Error::Event {
+            source: EventError::InvalidEvent,
+        }),
     }
 }
 
@@ -342,8 +371,10 @@ fn case_mut<'state>(
                 .iter_mut()
                 .find(|case| case.violation.id == target.suspect)
         })
-        .ok_or_else(|| Error::UnknownSuspect {
-            id: target.suspect.clone(),
+        .ok_or_else(|| Error::Judgment {
+            source: JudgmentError::UnknownSuspect {
+                id: target.suspect.clone(),
+            },
         })
 }
 
@@ -354,10 +385,16 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
         Event::JudgedFail { target, .. }
         | Event::JudgedAllow { target, .. }
         | Event::ChainReset { target, .. } => target,
-        _ => return Err(Error::InvalidEvent),
+        _ => {
+            return Err(Error::Event {
+                source: EventError::InvalidEvent,
+            });
+        }
     };
     if metadata.object != target.object {
-        return Err(Error::InvalidEvent);
+        return Err(Error::Event {
+            source: EventError::InvalidEvent,
+        });
     }
     version(metadata, state.configuration_version(&target.object)?)?;
     let mut updated = state.clone();
@@ -372,12 +409,16 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
             if case.status != CaseStatus::ResetPending(metadata.clone())
                 || *generation != next(target.generation)?
             {
-                return Err(Error::InvalidEvent);
+                return Err(Error::Event {
+                    source: EventError::InvalidEvent,
+                });
             }
             let records = updated
                 .adjudications
                 .get_mut(&target.object)
-                .ok_or(Error::InvalidEvent)?;
+                .ok_or(Error::Event {
+                    source: EventError::InvalidEvent,
+                })?;
             for case in &mut records.cases {
                 if case.violation.id == target.suspect {
                     case.status = CaseStatus::Failed;
@@ -392,10 +433,13 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                 chain.generation = *generation;
                 chain.phase = ChainPhase::Ready;
             } else {
-                let chain = updated
-                    .reservations
-                    .get_mut(&target.object)
-                    .ok_or(Error::UnknownObject)?;
+                let chain =
+                    updated
+                        .reservations
+                        .get_mut(&target.object)
+                        .ok_or(Error::Operation {
+                            source: OperationError::UnknownObject,
+                        })?;
                 chain.nodes = 0;
                 chain.generation = *generation;
                 chain.phase = ReservationPhase::Ready;
@@ -411,7 +455,9 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
             let records = updated
                 .adjudications
                 .get_mut(&target.object)
-                .ok_or(Error::InvalidEvent)?;
+                .ok_or(Error::Event {
+                    source: EventError::InvalidEvent,
+                })?;
             let id = match precedent {
                 PrecedentChoice::New(precedent) => {
                     records.precedents.push(PrecedentRecord {
@@ -428,7 +474,9 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                         .find(|record| {
                             record.generation == target.generation && &record.precedent.id == id
                         })
-                        .ok_or_else(|| Error::UnknownPrecedent { id: id.clone() })?;
+                        .ok_or_else(|| Error::Judgment {
+                            source: JudgmentError::UnknownPrecedent { id: id.clone() },
+                        })?;
                     record.reuse_count = next(record.reuse_count)?;
                     id.clone()
                 }
@@ -446,18 +494,25 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                 });
             if let Some(chain) = updated.chains.get_mut(&target.object) {
                 let ChainPhase::AwaitingJudgment(session) = &chain.phase else {
-                    return Err(Error::InvalidEvent);
+                    return Err(Error::Event {
+                        source: EventError::InvalidEvent,
+                    });
                 };
                 if !has_pending {
                     chain.phase = ChainPhase::Running(session.clone());
                 }
             } else {
-                let chain = updated
-                    .reservations
-                    .get_mut(&target.object)
-                    .ok_or(Error::UnknownObject)?;
+                let chain =
+                    updated
+                        .reservations
+                        .get_mut(&target.object)
+                        .ok_or(Error::Operation {
+                            source: OperationError::UnknownObject,
+                        })?;
                 let ReservationPhase::AwaitingJudgment(active) = &chain.phase else {
-                    return Err(Error::InvalidEvent);
+                    return Err(Error::Event {
+                        source: EventError::InvalidEvent,
+                    });
                 };
                 let mut active = active.clone();
                 if expired {
@@ -470,7 +525,11 @@ pub(super) fn apply(state: &State, event: &Event) -> Result<State, Error> {
                 };
             }
         }
-        _ => return Err(Error::InvalidEvent),
+        _ => {
+            return Err(Error::Event {
+                source: EventError::InvalidEvent,
+            });
+        }
     }
     Ok(updated)
 }

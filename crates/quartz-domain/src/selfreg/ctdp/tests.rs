@@ -1,5 +1,6 @@
 use super::*;
 use crate::selfreg::common::{Context, LogicalDay};
+use crate::selfreg::ctdp::{ConfigurationError, EventError, JudgmentError, OperationError};
 use crate::selfreg::signal::{
     Evidence, ObjectId, Observation, RequestId, Signal, SignalKind, SignalSource, SourceId,
     UtcMillis,
@@ -196,7 +197,9 @@ fn fixed_task_completes_at_its_configured_deadline() {
     let before = harness.state.clone();
     assert_eq!(
         decide(&harness.state, &complete, &context(2_099)),
-        Err(Error::TaskNotComplete)
+        Err(Error::Operation {
+            source: OperationError::TaskNotComplete
+        })
     );
     assert_eq!(harness.state, before);
     harness.execute(complete, 2_100);
@@ -231,7 +234,9 @@ fn abandon_preserves_nodes_and_waits_for_user_judgment() {
     let restart = harness.signal(1, SignalKind::Start { goal: None }, 50);
     assert_eq!(
         decide(&harness.state, &restart.into(), &context(50)),
-        Err(Error::PendingJudgment)
+        Err(Error::Operation {
+            source: OperationError::PendingJudgment
+        })
     );
 }
 
@@ -274,7 +279,9 @@ fn two_stage_reservation_waits_for_immediate_then_has_no_hard_deadline() {
     let premature = harness.signal(1, SignalKind::Start { goal: None }, 150);
     assert_eq!(
         decide(&harness.state, &premature.into(), &context(150)),
-        Err(Error::UnexpectedSignal)
+        Err(Error::Operation {
+            source: OperationError::UnexpectedSignal
+        })
     );
     harness.send(2, SignalKind::Immediate, 200);
     let ReservationPhase::Waiting(active) = &harness.state.reservations()[&object(2)].phase else {
@@ -360,7 +367,9 @@ fn deadline_boundary_rejects_start_without_clearing_nodes() {
     let before = harness.state.clone();
     assert_eq!(
         decide(&harness.state, &signal.into(), &context(900_100)),
-        Err(Error::ReservationOverdue)
+        Err(Error::Operation {
+            source: OperationError::ReservationOverdue
+        })
     );
     assert_eq!(harness.state, before);
     harness.expire(900_100);
@@ -424,7 +433,9 @@ fn deadline_before_due_is_rejected() {
     });
     assert_eq!(
         decide(&harness.state, &early, &context(200)),
-        Err(Error::NotDue)
+        Err(Error::Operation {
+            source: OperationError::NotDue
+        })
     );
 }
 
@@ -497,7 +508,9 @@ fn external_signal_schema_has_no_adjudication_variant() {
     let command = harness.command(UserAction::JudgeFail(target.clone()));
     assert_eq!(
         decide(&harness.state, &command, &context(20)),
-        Err(Error::UnknownSuspect { id: target.suspect })
+        Err(Error::Judgment {
+            source: JudgmentError::UnknownSuspect { id: target.suspect }
+        })
     );
 }
 
@@ -552,12 +565,16 @@ fn active_definitions_cannot_change_or_be_archived() {
     let command = harness.command(UserAction::UpdateChain(chain(1, TaskSpec::Open)));
     assert_eq!(
         decide(&harness.state, &command, &context(200)),
-        Err(Error::Busy)
+        Err(Error::Operation {
+            source: OperationError::Busy
+        })
     );
     let command = harness.command(UserAction::ArchiveReservation(object(2)));
     assert_eq!(
         decide(&harness.state, &command, &context(200)),
-        Err(Error::Busy)
+        Err(Error::Operation {
+            source: OperationError::Busy
+        })
     );
 }
 
@@ -567,31 +584,60 @@ fn invalid_configuration_and_parameter_counts_are_rejected() {
     definition.version = 99;
     assert_eq!(
         definition.validate(),
-        Err(Error::UnsupportedVersion { version: 99 })
+        Err(Error::Configuration {
+            source: ConfigurationError::UnsupportedVersion { version: 99 }
+        })
     );
     definition.version = 1;
     definition.marker = " ".to_owned();
-    assert_eq!(definition.validate(), Err(Error::InvalidDefinition));
+    assert_eq!(
+        definition.validate(),
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidDefinition
+        })
+    );
     definition.marker = "开始".to_owned();
     definition.task = TaskSpec::Fixed {
         duration: Duration::ZERO,
     };
-    assert_eq!(definition.validate(), Err(Error::InvalidDuration));
+    assert_eq!(
+        definition.validate(),
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidDuration
+        })
+    );
     definition.task = TaskSpec::Fixed {
         duration: Duration::from_nanos(1),
     };
-    assert_eq!(definition.validate(), Err(Error::InvalidDuration));
+    assert_eq!(
+        definition.validate(),
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidDuration
+        })
+    );
     let mut reservation = ReservationDefinition::new(object(2), object(1));
     reservation.stages.clear();
-    assert_eq!(reservation.validate(), Err(Error::InvalidDefinition));
+    assert_eq!(
+        reservation.validate(),
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidDefinition
+        })
+    );
     reservation = ReservationDefinition::two_stage(object(2), object(1));
     reservation.stages[0].signal = StageSignal::StartTask;
-    assert_eq!(reservation.validate(), Err(Error::InvalidDefinition));
+    assert_eq!(
+        reservation.validate(),
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidDefinition
+        })
+    );
     reservation = ReservationDefinition::new(object(2), object(1));
     reservation.per_count = Some(Duration::from_secs(7));
     assert_eq!(
         reservation.task(&TaskSpec::Open, None),
-        Err(Error::InvalidCount)
+        Err(Error::Configuration {
+            source: ConfigurationError::InvalidCount
+        })
     );
     assert!(
         serde_json::from_str::<SignalKind>(r#"{"kind":"reserve","parameters":{"count":0}}"#)
@@ -623,7 +669,9 @@ fn timestamp_overflow_fails_without_mutation() {
     let before = harness.state.clone();
     assert_eq!(
         decide(&harness.state, &signal.into(), &near_limit),
-        Err(Error::Overflow)
+        Err(Error::Event {
+            source: EventError::Overflow
+        })
     );
     assert_eq!(harness.state, before);
 }
@@ -643,13 +691,17 @@ fn malformed_identifiers_and_logical_days_are_rejected() {
     invalid.logical_day.start = invalid.logical_day.end;
     assert_eq!(
         decide(&harness.state, &command, &invalid),
-        Err(Error::InvalidContext)
+        Err(Error::Event {
+            source: EventError::InvalidContext
+        })
     );
     invalid = context(0);
     invalid.logical_day.end = UtcMillis::new(0);
     assert_eq!(
         decide(&harness.state, &command, &invalid),
-        Err(Error::InvalidContext)
+        Err(Error::Event {
+            source: EventError::InvalidContext
+        })
     );
 }
 
@@ -663,7 +715,9 @@ fn duplicate_objects_and_invalid_event_nodes_are_rejected() {
     )));
     assert_eq!(
         decide(&harness.state, &duplicate, &context(0)),
-        Err(Error::ObjectExists)
+        Err(Error::Operation {
+            source: OperationError::ObjectExists
+        })
     );
     harness.start(1, 100);
     let command = harness.command(UserAction::Complete(object(1)));
@@ -673,7 +727,12 @@ fn duplicate_objects_and_invalid_event_nodes_are_rejected() {
     };
     *node = 99;
     let before = harness.state.clone();
-    assert_eq!(apply(&harness.state, &events[0]), Err(Error::InvalidEvent));
+    assert_eq!(
+        apply(&harness.state, &events[0]),
+        Err(Error::Event {
+            source: EventError::InvalidEvent
+        })
+    );
     assert_eq!(harness.state, before);
 }
 
@@ -688,7 +747,9 @@ fn off_computer_tasks_accept_user_reports_but_reject_monitor_reports() {
     automatic.source = SignalSource::Monitor;
     assert_eq!(
         decide(&harness.state, &automatic.into(), &context(200)),
-        Err(Error::InvalidSignal)
+        Err(Error::Event {
+            source: EventError::InvalidSignal
+        })
     );
     harness.send(1, SignalKind::ReportSuspected, 300);
     assert!(matches!(
@@ -846,9 +907,11 @@ fn failure_resets_only_its_chain_and_isolates_precedents_by_generation() {
     let stale = harness.command(UserAction::JudgeFail(old_target.clone()));
     assert_eq!(
         decide(&harness.state, &stale, &context(90)),
-        Err(Error::StaleGeneration {
-            expected: 1,
-            actual: 0
+        Err(Error::Judgment {
+            source: JudgmentError::StaleGeneration {
+                expected: 1,
+                actual: 0
+            }
         })
     );
     let mut disguised = old_target;
@@ -856,9 +919,11 @@ fn failure_resets_only_its_chain_and_isolates_precedents_by_generation() {
     let stale = harness.command(UserAction::JudgeFail(disguised));
     assert_eq!(
         decide(&harness.state, &stale, &context(90)),
-        Err(Error::StaleGeneration {
-            expected: 1,
-            actual: 0
+        Err(Error::Judgment {
+            source: JudgmentError::StaleGeneration {
+                expected: 1,
+                actual: 0
+            }
         })
     );
     harness.start(1, 100);
@@ -869,7 +934,9 @@ fn failure_resets_only_its_chain_and_isolates_precedents_by_generation() {
     });
     assert_eq!(
         decide(&harness.state, &reuse, &context(120)),
-        Err(Error::UnknownPrecedent { id: entry.id })
+        Err(Error::Judgment {
+            source: JudgmentError::UnknownPrecedent { id: entry.id }
+        })
     );
     harness.allow(1, PrecedentChoice::New(precedent(1_001, "喝水")), 130);
     harness.user(UserAction::Complete(object(1)), 140);
@@ -896,8 +963,10 @@ fn duplicate_text_returns_existing_id_and_does_not_modify_the_precedent() {
     let before = harness.state.clone();
     assert_eq!(
         decide(&harness.state, &duplicate, &context(50)),
-        Err(Error::PrecedentTextExists {
-            id: entry.id.clone()
+        Err(Error::Judgment {
+            source: JudgmentError::PrecedentTextExists {
+                id: entry.id.clone()
+            }
         })
     );
     assert_eq!(harness.state, before);
@@ -922,7 +991,9 @@ fn blank_text_invalid_machine_reference_and_reused_ids_fail_without_changes() {
         let before = harness.state.clone();
         assert_eq!(
             decide(&harness.state, &command, &context(30)),
-            Err(Error::InvalidPrecedentText)
+            Err(Error::Judgment {
+                source: JudgmentError::InvalidPrecedentText
+            })
         );
         assert_eq!(harness.state, before);
     }
@@ -937,7 +1008,9 @@ fn blank_text_invalid_machine_reference_and_reused_ids_fail_without_changes() {
     });
     assert_eq!(
         decide(&harness.state, &command, &context(40)),
-        Err(Error::InvalidMachineCondition)
+        Err(Error::Judgment {
+            source: JudgmentError::InvalidMachineCondition
+        })
     );
     harness.allow(1, PrecedentChoice::New(precedent(1_000, "允许消息")), 50);
     harness.send(1, SignalKind::ReportSuspected, 60);
@@ -948,8 +1021,10 @@ fn blank_text_invalid_machine_reference_and_reused_ids_fail_without_changes() {
     let before = harness.state.clone();
     assert_eq!(
         decide(&harness.state, &command, &context(70)),
-        Err(Error::PrecedentIdExists {
-            id: PrecedentId::new(request(1_000))
+        Err(Error::Judgment {
+            source: JudgmentError::PrecedentIdExists {
+                id: PrecedentId::new(request(1_000))
+            }
         })
     );
     assert_eq!(harness.state, before);
@@ -970,8 +1045,10 @@ fn duplicate_and_old_task_judgments_never_target_a_new_pending_case() {
     let before = harness.state.clone();
     assert_eq!(
         decide(&harness.state, &command, &context(40)),
-        Err(Error::AlreadyJudged {
-            id: old.suspect.clone()
+        Err(Error::Judgment {
+            source: JudgmentError::AlreadyJudged {
+                id: old.suspect.clone()
+            }
         })
     );
     assert_eq!(harness.state, before);
@@ -982,7 +1059,9 @@ fn duplicate_and_old_task_judgments_never_target_a_new_pending_case() {
     let stale = harness.command(UserAction::JudgeFail(old.clone()));
     assert_eq!(
         decide(&harness.state, &stale, &context(80)),
-        Err(Error::AlreadyJudged { id: old.suspect })
+        Err(Error::Judgment {
+            source: JudgmentError::AlreadyJudged { id: old.suspect }
+        })
     );
     assert_eq!(harness.state, before);
     assert_eq!(
@@ -1030,7 +1109,12 @@ fn external_reports_retain_evidence_and_cannot_apply_a_judgment_event() {
     };
     metadata.source = source;
     let before = harness.state.clone();
-    assert_eq!(apply(&harness.state, &forged[0]), Err(Error::InvalidEvent));
+    assert_eq!(
+        apply(&harness.state, &forged[0]),
+        Err(Error::Event {
+            source: EventError::InvalidEvent
+        })
+    );
     assert_eq!(harness.state, before);
     harness.execute(command, 30);
     assert!(matches!(
@@ -1154,28 +1238,43 @@ fn unknown_case_wrong_object_and_early_judgment_fail_without_changes() {
     let early = harness.command(UserAction::JudgeFail(target.clone()));
     assert_eq!(
         decide(&harness.state, &early, &context(20)),
-        Err(Error::TimeOrder)
+        Err(Error::Event {
+            source: EventError::TimeOrder
+        })
     );
     let mut wrong = target.clone();
     wrong.object = object(3);
     let command = harness.command(UserAction::JudgeFail(wrong));
     assert_eq!(
         decide(&harness.state, &command, &context(40)),
-        Err(Error::UnknownSuspect { id: target.suspect })
+        Err(Error::Judgment {
+            source: JudgmentError::UnknownSuspect { id: target.suspect }
+        })
     );
     assert_eq!(harness.state, before);
-    assert_eq!(harness.state.nodes(&object(999)), Err(Error::UnknownObject));
+    assert_eq!(
+        harness.state.nodes(&object(999)),
+        Err(Error::Operation {
+            source: OperationError::UnknownObject
+        })
+    );
     assert_eq!(
         harness.state.generation(&object(999)),
-        Err(Error::UnknownObject)
+        Err(Error::Operation {
+            source: OperationError::UnknownObject
+        })
     );
     assert_eq!(
         harness.state.pending(&object(999)),
-        Err(Error::UnknownObject)
+        Err(Error::Operation {
+            source: OperationError::UnknownObject
+        })
     );
     assert_eq!(
         harness.state.precedents(&object(999)),
-        Err(Error::UnknownObject)
+        Err(Error::Operation {
+            source: OperationError::UnknownObject
+        })
     );
 }
 
@@ -1187,14 +1286,24 @@ fn chain_reset_requires_its_user_fail_event_and_matching_metadata() {
     harness.send(1, SignalKind::ReportSuspected, 20);
     let command = harness.command(UserAction::JudgeFail(harness.target(1)));
     let events = decide(&harness.state, &command, &context(30)).expect("fail events");
-    assert_eq!(apply(&harness.state, &events[1]), Err(Error::InvalidEvent));
+    assert_eq!(
+        apply(&harness.state, &events[1]),
+        Err(Error::Event {
+            source: EventError::InvalidEvent
+        })
+    );
     let intermediate = apply(&harness.state, &events[0]).expect("record fail decision");
     let mut forged = events[1].clone();
     let Event::ChainReset { metadata, .. } = &mut forged else {
         panic!("reset event")
     };
     metadata.request_uuid = request(999);
-    assert_eq!(apply(&intermediate, &forged), Err(Error::InvalidEvent));
+    assert_eq!(
+        apply(&intermediate, &forged),
+        Err(Error::Event {
+            source: EventError::InvalidEvent
+        })
+    );
     let reset = apply(&intermediate, &events[1]).expect("matching reset");
     assert_eq!(reset.generation(&object(1)), Ok(1));
     assert_eq!(reset.nodes(&object(1)), Ok(0));
@@ -1340,7 +1449,9 @@ fn deterministic_random_sequences_replay_and_failed_commands_preserve_state() {
             let before = harness.state.clone();
             assert_eq!(
                 decide(&harness.state, &invalid, &context(at)),
-                Err(Error::UnknownObject)
+                Err(Error::Operation {
+                    source: OperationError::UnknownObject
+                })
             );
             assert_eq!(harness.state, before, "seed {initial_seed} step {step}");
         }

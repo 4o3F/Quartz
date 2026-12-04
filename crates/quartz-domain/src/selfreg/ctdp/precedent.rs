@@ -1,6 +1,7 @@
 //! 文字判例与不透明机器规则引用。
 
 use super::Error;
+use crate::selfreg::ctdp::JudgmentError;
 use crate::selfreg::signal::RequestId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -52,12 +53,16 @@ impl Precedent {
     /// 文字为空白、引用名称为空白或规则版本为零时返回错误。
     pub fn validate(&self) -> Result<(), Error> {
         if self.text.trim().is_empty() {
-            return Err(Error::InvalidPrecedentText);
+            return Err(Error::Judgment {
+                source: JudgmentError::InvalidPrecedentText,
+            });
         }
         if self.machine_condition.as_ref().is_some_and(|reference| {
             reference.full_name.trim().is_empty() || reference.version == 0
         }) {
-            return Err(Error::InvalidMachineCondition);
+            return Err(Error::Judgment {
+                source: JudgmentError::InvalidMachineCondition,
+            });
         }
         Ok(())
     }

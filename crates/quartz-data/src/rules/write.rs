@@ -398,10 +398,11 @@ mod tests {
                 },
             },
             RunRegistryCommandError::Commit {
-                source: CommitRuleDecisionError::Snapshot {
-                    source: BuildRuleSnapshotError::Identity {
-                        source: invalid_key(),
-                    },
+                source: CommitRuleDecisionError::StaleEpoch {
+                    expected: domain::registry::SnapshotEpoch::initial(),
+                    current: domain::registry::SnapshotEpoch::initial()
+                        .next()
+                        .expect("next epoch"),
                 },
             },
             RunRegistryCommandError::Decide {

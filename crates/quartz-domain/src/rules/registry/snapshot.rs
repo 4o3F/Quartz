@@ -1,4 +1,4 @@
-use super::{PrecedentBinding, RegistryState, SnapshotEpoch};
+use super::{PrecedentBinding, RegistryState, RuleSetWrite, SnapshotEpoch};
 use crate::rules::{
     self, CompileRulesError, CompiledRules, ContentHash, Diagnostic, DiagnosticCode, Enablement,
     Resolution, RuleKind, RuleSetKey, resolve::RuleTree,
@@ -103,6 +103,20 @@ impl RuleSnapshot {
         self.resolutions
             .iter()
             .find(|resolution| resolution.effective.kind == kind)
+    }
+
+    pub(super) fn record_commit_time(&mut self, writes: &[RuleSetWrite], created_utc_ms: i64) {
+        for write in writes {
+            let update = write.update();
+            self.state
+                .sets
+                .get_mut(&update.key)
+                .expect("decision contains written set")
+                .versions
+                .get_mut(&update.revision.version)
+                .expect("decision contains written revision")
+                .created_utc_ms = Some(created_utc_ms);
+        }
     }
 
     pub(super) fn build(
@@ -290,8 +304,8 @@ impl SnapshotCell {
         snapshot.epoch = SnapshotEpoch::initial();
         Ok(Self::new(snapshot))
     }
-    pub(super) fn publish(&self, snapshot: RuleSnapshot) {
-        self.0.store(Arc::new(snapshot));
+    pub(super) fn publish(&self, snapshot: Arc<RuleSnapshot>) {
+        self.0.store(snapshot);
     }
 }
 

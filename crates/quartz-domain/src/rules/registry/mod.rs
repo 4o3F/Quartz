@@ -268,7 +268,7 @@ pub struct Decision {
     writes: Vec<RuleSetWrite>,
     reply: RegistryReply,
     outcome: Option<CommitOutcome>,
-    draft: Option<std::sync::Arc<RuleSnapshot>>,
+    unchanged_snapshot: Option<std::sync::Arc<RuleSnapshot>>,
 }
 /// Disposable compiled candidate from the same decision used by a real write.
 /// It owns no persistence effect or publication token.
@@ -298,9 +298,12 @@ impl Decision {
         self.reply?;
         Ok(RuleDraft {
             writes: self.writes,
-            snapshot: self
-                .draft
-                .expect("successful decision retains its candidate"),
+            snapshot: match self.outcome {
+                Some(outcome) => outcome.snapshot,
+                None => self
+                    .unchanged_snapshot
+                    .expect("unchanged decision retains the current snapshot"),
+            },
         })
     }
     /// Borrows the exact writes that must succeed in one transaction.
@@ -324,28 +327,20 @@ impl Decision {
 #[derive(Debug)]
 #[must_use]
 pub struct CommitOutcome {
-    state: RegistryState,
+    snapshot: std::sync::Arc<RuleSnapshot>,
     base_epoch: SnapshotEpoch,
 }
 
 impl CommitOutcome {
     /// Records the shell-supplied transaction timestamp in newly committed revisions.
     pub fn record_commit_time(&mut self, writes: &[RuleSetWrite], created_utc_ms: i64) {
-        for write in writes {
-            let update = write.update();
-            self.state
-                .sets
-                .get_mut(&update.key)
-                .expect("decision contains written set")
-                .versions
-                .get_mut(&update.revision.version)
-                .expect("decision contains written revision")
-                .created_utc_ms = Some(created_utc_ms);
-        }
+        std::sync::Arc::get_mut(&mut self.snapshot)
+            .expect("commit token exclusively owns its unpublished snapshot")
+            .record_commit_time(writes, created_utc_ms);
     }
 }
 
-/// A commit acknowledgement was stale or its snapshot could not be rebuilt.
+/// A commit acknowledgement was based on an older publication epoch.
 #[derive(Debug, Snafu)]
 #[snafu(module(commit_error))]
 pub enum CommitRuleDecisionError {
@@ -358,12 +353,6 @@ pub enum CommitRuleDecisionError {
         expected: SnapshotEpoch,
         /// Current publication epoch that rejects the delayed acknowledgement.
         current: SnapshotEpoch,
-    },
-    /// Could not rebuild committed rule snapshot.
-    #[snafu(display("could not rebuild committed rule snapshot"))]
-    Snapshot {
-        /// Original failure retained as the standard error source.
-        source: BuildRuleSnapshotError,
     },
 }
 
@@ -505,17 +494,17 @@ impl RuleRegistry {
                     versions: BTreeMap::from([(key, version)]),
                 }),
                 outcome: Some(CommitOutcome {
-                    state,
+                    snapshot: std::sync::Arc::new(snapshot),
                     base_epoch: current.epoch(),
                 }),
-                draft: Some(std::sync::Arc::new(snapshot)),
+                unchanged_snapshot: None,
             })
         })();
         result.unwrap_or_else(|error| Decision {
             writes: Vec::new(),
             reply: Err(error),
             outcome: None,
-            draft: None,
+            unchanged_snapshot: None,
         })
     }
     fn decision(&self, command: RegistryCommand, purpose: CommandPurpose) -> Decision {
@@ -525,7 +514,7 @@ impl RuleRegistry {
                 writes: Vec::new(),
                 reply: Err(error),
                 outcome: None,
-                draft: None,
+                unchanged_snapshot: None,
             },
         }
     }
@@ -537,7 +526,7 @@ impl RuleRegistry {
     /// Publishes a previously validated candidate after the shell commits its writes.
     ///
     /// # Errors
-    /// Rejects acknowledgements based on an old epoch or failed snapshot reconstruction.
+    /// Rejects acknowledgements based on an old epoch.
     pub fn committed(
         &mut self,
         outcome: CommitOutcome,
@@ -549,21 +538,9 @@ impl RuleRegistry {
                 current: current.epoch(),
             });
         }
-        // decide checked the epoch increment and compiled this exact candidate before persistence.
-        let epoch = outcome
-            .base_epoch
-            .next()
-            .expect("decide checked the snapshot epoch increment");
-        let snapshot = RuleSnapshot::build(
-            &outcome.state,
-            epoch,
-            BuildPolicy::Startup,
-            Some(&current),
-            &BTreeSet::new(),
-        )
-        .context(commit_error::SnapshotSnafu)?;
-        self.state = outcome.state;
-        self.snapshots.publish(snapshot);
+        let epoch = outcome.snapshot.epoch();
+        self.state = outcome.snapshot.state().clone();
+        self.snapshots.publish(outcome.snapshot);
         Ok(RulesChanged { epoch })
     }
     fn try_decide(
@@ -708,7 +685,7 @@ impl RuleRegistry {
                                 versions: BTreeMap::new(),
                             }),
                             outcome: None,
-                            draft: Some(current.clone()),
+                            unchanged_snapshot: Some(current.clone()),
                         });
                     }
                 }
@@ -746,10 +723,10 @@ impl RuleRegistry {
             writes,
             reply: Ok(RegistrySuccess { epoch, versions }),
             outcome: Some(CommitOutcome {
-                state,
+                snapshot: std::sync::Arc::new(candidate),
                 base_epoch: current.epoch(),
             }),
-            draft: Some(std::sync::Arc::new(candidate)),
+            unchanged_snapshot: None,
         })
     }
 }

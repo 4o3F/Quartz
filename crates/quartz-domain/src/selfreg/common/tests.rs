@@ -76,7 +76,9 @@ fn context_validates_half_open_boundaries_and_protocol_error_categories() {
         assert_eq!(context.validate(), Err(ValidationError::InvalidLogicalDay));
         assert_eq!(
             context.validate().map_err(ctdp::Error::from),
-            Err(ctdp::Error::InvalidContext)
+            Err(ctdp::Error::Event {
+                source: crate::selfreg::ctdp::EventError::InvalidContext
+            })
         );
         assert_eq!(
             context.validate().map_err(rsip::Error::from),

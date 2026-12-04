@@ -4,6 +4,7 @@ use super::{
     Error, TaskSpec,
     definition::{CONFIG_VERSION, validate_duration, validate_version},
 };
+use crate::selfreg::ctdp::{ConfigurationError, EventError, OperationError};
 use crate::selfreg::signal::{ObjectId, UtcMillis};
 use serde::{Deserialize, Serialize};
 use std::{num::NonZeroU32, time::Duration};
@@ -68,7 +69,9 @@ impl ReservationDefinition {
     pub fn validate(&self) -> Result<(), Error> {
         validate_version(self.version)?;
         let Some((last, preceding)) = self.stages.split_last() else {
-            return Err(Error::InvalidDefinition);
+            return Err(Error::Configuration {
+                source: ConfigurationError::InvalidDefinition,
+            });
         };
         if self.id == self.target_chain
             || last.signal != StageSignal::StartTask
@@ -76,7 +79,9 @@ impl ReservationDefinition {
                 .iter()
                 .any(|stage| stage.signal != StageSignal::Immediate)
         {
-            return Err(Error::InvalidDefinition);
+            return Err(Error::Configuration {
+                source: ConfigurationError::InvalidDefinition,
+            });
         }
         for duration in self
             .stages
@@ -96,10 +101,16 @@ impl ReservationDefinition {
     ) -> Result<TaskSpec, Error> {
         let task = match (self.per_count, count) {
             (Some(duration), Some(count)) => TaskSpec::Fixed {
-                duration: duration.checked_mul(count.get()).ok_or(Error::Overflow)?,
+                duration: duration.checked_mul(count.get()).ok_or(Error::Event {
+                    source: EventError::Overflow,
+                })?,
             },
             (None, None) => base.clone(),
-            _ => return Err(Error::InvalidCount),
+            _ => {
+                return Err(Error::Configuration {
+                    source: ConfigurationError::InvalidCount,
+                });
+            }
         };
         task.validate()?;
         Ok(task)
@@ -132,10 +143,9 @@ impl ActiveReservation {
         Ok(Self {
             definition,
             configuration_version: state.configuration_version,
-            generation: state
-                .last_generation
-                .checked_add(1)
-                .ok_or(Error::Overflow)?,
+            generation: state.last_generation.checked_add(1).ok_or(Error::Event {
+                source: EventError::Overflow,
+            })?,
             stage: 0,
             stage_started_at: at,
             deadline,
@@ -147,14 +157,16 @@ impl ActiveReservation {
     pub(super) fn advance(&self, at: UtcMillis) -> Result<Self, Error> {
         self.check_time(at)?;
         if self.definition.stages[self.stage].signal != StageSignal::Immediate {
-            return Err(Error::UnexpectedSignal);
+            return Err(Error::Operation {
+                source: OperationError::UnexpectedSignal,
+            });
         }
-        let stage = self.stage.checked_add(1).ok_or(Error::Overflow)?;
-        let next = self
-            .definition
-            .stages
-            .get(stage)
-            .ok_or(Error::UnexpectedSignal)?;
+        let stage = self.stage.checked_add(1).ok_or(Error::Event {
+            source: EventError::Overflow,
+        })?;
+        let next = self.definition.stages.get(stage).ok_or(Error::Operation {
+            source: OperationError::UnexpectedSignal,
+        })?;
         Ok(Self {
             stage,
             stage_started_at: at,
@@ -165,10 +177,14 @@ impl ActiveReservation {
 
     pub(super) fn check_time(&self, at: UtcMillis) -> Result<(), Error> {
         if at < self.stage_started_at {
-            return Err(Error::TimeOrder);
+            return Err(Error::Event {
+                source: EventError::TimeOrder,
+            });
         }
         if self.deadline.is_some_and(|deadline| at >= deadline) {
-            return Err(Error::ReservationOverdue);
+            return Err(Error::Operation {
+                source: OperationError::ReservationOverdue,
+            });
         }
         Ok(())
     }
@@ -177,7 +193,11 @@ impl ActiveReservation {
 fn deadline(stage: &ReservationStage, at: UtcMillis) -> Result<Option<UtcMillis>, Error> {
     stage
         .within
-        .map(|duration| at.checked_add(duration).ok_or(Error::Overflow))
+        .map(|duration| {
+            at.checked_add(duration).ok_or(Error::Event {
+                source: EventError::Overflow,
+            })
+        })
         .transpose()
 }
 

@@ -746,3 +746,92 @@ fn policy_check_commands_publish_deferred_queries_without_changing_capture_hashe
         rules::RuleStatus::AwaitingPolicyEvaluation
     );
 }
+
+#[test]
+fn commit_publishes_the_compiled_draft_and_preserves_old_readers() {
+    let mut fixture = Fixture::new();
+    fixture
+        .commit(apply("user.test", "Original", 0))
+        .expect("initial revision");
+    let old = fixture.core.snapshots().load();
+    let decision = fixture.core.decide(apply("user.test", "Draft", 1));
+    let candidate = &decision.outcome.as_ref().expect("candidate").snapshot;
+    let candidate_address = Arc::as_ptr(candidate);
+    let expected_hashes = candidate.hashes().clone();
+    let expected_epoch = candidate.epoch();
+    let mut fields = FieldSnapshot::default();
+    fields
+        .text
+        .insert(Field::ExeName, NfcText::new("quartz-test.exe"));
+    let expected_privacy = candidate.privacy().evaluate(&fields).privacy;
+    let DecisionParts {
+        writes, outcome, ..
+    } = decision.into_parts();
+    let mut outcome = outcome.expect("commit token");
+    outcome.record_commit_time(&writes, 1234);
+    fixture.core.committed(outcome).expect("commit");
+    let published = fixture.core.snapshots().load();
+    assert_eq!(
+        Arc::as_ptr(&published),
+        candidate_address,
+        "publication must reuse the compiled allocation"
+    );
+    assert_eq!(published.hashes(), &expected_hashes);
+    assert_eq!(published.epoch(), expected_epoch);
+    assert_eq!(
+        published.privacy().evaluate(&fields).privacy,
+        expected_privacy
+    );
+    let key = "user.test".parse().expect("key");
+    assert_eq!(
+        published
+            .state()
+            .version(&key, 2)
+            .expect("published revision")
+            .created_utc_ms,
+        Some(1234)
+    );
+    assert_eq!(
+        fixture
+            .core
+            .state()
+            .version(&key, 2)
+            .expect("registry revision")
+            .created_utc_ms,
+        Some(1234)
+    );
+    assert!(
+        old.state().version(&key, 2).is_none(),
+        "retained readers cannot see the new revision"
+    );
+    assert_eq!(
+        old.state()
+            .version(&key, 1)
+            .expect("old revision")
+            .created_utc_ms,
+        None
+    );
+    assert_eq!(old.epoch().get(), 1);
+}
+
+#[test]
+fn unchanged_builtin_validation_reuses_the_current_snapshot() {
+    let mut fixture = Fixture::new();
+    fixture
+        .commit(RegistryCommand::InstallBuiltin {
+            set: builtin("Original"),
+            revision: 1,
+        })
+        .expect("install");
+    let current = fixture.core.snapshots().load();
+    let draft = fixture
+        .core
+        .decide(RegistryCommand::InstallBuiltin {
+            set: builtin("Original"),
+            revision: 1,
+        })
+        .into_draft()
+        .expect("unchanged draft");
+    assert!(draft.writes.is_empty());
+    assert!(Arc::ptr_eq(&draft.snapshot, &current));
+}

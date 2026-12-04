@@ -1,6 +1,7 @@
 //! 链定义与配置校验。
 
 use super::{Error, Hierarchy};
+use crate::selfreg::ctdp::ConfigurationError;
 use crate::selfreg::signal::ObjectId;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -65,7 +66,9 @@ impl MonitorSettings {
             if self.conditions[..index].iter().any(|previous| {
                 std::mem::discriminant(previous) == std::mem::discriminant(condition)
             }) {
-                return Err(Error::InvalidDefinition);
+                return Err(Error::Configuration {
+                    source: ConfigurationError::InvalidDefinition,
+                });
             }
             if let MonitorCondition::Locked { after } | MonitorCondition::Away { after } = condition
                 && !after.is_zero()
@@ -107,7 +110,9 @@ impl ChainDefinition {
                 .as_ref()
                 .is_some_and(|label| label.trim().is_empty())
         {
-            return Err(Error::InvalidDefinition);
+            return Err(Error::Configuration {
+                source: ConfigurationError::InvalidDefinition,
+            });
         }
         self.task.validate()?;
         self.monitor.validate()?;
@@ -120,7 +125,9 @@ impl ChainDefinition {
 
 pub(super) fn validate_version(version: u32) -> Result<(), Error> {
     if version != CONFIG_VERSION {
-        return Err(Error::UnsupportedVersion { version });
+        return Err(Error::Configuration {
+            source: ConfigurationError::UnsupportedVersion { version },
+        });
     }
     Ok(())
 }
@@ -130,7 +137,9 @@ pub(super) fn validate_duration(duration: Duration) -> Result<(), Error> {
         || !duration.subsec_nanos().is_multiple_of(1_000_000)
         || i64::try_from(duration.as_millis()).is_err()
     {
-        return Err(Error::InvalidDuration);
+        return Err(Error::Configuration {
+            source: ConfigurationError::InvalidDuration,
+        });
     }
     Ok(())
 }

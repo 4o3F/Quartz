@@ -49,7 +49,6 @@ pub enum RuleFailure {
     MissingId,
     PreconditionMismatch,
     CommitEpoch,
-    CommitSnapshot,
     SnapshotCompile,
     SnapshotEffective,
     SnapshotTree,
@@ -101,7 +100,6 @@ impl WriteFailure {
         use quartz_domain::rules::registry::CommitRuleDecisionError;
         Self::Rule(match error {
             CommitRuleDecisionError::StaleEpoch { .. } => RuleFailure::CommitEpoch,
-            CommitRuleDecisionError::Snapshot { .. } => RuleFailure::CommitSnapshot,
         })
     }
     pub(crate) fn rule_snapshot(
