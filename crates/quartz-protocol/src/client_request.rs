@@ -109,236 +109,52 @@ requests! {
     quartz_schema::data::DataDeleteRangeRequest => DataDeleteRange => quartz_schema::data::DataDeleteRangeResponse; invalidates_day = true,
     quartz_schema::browser::BrowserStateRequest => BrowserState => AcceptedBody,
     quartz_schema::browser_hosts::BrowserHostsStatusRequest => BrowserHostsStatus => quartz_schema::browser_hosts::BrowserHostsStatusResponse,
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusChainsRequest {
-    type Response = quartz_schema::selfreg::FocusChainsResponse;
-    const OP: Op = Op::FocusChains;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusGetRequest {
-    type Response = quartz_schema::selfreg::FocusGetResponse;
-    const OP: Op = Op::FocusGet;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusHistoryRequest {
-    type Response = quartz_schema::selfreg::SelfregHistoryResponse;
-    const OP: Op = Op::FocusHistory;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusSaveChainRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusSaveChain;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusCreateRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusCreate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusUpdateRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusUpdate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusArchiveRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusArchive;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusStartRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusStart;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusReserveRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusReserve;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusImmediateRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusImmediate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusCompleteRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusComplete;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusAbandonRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusAbandon;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusReportRequest {
-    type Response = quartz_schema::selfreg::FocusReportResponse;
-    const OP: Op = Op::FocusReport;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusJudgeFailRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusJudgeFail;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusPreviewAllowRequest {
-    type Response = quartz_schema::selfreg::FocusPreviewAllowResponse;
-    const OP: Op = Op::FocusPreviewAllow;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusJudgeAllowRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::FocusJudgeAllow;
-}
-
-impl CoreRequest for quartz_schema::selfreg::FocusEvidenceRequest {
-    type Response = quartz_schema::selfreg::FocusEvidenceResponse;
-    const OP: Op = Op::FocusEvidence;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SelfregPageRequest {
-    type Response = quartz_schema::selfreg::SelfregPageResponse;
-    const OP: Op = Op::SelfregPage;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyLibraryRequest {
-    type Response = quartz_schema::selfreg::PolicyLibraryResponse;
-    const OP: Op = Op::PolicyLibrary;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyTreeRequest {
-    type Response = quartz_schema::selfreg::PolicyTreeResponse;
-    const OP: Op = Op::PolicyTree;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyHistoryRequest {
-    type Response = quartz_schema::selfreg::SelfregHistoryResponse;
-    const OP: Op = Op::PolicyHistory;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyReviewRequest {
-    type Response = quartz_schema::selfreg::PolicyReviewResponse;
-    const OP: Op = Op::PolicyReview;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyCreateRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyCreate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyUpdateRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyUpdate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyArchiveRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyArchive;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyLightRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyLight;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyPreviewExtinguishRequest {
-    type Response = quartz_schema::selfreg::PolicyPreviewExtinguishResponse;
-    const OP: Op = Op::PolicyPreviewExtinguish;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyExtinguishRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyExtinguish;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyEvaluateRequest {
-    type Response = quartz_schema::selfreg::PolicyEvaluateResponse;
-    const OP: Op = Op::PolicyEvaluate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicySettleRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicySettle;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyStrengthenRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyStrengthen;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyFreezeRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyFreeze;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyUnfreezeRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyUnfreeze;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyGroupCreateRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyGroupCreate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::PolicyGroupRelightMemberRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::PolicyGroupRelightMember;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalSourcesListRequest {
-    type Response = quartz_schema::selfreg::SignalSourcesListResponse;
-    const OP: Op = Op::SignalSourcesList;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalSourcesCreateRequest {
-    type Response = quartz_schema::selfreg::SignalSourcesSecretResponse;
-    const OP: Op = Op::SignalSourcesCreate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalSourcesUpdateRequest {
-    type Response = quartz_schema::selfreg::SignalSourcesUpdateResponse;
-    const OP: Op = Op::SignalSourcesUpdate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalSourcesRotateRequest {
-    type Response = quartz_schema::selfreg::SignalSourcesSecretResponse;
-    const OP: Op = Op::SignalSourcesRotate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalSourcesDeleteRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::SignalSourcesDelete;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalStartRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::SignalStart;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalReserveRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::SignalReserve;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalImmediateRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::SignalImmediate;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalReportRequest {
-    type Response = quartz_schema::selfreg::FocusReportResponse;
-    const OP: Op = Op::SignalReport;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalPolicyEvidenceRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::SignalPolicyEvidence;
-}
-
-impl CoreRequest for quartz_schema::selfreg::SignalHeartbeatRequest {
-    type Response = quartz_schema::selfreg::SelfregReceipt;
-    const OP: Op = Op::SignalHeartbeat;
+    quartz_schema::selfreg::FocusChainsRequest => FocusChains => quartz_schema::selfreg::FocusChainsResponse,
+    quartz_schema::selfreg::FocusGetRequest => FocusGet => quartz_schema::selfreg::FocusGetResponse,
+    quartz_schema::selfreg::FocusHistoryRequest => FocusHistory => quartz_schema::selfreg::SelfregHistoryResponse,
+    quartz_schema::selfreg::FocusSaveChainRequest => FocusSaveChain => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusCreateRequest => FocusCreate => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusUpdateRequest => FocusUpdate => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusArchiveRequest => FocusArchive => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusStartRequest => FocusStart => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusReserveRequest => FocusReserve => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusImmediateRequest => FocusImmediate => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusCompleteRequest => FocusComplete => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusAbandonRequest => FocusAbandon => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusReportRequest => FocusReport => quartz_schema::selfreg::FocusReportResponse,
+    quartz_schema::selfreg::FocusJudgeFailRequest => FocusJudgeFail => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusPreviewAllowRequest => FocusPreviewAllow => quartz_schema::selfreg::FocusPreviewAllowResponse,
+    quartz_schema::selfreg::FocusJudgeAllowRequest => FocusJudgeAllow => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::FocusEvidenceRequest => FocusEvidence => quartz_schema::selfreg::FocusEvidenceResponse,
+    quartz_schema::selfreg::SelfregPageRequest => SelfregPage => quartz_schema::selfreg::SelfregPageResponse,
+    quartz_schema::selfreg::PolicyLibraryRequest => PolicyLibrary => quartz_schema::selfreg::PolicyLibraryResponse,
+    quartz_schema::selfreg::PolicyTreeRequest => PolicyTree => quartz_schema::selfreg::PolicyTreeResponse,
+    quartz_schema::selfreg::PolicyHistoryRequest => PolicyHistory => quartz_schema::selfreg::SelfregHistoryResponse,
+    quartz_schema::selfreg::PolicyReviewRequest => PolicyReview => quartz_schema::selfreg::PolicyReviewResponse,
+    quartz_schema::selfreg::PolicyCreateRequest => PolicyCreate => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyUpdateRequest => PolicyUpdate => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyArchiveRequest => PolicyArchive => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyLightRequest => PolicyLight => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyPreviewExtinguishRequest => PolicyPreviewExtinguish => quartz_schema::selfreg::PolicyPreviewExtinguishResponse,
+    quartz_schema::selfreg::PolicyExtinguishRequest => PolicyExtinguish => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyEvaluateRequest => PolicyEvaluate => quartz_schema::selfreg::PolicyEvaluateResponse,
+    quartz_schema::selfreg::PolicySettleRequest => PolicySettle => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyStrengthenRequest => PolicyStrengthen => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyFreezeRequest => PolicyFreeze => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyUnfreezeRequest => PolicyUnfreeze => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyGroupCreateRequest => PolicyGroupCreate => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::PolicyGroupRelightMemberRequest => PolicyGroupRelightMember => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::SignalSourcesListRequest => SignalSourcesList => quartz_schema::selfreg::SignalSourcesListResponse,
+    quartz_schema::selfreg::SignalSourcesCreateRequest => SignalSourcesCreate => quartz_schema::selfreg::SignalSourcesSecretResponse,
+    quartz_schema::selfreg::SignalSourcesUpdateRequest => SignalSourcesUpdate => quartz_schema::selfreg::SignalSourcesUpdateResponse,
+    quartz_schema::selfreg::SignalSourcesRotateRequest => SignalSourcesRotate => quartz_schema::selfreg::SignalSourcesSecretResponse,
+    quartz_schema::selfreg::SignalSourcesDeleteRequest => SignalSourcesDelete => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::SignalStartRequest => SignalStart => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::SignalReserveRequest => SignalReserve => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::SignalImmediateRequest => SignalImmediate => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::SignalReportRequest => SignalReport => quartz_schema::selfreg::FocusReportResponse,
+    quartz_schema::selfreg::SignalPolicyEvidenceRequest => SignalPolicyEvidence => quartz_schema::selfreg::SelfregReceipt,
+    quartz_schema::selfreg::SignalHeartbeatRequest => SignalHeartbeat => quartz_schema::selfreg::SelfregReceipt,
 }
 
 #[cfg(test)]

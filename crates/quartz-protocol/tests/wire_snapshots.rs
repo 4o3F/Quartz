@@ -487,7 +487,6 @@ fn selfreg_history_wire_snapshots_pin_domain_event_payloads() {
 fn ui_open_and_settings_wire_snapshots_pin_client_bodies() {
     let wire: Value = serde_json::from_str(include_str!("fixtures/ui-settings.json"))
         .expect("ui and settings fixture");
-    snapshot::<status::UiOpenRequest>(wire.pointer("/ui_open/open").expect("/ui_open/open field"));
     for body in wire
         .get("ui_open")
         .expect("ui_open field")
@@ -495,11 +494,8 @@ fn ui_open_and_settings_wire_snapshots_pin_client_bodies() {
         .expect("ui open bodies")
         .values()
     {
-        // toast::ForwardRequest lives in quartz-core until A11 moves it into protocol.
+        snapshot::<status::UiOpenRequest>(body);
         snapshot::<Request>(&serde_json::json!({"id": 1, "op": "ui.open", "body": body}));
-        if body.get("toast").is_some() {
-            snapshot::<std::collections::BTreeMap<String, String>>(body);
-        }
     }
     snapshot::<settings::SettingsGetRequest>(wire.get("settings_get").expect("settings_get field"));
     for body in wire
@@ -520,6 +516,33 @@ fn ui_open_and_settings_wire_snapshots_pin_client_bodies() {
     snapshot::<settings::SettingsResponse>(
         wire.get("settings_response_disabled")
             .expect("settings_response_disabled field"),
+    );
+}
+
+#[test]
+fn ui_open_typed_requests_round_trip_without_changing_wire_bytes() {
+    use quartz_protocol::client_request::CoreRequest;
+
+    let wire: Value = serde_json::from_str(include_str!("fixtures/ui-settings.json"))
+        .expect("ui and settings fixture");
+    for body in wire["ui_open"]
+        .as_object()
+        .expect("UI open bodies")
+        .values()
+    {
+        let request: status::UiOpenRequest =
+            serde_json::from_value(body.clone()).expect("typed UI open request");
+        let encoded = serde_json::to_vec(&request).expect("UI open bytes");
+        assert_eq!(encoded, serde_json::to_vec(body).expect("fixture bytes"));
+        assert_eq!(request.body().expect("request body"), *body);
+        assert_eq!(
+            serde_json::from_slice::<status::UiOpenRequest>(&encoded).expect("UI open round trip"),
+            request
+        );
+    }
+    assert_eq!(
+        serde_json::to_string(&status::UiOpenRequest::default()).expect("plain UI open bytes"),
+        "{}"
     );
 }
 

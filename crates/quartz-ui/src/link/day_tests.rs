@@ -629,7 +629,7 @@ async fn hidden_cleanup_waits_for_capacity_without_losing_the_hidden_notice() {
     let mut calls = Vec::new();
     for _ in 0..BRIDGE_CAPACITY - 1 {
         let link = harness.ui.link.clone();
-        calls.push(tokio::spawn(async move { link.request(quartz_schema::status::UiOpenRequest {}).await }));
+        calls.push(tokio::spawn(async move { link.request(quartz_schema::status::UiOpenRequest::default()).await }));
     }
     let mut held = Vec::new();
     for _ in 0..BRIDGE_CAPACITY - 1 { held.push(harness.core.request(Op::UiOpen).await); }

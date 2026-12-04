@@ -489,19 +489,19 @@ mod pipe {
         core.handshake().await;
         ui.connected().await;
         let link = ui.link.clone();
-        let first =
-            tokio::spawn(
-                async move { link.request(quartz_schema::status::UiOpenRequest {}).await },
-            );
+        let first = tokio::spawn(async move {
+            link.request(quartz_schema::status::UiOpenRequest::default())
+                .await
+        });
         let expired = core.request(Op::UiOpen).await;
         tokio::time::pause();
         tokio::time::advance(RESPONSE_TIMEOUT / 2).await;
         tokio::time::resume();
         let link = ui.link.clone();
-        let second =
-            tokio::spawn(
-                async move { link.request(quartz_schema::status::UiOpenRequest {}).await },
-            );
+        let second = tokio::spawn(async move {
+            link.request(quartz_schema::status::UiOpenRequest::default())
+                .await
+        });
         let pending = core.request(Op::UiOpen).await;
         tokio::time::pause();
         tokio::time::advance(RESPONSE_TIMEOUT / 2).await;
@@ -672,7 +672,7 @@ mod pipe {
         let link_a = ui.link.clone();
         let task_a = tokio::spawn(async move {
             link_a
-                .request_with_progress(quartz_schema::status::UiOpenRequest {}, tx_a)
+                .request_with_progress(quartz_schema::status::UiOpenRequest::default(), tx_a)
                 .await
         });
         let req_a = core.request(Op::UiOpen).await;
@@ -682,7 +682,7 @@ mod pipe {
         let link_b = ui.link.clone();
         let task_b = tokio::spawn(async move {
             link_b
-                .request_with_progress(quartz_schema::status::UiOpenRequest {}, tx_b)
+                .request_with_progress(quartz_schema::status::UiOpenRequest::default(), tx_b)
                 .await
         });
         let req_b = core.request(Op::UiOpen).await;
@@ -898,10 +898,10 @@ mod pipe {
             cancelled.abort();
             assert!(cancelled.await.expect_err("cancelled task").is_cancelled());
             let link = ui.link.clone();
-            let replacement =
-                tokio::spawn(
-                    async move { link.request(quartz_schema::status::UiOpenRequest {}).await },
-                );
+            let replacement = tokio::spawn(async move {
+                link.request(quartz_schema::status::UiOpenRequest::default())
+                    .await
+            });
             let request = tokio::time::timeout(Duration::from_secs(2), core.request(Op::UiOpen))
                 .await
                 .expect("cancellation releases a slot without a reply or timeout");

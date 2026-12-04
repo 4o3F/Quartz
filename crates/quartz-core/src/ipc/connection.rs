@@ -439,60 +439,14 @@ impl Connection {
                     reader
                         .decoder_mut()
                         .set_max_frame_length(BROWSER_MAX_FRAME_LEN);
-                    let submitted = self.services.writes.submit(
-                        crate::persistence::dispatch::WriteRequest::RegisterBrowserStream(
-                            hello.clone(),
-                        ),
-                    );
-                    let stream_id = match submitted {
-                        Ok(reply) => {
-                            let persisted = tokio::select! {
-                                () = outbox.closed() => return Ok(()),
-                                received = reply => received,
-                            };
-                            match persisted
-                                .map_err(|_| ProtocolError::new(ErrorKind::Internal))
-                                .and_then(|result| result)
-                            {
-                                Ok(
-                                    crate::persistence::dispatch::WriteResponse::BrowserStreamRegistered(
-                                        stream_id,
-                                    ),
-                                ) => Ok(stream_id),
-                                Ok(_) => Err(ProtocolError::new(ErrorKind::Internal)),
-                                Err(error) => Err(error),
-                            }
-                        }
-                        Err(error) => Err(error),
+                    let Some(registered) = self.browser_hello(hello, &outbox).await else {
+                        return Ok(());
                     };
-                    match stream_id {
-                        Ok(stream_id) => {
-                            let peer = BrowserPeer {
-                                stream_id,
-                                key: BrowserStreamKey {
-                                    browser: hello.browser,
-                                    profile_instance_id: hello.profile_instance_id,
-                                },
-                            };
-                            let registered = tokio::select! {
-                                () = outbox.closed() => return Ok(()),
-                                result = self.registry.register_browser(peer.clone(), outbox.clone()) => result,
-                            };
-                            match registered {
-                                Ok(reg) => {
-                                    registration = Some(reg);
-                                    browser_stream = Some(peer);
-                                    Some(Action::respond::<quartz_protocol::Hello>(id, response))
-                                }
-                                Err(error) => {
-                                    tracing::warn!(%error, "could not register browser stream");
-                                    session.close();
-                                    Some(Action::error_response(
-                                        Some(id),
-                                        ProtocolError::new(ErrorKind::Internal),
-                                    ))
-                                }
-                            }
+                    match registered {
+                        Ok((reg, peer)) => {
+                            registration = Some(reg);
+                            browser_stream = Some(peer);
+                            Some(Action::respond::<quartz_protocol::Hello>(id, response))
                         }
                         Err(error) => {
                             session.close();
@@ -540,6 +494,51 @@ impl Connection {
             }
         }
         Ok(())
+    }
+    async fn browser_hello(
+        &self,
+        hello: quartz_schema::browser::BrowserHello,
+        outbox: &super::outbox::OutboxHandle,
+    ) -> Option<Result<(super::registry::Registration, BrowserPeer), ProtocolError>> {
+        let submitted = self.services.writes.submit(
+            crate::persistence::dispatch::WriteRequest::RegisterBrowserStream(hello.clone()),
+        );
+        let reply = match submitted {
+            Ok(reply) => reply,
+            Err(error) => return Some(Err(error)),
+        };
+        let persisted = tokio::select! {
+            () = outbox.closed() => return None,
+            received = reply => received,
+        };
+        let stream_id = match persisted
+            .map_err(|_| ProtocolError::new(ErrorKind::Internal))
+            .and_then(|result| result)
+        {
+            Ok(crate::persistence::dispatch::WriteResponse::BrowserStreamRegistered(stream_id)) => {
+                stream_id
+            }
+            Ok(_) => return Some(Err(ProtocolError::new(ErrorKind::Internal))),
+            Err(error) => return Some(Err(error)),
+        };
+        let peer = BrowserPeer {
+            stream_id,
+            key: BrowserStreamKey {
+                browser: hello.browser,
+                profile_instance_id: hello.profile_instance_id,
+            },
+        };
+        let registered = tokio::select! {
+            () = outbox.closed() => return None,
+            result = self.registry.register_browser(peer.clone(), outbox.clone()) => result,
+        };
+        Some(match registered {
+            Ok(reg) => Ok((reg, peer)),
+            Err(error) => {
+                tracing::warn!(%error, "could not register browser stream");
+                Err(ProtocolError::new(ErrorKind::Internal))
+            }
+        })
     }
     fn progress_sink(
         session: &ConnectionSession,
