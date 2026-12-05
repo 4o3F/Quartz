@@ -30,7 +30,7 @@ pub(super) fn dispatch_commit(
     match event {
         CommitEvent::VersionsChanged => {
             if database.publish_versions()? {
-                selfreg.after_version_publication(database)?;
+                selfreg.after_version_publication(database);
             }
         }
         CommitEvent::CaptureCommitted(result) => {
@@ -56,15 +56,13 @@ pub(super) fn dispatch_commit(
             result,
             settings,
         } => {
-            if let Err(error) = selfreg.before_write_publication(commit, database) {
-                *result = Err(error);
-                return Ok(());
-            }
+            // execute_write has committed; selfreg failures keep the successful reply.
+            selfreg.write_committed(commit, database);
             if !matches!(commit.effects, WriteEffects::None) {
                 dispatch_commit(CommitEvent::VersionsChanged, selfreg, database)?;
             }
-            selfreg.after_write_publication(commit, database)?;
             if matches!(commit.change, WriteChange::RulesChanged) {
+                selfreg.after_version_publication(database);
                 database.rules_changed()?;
             }
             if matches!(commit.change, WriteChange::SettingsChanged { .. })
@@ -77,7 +75,7 @@ pub(super) fn dispatch_commit(
                     quartz_protocol::ErrorKind::Internal,
                 ));
             }
-            selfreg.after_write_notification(commit, result, database)?;
+            selfreg.after_write_notification(commit, result, database);
         }
     }
     Ok(())

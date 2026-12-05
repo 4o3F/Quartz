@@ -168,9 +168,10 @@ fn rules_refresh_monitoring_before_capture_notification() {
 }
 
 #[test]
-fn deletion_rebuild_failure_becomes_write_error_before_versions_publish() {
+fn deletion_rebuild_failure_preserves_success_and_notifies_version_subscribers() {
     let mut fixture = Fixture::new();
     enable(&mut fixture);
+    fixture.subscribe_category_day();
     let now = fixture.database.now().expect("clock");
     WriteRequest::BumpMetadata {
         outcome: TestCommit::Commit,
@@ -186,7 +187,7 @@ fn deletion_rebuild_failure_becomes_write_error_before_versions_publish() {
         .database
         .store
         .selfreg()
-        .test_execute("DROP TABLE protocol_events")
+        .test_execute("ALTER TABLE protocol_events RENAME TO saved_protocol_events")
         .expect("break replay storage");
     let previous_limit = std::time::Duration::from_secs(2);
     fixture.database.store.limit_write_wait(previous_limit);
@@ -204,14 +205,19 @@ fn deletion_rebuild_failure_becomes_write_error_before_versions_publish() {
         selfreg,
         &mut database,
     )
-    .expect("rebuild error is returned to the writer");
-    assert_eq!(
-        result.expect_err("rebuild failed").kind,
-        ErrorKind::Internal
+    .expect("post-commit rebuild failure does not interrupt dispatch");
+    result.expect("committed write succeeds");
+    assert!(
+        !fixture.database.store.has_committed_metadata(),
+        "version publication consumes committed metadata"
     );
     assert!(
-        fixture.database.store.has_committed_metadata(),
-        "version publication has not consumed metadata"
+        fixture
+            ._versions
+            .updates
+            .has_changed()
+            .expect("version publisher"),
+        "version subscribers are notified despite the rebuild failure"
     );
     assert!(
         fixture._commands.is_empty(),
@@ -221,6 +227,90 @@ fn deletion_rebuild_failure_becomes_write_error_before_versions_publish() {
         fixture.database.store.limit_write_wait(previous_limit),
         previous_limit
     );
+    fixture
+        .database
+        .store
+        .selfreg()
+        .test_execute("ALTER TABLE saved_protocol_events RENAME TO protocol_events")
+        .expect("restore replay storage");
+    fixture.database.sync_selfreg().expect("reload selfreg");
+    assert!(matches!(
+        fixture._commands.try_recv(),
+        Ok(MainCommand::Selfreg(_))
+    ));
+}
+
+#[test]
+fn deletion_publication_failure_still_replies_and_wakes_after_versions() {
+    use crate::persistence::{data::DataRequest, dispatch::WriteChannel};
+
+    let mut fixture = Fixture::new();
+    enable(&mut fixture);
+    fixture.database.clock = Arc::new(super::TestClock(quartz_domain::capture::Timestamp {
+        utc: quartz_domain::capture::UtcInstant::try_from(3 * 86_400_000 + 12 * 3_600_000)
+            .expect("historical deletion clock"),
+        mono: quartz_domain::capture::MonoInstant::from_millis(0),
+    }));
+    fixture
+        .ipc(
+            quartz_protocol::Op::AnnotationsCreate,
+            serde_json::json!({"entities":[{
+                "uuid":"00000000-0000-4000-8000-000000000321",
+                "kind":"note",
+                "start_utc_ms":82_800_000,
+                "end_utc_ms":90_000_000,
+                "label":"boundary note"
+            }]}),
+        )
+        .expect("create data in the deletion range");
+    fixture._commands.try_iter().for_each(drop);
+    fixture.subscribe_category_day();
+    fixture.database.store.selfreg().test_execute(
+        "CREATE TRIGGER break_selfreg_publication AFTER DELETE ON annotations BEGIN INSERT OR REPLACE INTO settings(key,value) VALUES('selfreg.hotkeys','false'); END;",
+    ).expect("inject post-delete publication failure");
+    let updates = fixture._versions.updates.clone();
+    let notified = Arc::new(AtomicBool::new(false));
+    let observed = Arc::clone(&notified);
+    let channel = WriteChannel::new();
+    let port = channel
+        .port
+        .with_completion_wake(Arc::new(move |succeeded| {
+            assert!(succeeded, "committed deletion completion succeeds");
+            assert!(updates.has_changed().expect("version publisher"));
+            observed.store(true, Ordering::SeqCst);
+        }));
+    let response = port
+        .submit(WriteRequest::Data(DataRequest::DeleteRange(
+            serde_json::from_value(
+                serde_json::json!({"start_date":"1970-01-01","end_date":"1970-01-03"}),
+            )
+            .expect("delete range"),
+        )))
+        .expect("admit deletion");
+    fixture
+        .database
+        .write_command(channel.receiver.try_recv().expect("deletion command"))
+        .expect("post-commit publication failure does not interrupt notifications");
+    assert!(matches!(
+        response
+            .blocking_recv()
+            .expect("reply")
+            .expect("committed deletion"),
+        WriteResponse::DataDeleteRange(_)
+    ));
+    assert!(notified.load(Ordering::SeqCst));
+    assert!(fixture.database.store.selfreg_settings().is_err());
+    fixture
+        .database
+        .store
+        .selfreg()
+        .test_execute("DELETE FROM settings WHERE key='selfreg.hotkeys'")
+        .expect("restore publication settings");
+    fixture.database.sync_selfreg().expect("reload selfreg");
+    assert!(matches!(
+        fixture._commands.try_recv(),
+        Ok(MainCommand::Selfreg(_))
+    ));
 }
 
 #[test]

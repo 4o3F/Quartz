@@ -119,7 +119,7 @@ pub(crate) async fn run_host_bridge<T, W>(
 }
 
 fn write_response<W: Write>(output: &mut W, response: &Response) -> Result<(), ()> {
-    let payload = encode_response_payload(response);
+    let payload = encode_response_payload(response).map_err(|_| ())?;
     write_native_frame(output, &payload).map_err(|_| ())
 }
 

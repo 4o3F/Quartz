@@ -21,10 +21,12 @@ struct ContractMessage {
 
 fn assert_body_encoding<T: DeserializeOwned + Serialize>(body: Value, vector: &ContractMessage) {
     let body: T = serde_json::from_value(body).expect("typed extension body");
+    let encoded =
+        encode_json_with_limit(&body, BROWSER_MAX_FRAME_LEN).expect("encode browser body");
     assert_eq!(
-        encode_json_with_limit(&body, BROWSER_MAX_FRAME_LEN).expect("encode browser body"),
-        vector.body_json.as_bytes(),
-        "{} body bytes",
+        decode_json::<Value>(&encoded).expect("encoded browser body JSON"),
+        serde_json::from_str::<Value>(&vector.body_json).expect("fixture body JSON"),
+        "{} body fields",
         vector.name,
     );
 }

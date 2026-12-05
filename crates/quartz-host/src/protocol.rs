@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use quartz_protocol::{
-    Envelope, ErrorKind, Event, EventSeq, JsonValue, ProtocolError, RequestId, Response,
-    ResponseOutcome, decode_json, encode_json_with_limit,
+    EncodeFrameError, Envelope, ErrorKind, Event, EventSeq, JsonValue, ProtocolError, RequestId,
+    Response, ResponseOutcome, decode_json, encode_json_with_limit,
 };
 use quartz_protocol::{Hello, HelloRole, MAX_IN_FLIGHT_REQUESTS, Op};
 #[cfg(any(windows, test))]
@@ -324,10 +324,17 @@ pub(crate) fn error_response(id: Option<RequestId>, kind: ErrorKind) -> Response
 }
 
 /// Encodes a response envelope as UTF-8 JSON within the 256 KiB host ceiling.
-#[must_use]
-pub(crate) fn encode_response_payload(response: &Response) -> Vec<u8> {
-    encode_json_with_limit(&Envelope::Response(response.clone()), HOST_MAX_FRAME_LEN)
-        .expect("host error and forwarded responses fit within 256 KiB")
+///
+/// # Errors
+/// Returns serialization errors; oversized responses become `FrameTooLarge` replies.
+pub(crate) fn encode_response_payload(response: &Response) -> Result<Vec<u8>, EncodeFrameError> {
+    match encode_json_with_limit(&Envelope::Response(response.clone()), HOST_MAX_FRAME_LEN) {
+        Err(EncodeFrameError::TooLarge { .. }) => encode_json_with_limit(
+            &Envelope::Response(error_response(response.id, ErrorKind::FrameTooLarge)),
+            HOST_MAX_FRAME_LEN,
+        ),
+        result => result,
+    }
 }
 
 #[derive(Serialize)]
@@ -364,6 +371,28 @@ mod tests {
     use quartz_schema::{ProtoRange, browser::BrowserKind};
 
     const TEST_UUID: &str = "a286737e-3855-43cb-98ee-c366344372d0";
+
+    #[test]
+    fn oversized_forwarded_response_preserves_extension_id_in_error_reply() {
+        let mut ids = RequestIdMap::default();
+        ids.insert(RequestId(1), RequestId(42))
+            .expect("map request");
+        let response = Response {
+            id: Some(RequestId(1)),
+            outcome: ResponseOutcome::Ok {
+                body: serde_json::json!({"padding": "x".repeat(HOST_MAX_FRAME_LEN)}),
+            },
+        };
+        quartz_protocol::encode_json(&Envelope::Response(response.clone()))
+            .expect("response fits the core frame limit");
+        let response = ids.remap_response(response).expect("mapped response");
+        let payload = encode_response_payload(&response).expect("bounded error reply");
+        assert!(payload.len() <= HOST_MAX_FRAME_LEN);
+        assert_eq!(
+            decode_json::<serde_json::Value>(&payload).expect("response JSON"),
+            serde_json::json!({"t":"res", "id":42, "ok":false, "err":{"code":"frame_too_large"}}),
+        );
+    }
 
     #[test]
     fn first_message_must_be_browser_hello_and_translates_to_core_hello() {

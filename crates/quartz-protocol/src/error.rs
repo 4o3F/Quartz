@@ -180,13 +180,40 @@ mod tests {
             "version_exhausted",
             "busy",
             "backup_exists",
+            "signal_rejected",
+            "signal_rate_limited",
+            "request_conflict",
+            "request_deleted",
+            "version_conflict",
+            "selfreg_stale",
+            "selfreg_disabled",
+            "selfreg_preview_stale",
         ] {
-            let wire = serde_json::json!({"code": name, "supported": {"min": 1, "max": 3}, "current_version": 7, "key": "user.local", "core_version": "test-core", "field":"parent", "diagnostics":[], "truncated":false});
-            let kind: ErrorKind = serde_json::from_value(wire).expect("known error kind");
+            let mut wire = match name {
+                "proto_mismatch" => serde_json::json!({
+                    "supported": {"min": 1, "max": 3}, "core_version": "test-core",
+                }),
+                "rule_set_stale" => serde_json::json!({"key":"user.local", "current_version":7}),
+                "rule_set_not_found" | "rule_set_read_only" | "rule_set_has_children" => {
+                    serde_json::json!({"key":"user.local"})
+                }
+                "rule_set_identity" => serde_json::json!({"key":"user.local", "field":"parent"}),
+                "rule_validation_failed" => {
+                    serde_json::json!({"diagnostics":[], "truncated":false})
+                }
+                "version_conflict" => {
+                    serde_json::json!({"expected_version":6, "current_version":7})
+                }
+                "selfreg_stale" => serde_json::json!({"current_version":7}),
+                _ => serde_json::json!({}),
+            };
+            wire["code"] = serde_json::json!(name);
+            let kind: ErrorKind = serde_json::from_value(wire.clone()).expect("known error kind");
             assert_eq!(kind.code(), name);
             assert_eq!(
-                serde_json::to_value(kind).expect("sendable kind")["code"],
-                name
+                serde_json::to_value(kind).expect("sendable kind"),
+                wire,
+                "{name} wire round trip",
             );
         }
     }

@@ -36,11 +36,12 @@ fn main() -> ExitCode {
         Ok(Some(payload)) => payload,
         Ok(None) => return ExitCode::SUCCESS,
         Err(ReadNativeFrameError::FrameTooLarge { .. }) => {
-            let payload = encode_response_payload(&error_response(
+            if let Ok(payload) = encode_response_payload(&error_response(
                 None,
                 quartz_protocol::ErrorKind::FrameTooLarge,
-            ));
-            let _ = write_native_frame(&mut stdout, &payload);
+            )) {
+                let _ = write_native_frame(&mut stdout, &payload);
+            }
             return ExitCode::SUCCESS;
         }
         Err(_) => return ExitCode::SUCCESS,
@@ -49,8 +50,9 @@ fn main() -> ExitCode {
     let parsed_hello = match parse_browser_hello(&first_payload) {
         Ok(hello) => hello,
         Err(error) => {
-            let payload = encode_response_payload(&error.into_response());
-            let _ = write_native_frame(&mut stdout, &payload);
+            if let Ok(payload) = encode_response_payload(&error.into_response()) {
+                let _ = write_native_frame(&mut stdout, &payload);
+            }
             return ExitCode::SUCCESS;
         }
     };

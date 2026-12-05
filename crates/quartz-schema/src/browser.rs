@@ -17,10 +17,10 @@ pub const INTERNAL_BROWSER_DOMAIN: &str = "(internal)";
 pub const LOCAL_FILE_BROWSER_DOMAIN: &str = "(local-file)";
 
 /// Maximum length of a DNS hostname without a trailing root dot (RFC 1035).
-const MAX_DOMAIN_LEN: usize = 253;
+pub const MAX_DOMAIN_LEN: usize = 253;
 
 /// Maximum length of a single DNS hostname label (RFC 1035).
-const MAX_DOMAIN_LABEL_LEN: usize = 63;
+pub const MAX_DOMAIN_LABEL_LEN: usize = 63;
 
 /// Punycode ACE prefix for internationalized domain labels.
 const PUNYCODE_PREFIX: &str = "xn--";
