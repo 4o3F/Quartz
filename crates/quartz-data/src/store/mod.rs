@@ -1,6 +1,6 @@
 //! SQLite connections, schema migrations, and offline backup recovery.
 
-pub mod annotations;
+pub(crate) mod annotations;
 pub(crate) mod browser;
 pub mod capture;
 pub(crate) mod categories;
@@ -18,7 +18,7 @@ pub(crate) mod rows;
 pub mod rules;
 pub(crate) mod schema;
 pub mod selfreg;
-pub mod settings;
+pub(crate) mod settings;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub(crate) mod versions;
@@ -28,7 +28,7 @@ pub use data::{
     DeleteSubject, PurgeTitlesError, PurgeTitlesSummary, ReadDataInfoError,
 };
 
-pub use annotations::ExecuteAnnotationWritesError;
+pub use annotations::{ExecuteAnnotationWritesError, commands as annotation_commands};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use browser::StoredBrowserStream;
@@ -63,7 +63,10 @@ pub use identifiers::{ColumnName, EnumName, NamedTable, SchemaColumn, TableName}
 pub use query_error::ReadQueryError;
 
 pub use settings::commands::{SelfregSettingsPatch, SettingsPatch};
-pub use settings::{AccessSettingError, RetentionChange, SettingKey, Settings, UpdatedSettings};
+pub use settings::{
+    AccessSettingError, RetentionChange, SettingKey, Settings, UpdatedSettings,
+    commands as settings_commands,
+};
 
 pub use versions::{
     BumpVersionError, CommittedVersions, FactVersion, QuerySettings, StoredVersions, UtcDay,

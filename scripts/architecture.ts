@@ -309,11 +309,15 @@ function location(path: string, code: string, offset: number): string {
 }
 
 /** Expand a use tree into source paths, keeping the source name of aliases. */
-function usePaths(tree: string): string[][] {
+function usePaths(
+  tree: string,
+  bindings?: Map<string, string[]>,
+): string[][] {
   const tokens = tree.match(/\w+|::|[{},*]/g) ?? [];
   let cursor = 0;
   function branch(parent: string[]): string[][] {
     const path = [...parent];
+    let alias: string | undefined;
     while (cursor < tokens.length) {
       const token = tokens[cursor++];
       if (token === "{") {
@@ -330,10 +334,14 @@ function usePaths(tree: string): string[][] {
         break;
       }
       if (token === "as") {
-        cursor++;
+        alias = tokens[cursor++];
         break;
       }
       if (token !== "::" && token !== "self") path.push(token);
+    }
+    const binding = alias ?? path.at(-1);
+    if (binding && binding !== "*" && binding !== "_") {
+      bindings?.set(binding, path);
     }
     return [path];
   }
@@ -424,15 +432,41 @@ function platformStorageViolations(path: string, code: string): string[] {
   if (/(?:^|\/)test_support(?:\/|\.rs$)/.test(path)) return [];
   const references = /\bquartz_data\s*::\s*store\b/g;
   const offsets = [...code.matchAll(references)].map((match) => match.index);
-  for (const match of code.matchAll(/\buse\s+([^;]+);/g)) {
+  const bindings = new Map<string, string[]>();
+  const imports = [...code.matchAll(/\buse\s+([^;]+);/g)].map((match) => ({
+    offset: match.index,
+    end: match.index + match[0].length,
+    paths: usePaths(match[1], bindings),
+  }));
+  function isStorage(parts: string[]): boolean {
+    const visited = new Set<string>();
+    while (parts[0] !== "quartz_data" && bindings.has(parts[0])) {
+      if (visited.has(parts[0])) return false;
+      visited.add(parts[0]);
+      parts = [...bindings.get(parts[0])!, ...parts.slice(1)];
+    }
+    return parts[0] === "quartz_data" && parts[1] === "store";
+  }
+  for (const entry of imports) {
+    if (code.slice(entry.offset, entry.end).match(references)) continue;
+    if (entry.paths.some(isStorage)) offsets.push(entry.offset);
+  }
+  const paths = new RegExp(
+    `\\b(?:${
+      ["quartz_data", ...bindings.keys()].join("|")
+    })(?:\\s*::\\s*\\w+)+`,
+    "g",
+  );
+  for (const match of code.matchAll(paths)) {
     if (match[0].match(references)) continue;
     if (
-      usePaths(match[1]).some((parts) =>
-        parts[0] === "quartz_data" && parts[1] === "store"
+      imports.some((entry) =>
+        entry.offset <= match.index && match.index < entry.end
       )
-    ) offsets.push(match.index);
+    ) continue;
+    if (isStorage(match[0].split(/\s*::\s*/))) offsets.push(match.index);
   }
-  return offsets.map((offset) =>
+  return [...new Set(offsets)].sort((a, b) => a - b).map((offset) =>
     `${
       location(path, code, offset)
     }: platform production code must not reference quartz_data::store (G8; use contract types)`
@@ -487,7 +521,7 @@ function storeWriteInputViolations(path: string, code: string): string[] {
   }
   const schemaPath = `(?:${
     [...aliases].join("|")
-  })\\s*::\\s*(?:(?:settings|annotations|data)\\s*::\\s*)?`;
+  })\\s*::\\s*(?:[a-z_][a-z0-9_]*\\s*::\\s*)*`;
   const references = new RegExp(
     `\\b${schemaPath}(?:${[...inputs].join("|")})\\b`,
     "g",
@@ -505,9 +539,22 @@ function storeWriteInputViolations(path: string, code: string): string[] {
   const importedParameter = importedTypes.size
     ? new RegExp(`(?<![\\w:])(?:${[...importedTypes].join("|")})\\b`)
     : null;
-  for (const match of code.matchAll(/\bfn\s+(\w+)[^({]*\(([^)]*)\)/g)) {
-    if (match[1] === "settings_response") continue;
-    if (schemaParameter.test(match[2]) || importedParameter?.test(match[2])) {
+  for (const match of code.matchAll(/\bfn\s+(\w+)[^({]*\(/g)) {
+    if (relative === "settings.rs" && match[1] === "settings_response") {
+      continue;
+    }
+    const start = match.index + match[0].length;
+    let end = start;
+    let depth = 1;
+    for (; end < code.length && depth > 0; end++) {
+      if (code[end] === "(") depth++;
+      if (code[end] === ")") depth--;
+    }
+    if (depth !== 0) continue;
+    const parameters = code.slice(start, end - 1);
+    if (
+      schemaParameter.test(parameters) || importedParameter?.test(parameters)
+    ) {
       offsets.push(match.index);
     }
   }

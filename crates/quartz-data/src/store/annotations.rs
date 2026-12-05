@@ -21,7 +21,7 @@ use quartz_domain::{
     facts::QueryRange,
     time::MAX_QUERY_RANGE_MS,
 };
-use quartz_schema::annotations::{self as wire, Annotation, AnnotationsResponse};
+use quartz_schema::annotations::{Annotation, AnnotationsResponse};
 use quartz_types::{
     ANNOTATION_MAX_LABEL_SCALARS, ANNOTATION_MAX_NOTE_SCALARS, AnnotationCategory, AnnotationId,
     AnnotationKind, AnnotationValues,
@@ -522,7 +522,7 @@ impl AnnotationEntityRow {
         let category = self
             .category_uuid
             .map(|uuid| {
-                Ok::<_, ExecuteAnnotationWritesError>(wire::AnnotationCategory::Uuid {
+                Ok::<_, ExecuteAnnotationWritesError>(AnnotationCategory::Uuid {
                     uuid: uuid
                         .parse()
                         .map_err(|source| ExecuteAnnotationWritesError::Identity { source })?,
@@ -532,7 +532,7 @@ impl AnnotationEntityRow {
         Ok(Annotation {
             uuid: row.identity()?,
             kind: row.kind,
-            values: wire::AnnotationValues {
+            values: AnnotationValues {
                 start_utc_ms: row.start_utc_ms,
                 end_utc_ms: row.end_utc_ms,
                 category,

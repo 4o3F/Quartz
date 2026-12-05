@@ -860,6 +860,8 @@ Deno.test("G8 rejects platform storage paths and grouped imports with source loc
       "use quartz_data::{store::{self as storage, capture::RunMetadata}};",
       "use {quartz_data::{store::Store}};",
       "fn open() { quartz_data::store::Store::open(); }",
+      "fn open() { ::quartz_data::store::Store::open(); }",
+      "fn open() { self::quartz_data::store::Store::open(); }",
     ]
   ) {
     equal(
@@ -894,6 +896,56 @@ use other_quartz_data::store::Store;`,
     }, {
       path: "crates/quartz-core/src/persistence/ports.rs",
       content: "use quartz_data::store::Store;",
+    }]),
+    [],
+  );
+});
+
+Deno.test("G8 resolves crate and store aliases, including grouped imports", () => {
+  const path = "crates/quartz/src/platform/windows/ports.rs";
+  for (
+    const [content, lines] of [
+      ["use quartz_data as data;\nfn open() { data::store::Store::open(); }", [
+        2,
+      ]],
+      [
+        "use quartz_data::{self as data, DataDirectory};\nuse data::{store, query};",
+        [2],
+      ],
+      [
+        "use quartz_data::{store, DataDirectory};\nfn open() { store::Store::open(); }",
+        [1, 2],
+      ],
+      ["use quartz_data::store as s;\nfn open() { s::Store::open(); }", [1, 2]],
+      [
+        "use quartz_data as data;\nuse data as storage;\nuse storage::store::Store;",
+        [3],
+      ],
+      ["use data::store::Store;\nuse quartz_data as data;", [1]],
+      [
+        "use quartz_data as data;\nfn open() { self::data::store::Store::open(); }",
+        [2],
+      ],
+      [
+        "use quartz_data::{store::{self as s, Store as Database}};\nfn open() { s::Store::open(); }",
+        [1, 2],
+      ],
+    ] as const
+  ) {
+    equal(
+      sourceViolations([{ path, content }]),
+      lines.map((line) =>
+        `${path}:${line}: platform production code must not reference quartz_data::store (G8; use contract types)`
+      ),
+    );
+  }
+  equal(
+    sourceViolations([{
+      path,
+      content: `use quartz_data as data;
+use data::{DataDirectory, storefront as s};
+fn read(value: s::Value) {}
+#[cfg(test)] mod tests { use data::store::Store; }`,
     }]),
     [],
   );
@@ -1024,4 +1076,54 @@ Deno.test("G9 permits response projections, commands, queries and test fixtures"
     ]),
     [],
   );
+});
+
+Deno.test("G9 checks nested schema paths and balanced function parameters", () => {
+  const path = "crates/quartz-data/src/store/annotations.rs";
+  for (
+    const content of [
+      "struct Input { value: quartz_schema::future_module::nested::ResidentUpdate }",
+      "fn write(value: quartz_schema::future_module::nested::Payload) {}",
+      "impl From<&quartz_schema::future_module::nested::Payload> for Input {}",
+      "use quartz_schema as wire; fn write(value: wire::future_module::nested::Payload) {}",
+      "fn write(pair: (u8, u8), value: quartz_schema::annotations::AnnotationValues) {}",
+      "fn write(callback: impl Fn((u8, u8)), value: quartz_schema::annotations::AnnotationValues) {}",
+      "fn write(value: (u8, (quartz_schema::annotations::AnnotationValues, u8))) {}",
+      "use quartz_schema::annotations::AnnotationValues; fn write(callback: impl Fn(), value: AnnotationValues) {}",
+      "fn settings_response(value: quartz_schema::annotations::AnnotationValues) {}",
+    ]
+  ) {
+    const violations = sourceViolations([{ path, content }]);
+    if (!violations.some((value) => value.includes("(G9)"))) {
+      throw new Error(`missed ${content}`);
+    }
+  }
+  equal(
+    sourceViolations([{
+      path,
+      content:
+        `fn project(callback: impl Fn((u8, u8))) -> quartz_schema::annotations::Annotation {
+    quartz_schema::annotations::Annotation::default()
+}`,
+    }]),
+    [],
+  );
+});
+
+Deno.test("G9 permits settings_response schema parameters only in settings.rs", () => {
+  const content =
+    "fn settings_response(value: quartz_schema::settings::UiSettings) {}";
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-data/src/store/settings.rs",
+      content,
+    }]),
+    [],
+  );
+  for (const module of ["annotations.rs", "settings/persisted.rs"]) {
+    const path = `crates/quartz-data/src/store/${module}`;
+    equal(sourceViolations([{ path, content }]), [
+      `${path}:1: store write inputs must use storage commands or shared values (G9)`,
+    ]);
+  }
 });

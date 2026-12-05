@@ -1,5 +1,5 @@
 use quartz_data::store::{
-    DeleteSubject, annotations::commands as annotations, settings::commands as settings,
+    DeleteSubject, annotation_commands as annotations, settings_commands as settings,
 };
 use quartz_schema::{annotations as wire_annotations, settings as wire_settings};
 

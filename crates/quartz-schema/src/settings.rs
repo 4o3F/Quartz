@@ -244,20 +244,6 @@ impl HotkeyBindings {
             HotkeyAction::Report => self.report,
         }
     }
-    pub fn update(&mut self, update: HotkeyBindingsUpdate) {
-        if let Some(value) = update.reserve {
-            self.reserve = value;
-        }
-        if let Some(value) = update.start {
-            self.start = value;
-        }
-        if let Some(value) = update.immediate {
-            self.immediate = value;
-        }
-        if let Some(value) = update.report {
-            self.report = value;
-        }
-    }
 }
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -579,8 +565,8 @@ mod tests {
         );
     }
     #[test]
-    fn hotkey_defaults_partial_updates_clearing_and_status_round_trip() {
-        let mut bindings = HotkeyBindings::default();
+    fn hotkey_defaults_update_decoding_and_status_round_trip() {
+        let bindings = HotkeyBindings::default();
         for (action, key) in HotkeyAction::ALL.into_iter().zip(*b"RSIP") {
             assert_eq!(
                 bindings.binding(action),
@@ -600,9 +586,21 @@ mod tests {
         .expect("update");
         let update = update.selfreg.expect("selfreg");
         assert_eq!(update.hotkey_chain, Some(None));
-        bindings.update(update.hotkeys.expect("bindings"));
-        assert!(bindings.reserve.is_none() && bindings.report.is_none());
-        assert_eq!(bindings.start.expect("start").key, 112);
+        let hotkeys = update.hotkeys.expect("bindings");
+        assert_eq!(hotkeys.reserve, Some(None));
+        assert_eq!(hotkeys.report, Some(None));
+        assert_eq!(hotkeys.immediate, None);
+        assert_eq!(
+            hotkeys.start,
+            Some(Some(HotkeyBinding {
+                modifiers: 3,
+                key: 112,
+            }))
+        );
+        assert_eq!(
+            serde_json::to_vec(&hotkeys).expect("encode update"),
+            br#"{"reserve":null,"start":{"modifiers":3,"key":112},"report":null}"#
+        );
         let status = HotkeyRegistration {
             action: HotkeyAction::Start,
             binding: HotkeyBinding {
