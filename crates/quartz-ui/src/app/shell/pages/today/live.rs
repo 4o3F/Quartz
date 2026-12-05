@@ -8,7 +8,7 @@ use crate::{
         },
     },
     format::Msg,
-    link::{DayGeneration, DayLoad, DayRequest, DayView, Link, LoadDataError},
+    link::{DayGeneration, DayLoad, DayView, Link, LoadDataError},
     model::{Day, DaySource, TimeOfDay},
 };
 use gpui_kit::{
@@ -21,13 +21,16 @@ use crate::app::shell::live::*;
 
 impl TodayScreen {
     pub(super) fn day_snapshot(&self) -> Option<&StateSnapshot> {
-        self.live.as_ref().map(|live| &live.snapshot)
+        self.data.live.as_ref().map(|live| &live.snapshot)
     }
     fn load_phase(&self) -> Option<LoadPhase> {
-        self.live.as_ref().map(|live| live.phase)
+        self.data.live.as_ref().map(|live| live.phase)
     }
     fn day_failure(&self) -> Option<&LoadDataError> {
-        self.live.as_ref().and_then(|live| live.failure.as_ref())
+        self.data
+            .live
+            .as_ref()
+            .and_then(|live| live.failure.as_ref())
     }
     pub(super) fn clock_label(&self, time: TimeOfDay, cx: &gpui_kit::App) -> String {
         let Some(local) = self.state.day.local_clock(time) else {
@@ -52,6 +55,7 @@ impl TodayScreen {
             format!("{:02}.{:03}", local.second(), local.millisecond())
         };
         match self
+            .data
             .live
             .as_ref()
             .and_then(|live| live.snapshot.locale)
@@ -82,7 +86,8 @@ impl TodayScreen {
     fn format_local_clock(&self, local: jiff::civil::Time, cx: &gpui_kit::App) -> String {
         format_local_clock(
             self.context.env.read(cx).formatter,
-            self.live
+            self.data
+                .live
                 .as_ref()
                 .and_then(|live| live.snapshot.locale)
                 .map(|locale| locale.hour_cycle),
@@ -95,28 +100,17 @@ impl TodayScreen {
         self.state.reset_navigation();
         self.state.day = Day::empty(snapshot.logical_date);
         self.state.timeline.set_range(RangeChoice::FullDay);
-        self.live = Some(LivePage {
-            link: Some(link),
-            snapshot,
-            generation: DayGeneration::default(),
-            phase: LoadPhase::Loading,
-            failure: None,
-            request: None,
-            actions: ActionWrites::default(),
-            indicator: Indicator::Hidden,
-            timer: None,
-            load_task: None,
-            resume_task: None,
-        });
+        self.data.connect(link, snapshot);
         cx.notify();
     }
     pub(super) fn state_changed(&mut self, snapshot: StateSnapshot, cx: &mut Context<Self>) {
-        let follow = self.live.as_ref().is_some_and(|live| {
+        let follow = self.data.live.as_ref().is_some_and(|live| {
             (self.state.day.date() == live.snapshot.logical_date
                 && snapshot.logical_date != live.snapshot.logical_date)
                 || self.state.day.date() > snapshot.logical_date
         });
         let recovered = self
+            .data
             .live
             .as_ref()
             .is_some_and(|live| !live.snapshot.recording && snapshot.recording);
@@ -124,7 +118,7 @@ impl TodayScreen {
             self.cancel_details(cx);
             self.state.reset_navigation();
         }
-        if let Some(live) = &mut self.live {
+        if let Some(live) = &mut self.data.live {
             live.snapshot = snapshot;
             live.observe_recording();
             if follow {
@@ -154,20 +148,10 @@ impl TodayScreen {
     pub(super) fn prepare_hide(&mut self) {
         self.state.reset_navigation();
         self.state.timeline.clear_selected_range();
-        self.state.details = None;
+        self.state.panels.details = None;
 
-        self.state.detail_generation = self.state.detail_generation.next();
-        if let Some(live) = &mut self.live {
-            live.timer = None;
-            live.indicator = Indicator::Hidden;
-            live.load_task = None;
-            live.resume_task = None;
-            live.request = None;
-            live.generation = live.generation.next();
-            if live.phase == LoadPhase::Refreshing {
-                live.phase = LoadPhase::Ready;
-            }
-        }
+        self.state.panels.detail_generation = self.state.panels.detail_generation.next();
+        self.data.prepare_hide();
     }
     /// Reloads the active page after a hidden resident window becomes visible again.
     pub(super) fn on_shown(&mut self, cx: &mut Context<Self>) {
@@ -181,34 +165,7 @@ impl TodayScreen {
         cx.notify();
     }
     pub(crate) fn day_loading(&mut self, generation: DayGeneration, cx: &mut Context<Self>) {
-        let Some(live) = &mut self.live else {
-            return;
-        };
-        if !live.generation.accepts(generation) {
-            return;
-        }
-        live.failure = None;
-        if matches!(self.state.day.source(), DaySource::Live(_)) {
-            live.phase = LoadPhase::Refreshing;
-            let delay = cx
-                .background_executor()
-                .timer(crate::link::REFRESH_INDICATOR_DELAY);
-            live.timer = Some(cx.spawn(async move |this, cx| {
-                delay.await;
-                let _ = this.update(cx, |this, cx| {
-                    if let Some(live) = &mut this.live
-                        && live.generation == generation
-                        && live.phase == LoadPhase::Refreshing
-                    {
-                        live.indicator = Indicator::Visible;
-                        cx.notify();
-                    }
-                });
-            }));
-        } else {
-            live.phase = LoadPhase::Loading;
-        }
-        cx.notify();
+        self.data.day_loading(&self.state.day, generation, cx);
     }
     pub(crate) fn day_loaded(
         &mut self,
@@ -216,62 +173,20 @@ impl TodayScreen {
         result: Result<crate::link::DayData, LoadDataError>,
         cx: &mut Context<Self>,
     ) {
-        let Some(live) = &mut self.live else {
+        let super::data::DayUpdate::Applied(context) = self.data.day_loaded(
+            &mut self.state.day,
+            &mut self.state.timeline,
+            generation,
+            result,
+        ) else {
             return;
         };
-        if !live.generation.accepts(generation) {
-            return;
-        }
-        live.timer = None;
-        live.indicator = Indicator::Hidden;
-        let loaded_context = match result
-            .and_then(|data| Day::from_protocol(data).map_err(|_| LoadDataError::InvalidData))
-        {
-            Ok(day) => {
-                if matches!(self.state.day.source(), DaySource::Loading) {
-                    self.state.timeline.set_range(RangeChoice::Activity);
-                }
-                live.actions.reconcile(&day);
-                let context = day.live_time_context();
-                self.state.day = day;
-                self.state.timeline.invalidate_day_derived_state();
-                live.phase = LoadPhase::Ready;
-                live.failure = None;
-                context
-            }
-            Err(error) => {
-                live.failure = Some(error);
-                live.phase = LoadPhase::Ready;
-                None
-            }
-        };
-        if let Some(context) = loaded_context {
+        if let Some(context) = context {
             self.on_live_day_context_changed(Some(context), cx);
         }
         cx.notify();
     }
-    fn load_request(&mut self, request: DayRequest, mode: DayLoad, cx: &mut Context<Self>) {
-        let Some(live) = &mut self.live else {
-            return;
-        };
-        live.generation = live.generation.next();
-        live.request = Some(request);
-        let generation = live.generation;
-        let Some(link) = live.link.clone() else {
-            return;
-        };
-        self.day_loading(generation, cx);
-        let task = cx.spawn(async move |this, cx| {
-            if let Err(source) = link.load_day(request, generation, mode).await {
-                let _ = this.update(cx, |this, cx| {
-                    this.day_loaded(generation, Err(LoadDataError::Request { source }), cx)
-                });
-            }
-        });
-        if let Some(live) = &mut self.live {
-            live.load_task = Some(task);
-        }
-    }
+
     pub(super) fn observe_plot(
         &mut self,
         origin_x: f32,
@@ -279,45 +194,20 @@ impl TodayScreen {
         scale: f32,
         cx: &mut Context<Self>,
     ) {
-        self.state.timeline.observe_plot_bounds(origin_x, logical);
-        let Some(live) = &self.live else {
-            return;
-        };
-        let Ok(physical_width) = DayRequest::physical_width(logical, scale) else {
-            return;
-        };
-        let view = match self.state.day.source() {
-            DaySource::Live(_) if self.state.timeline.range() != RangeChoice::FullDay => {
-                DayView::Range(
-                    self.state
-                        .day
-                        .utc_range(self.state.timeline.view(&self.state.day).span())
-                        .expect("live day has UTC bounds"),
-                )
-            }
-            #[cfg(any(test, feature = "preview"))]
-            DaySource::Fixture => DayView::WholeDay,
-            DaySource::Loading | DaySource::Live(_) => DayView::WholeDay,
-        };
-        let request = DayRequest {
-            date: self.state.day.date(),
-            view,
-            physical_width,
-        };
-        if live.request == Some(request) {
-            return;
-        }
-        let mode = if live.request.is_none() {
-            DayLoad::Immediate
-        } else {
-            DayLoad::Settled
-        };
-        self.load_request(request, mode, cx);
+        self.data.observe_plot(
+            &self.state.day,
+            &mut self.state.timeline,
+            origin_x,
+            logical,
+            scale,
+            cx,
+        );
     }
 
     pub(super) fn retry_day(&mut self, cx: &mut Context<Self>) {
-        if let Some(request) = self.live.as_ref().and_then(|live| live.request) {
-            self.load_request(request, DayLoad::Immediate, cx);
+        if let Some(request) = self.data.live.as_ref().and_then(|live| live.request) {
+            self.data
+                .load_request(&self.state.day, request, DayLoad::Immediate, cx);
         }
     }
     pub(super) fn select_date(
@@ -325,7 +215,7 @@ impl TodayScreen {
         date: quartz_schema::topic::LocalDate,
         cx: &mut Context<Self>,
     ) {
-        let Some(live) = &mut self.live else {
+        let Some(live) = &mut self.data.live else {
             return;
         };
         if date > live.snapshot.logical_date || date == self.state.day.date() {
@@ -348,7 +238,8 @@ impl TodayScreen {
         if let Some(mut request) = previous {
             request.date = date;
             request.view = DayView::WholeDay;
-            self.load_request(request, DayLoad::Immediate, cx);
+            self.data
+                .load_request(&self.state.day, request, DayLoad::Immediate, cx);
         }
         cx.notify();
     }
@@ -375,7 +266,7 @@ impl TodayScreen {
         } else {
             stop_reason_msg(reason)
         });
-        let message = if reason == StopReason::Paused && self.live.is_none() {
+        let message = if reason == StopReason::Paused && self.data.live.is_none() {
             shell_formatter.text_with(
                 Msg::TodayPausedScheduled,
                 &[crate::format::Arg::Value.with("15:30")],
@@ -415,7 +306,7 @@ impl TodayScreen {
         )
     }
     fn resume(&mut self, cx: &mut Context<Self>) {
-        let Some(live) = &mut self.live else {
+        let Some(live) = &mut self.data.live else {
             return;
         };
         live.begin_resume();
@@ -433,20 +324,20 @@ impl TodayScreen {
                 if this.state.day.date() != date {
                     return;
                 }
-                if let Some(live) = &mut this.live {
+                if let Some(live) = &mut this.data.live {
                     live.finish_resume(result);
                 }
                 cx.notify();
             });
         });
-        if let Some(live) = &mut self.live {
+        if let Some(live) = &mut self.data.live {
             live.resume_task = Some(task);
         }
     }
     pub(super) fn action_notice(&self, ui: &Widgets<'_>, cx: &gpui_kit::App) -> Option<AnyElement> {
         let shell_formatter = self.context.env.read(cx).formatter;
 
-        let failure = self.live.as_ref()?.actions.failure.as_ref()?;
+        let failure = self.data.live.as_ref()?.actions.failure.as_ref()?;
         Some(
             ui.card()
                 .p(ui.metrics.space.l)
@@ -660,6 +551,7 @@ impl TodayScreen {
         let shell_formatter = self.context.env.read(cx).formatter;
 
         let visible = self
+            .data
             .live
             .as_ref()
             .is_some_and(|live| live.indicator == Indicator::Visible);
@@ -687,7 +579,7 @@ impl TodayScreen {
         let Some(range) = self.state.day.utc_range(range.span) else {
             return;
         };
-        let Some(live) = &mut self.live else {
+        let Some(live) = &mut self.data.live else {
             return;
         };
         if live.actions.contains(range) {
@@ -712,7 +604,7 @@ impl TodayScreen {
         cx.spawn(async move |this, cx| {
             let result = link.request(request).await.map(|_| ());
             let _ = this.update(cx, |this, cx| {
-                let Some(live) = &mut this.live else {
+                let Some(live) = &mut this.data.live else {
                     return;
                 };
                 if this.state.day.date() != date {

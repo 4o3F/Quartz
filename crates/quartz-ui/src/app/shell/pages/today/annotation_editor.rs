@@ -1,5 +1,6 @@
 //! Today saved-annotations side panel and general create/edit/delete annotation editor (M4-H13).
 use crate::format::categories::CategoryFormat;
+mod effects;
 mod fields;
 mod input_view;
 use input_view::{annotation_input_content, render_readonly_endpoint};
@@ -287,7 +288,7 @@ impl AnnotationPanel {
         cx.subscribe(&input, |this, state, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
-                this.state.annotations.model.set_start_input(value);
+                this.state.panels.annotations.model.set_start_input(value);
                 cx.notify();
             }
         })
@@ -318,7 +319,7 @@ impl AnnotationPanel {
         cx.subscribe(&input, |this, state, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
-                this.state.annotations.set_end_input(value);
+                this.state.panels.annotations.set_end_input(value);
                 cx.notify();
             }
         })
@@ -349,7 +350,7 @@ impl AnnotationPanel {
         cx.subscribe(&input, |this, state, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
-                this.state.annotations.set_label_input(value);
+                this.state.panels.annotations.set_label_input(value);
                 cx.notify();
             }
         })
@@ -380,7 +381,7 @@ impl AnnotationPanel {
         cx.subscribe(&editor, |this, state, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
-                this.state.annotations.model.set_note_input(value);
+                this.state.panels.annotations.model.set_note_input(value);
                 cx.notify();
             }
         })
@@ -763,7 +764,7 @@ impl AnnotationPanel {
                 ControlState::Rest,
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.state.annotations.model.close_draft();
+                this.state.panels.annotations.model.close_draft();
                 cx.notify();
             }))
         };
@@ -813,7 +814,7 @@ impl AnnotationPanel {
                         ButtonContent::Icon(IconName::Close),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.state.annotations.model.clear_quick_notice();
+                        this.state.panels.annotations.model.clear_quick_notice();
                         cx.notify();
                     })),
                 ),

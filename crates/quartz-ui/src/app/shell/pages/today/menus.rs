@@ -17,10 +17,11 @@ impl TodayScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(range) = self.state.selected_segment_utc_range() {
+        if let Some(range) = self.state.panels.selected_segment_utc_range() {
             let domain = self
                 .state
-                .selected_classification_domain()
+                .panels
+                .selected_classification_domain(&self.state.day)
                 .map(str::to_owned);
             self.open_classify_menu(range, window.mouse_position(), domain.as_deref(), cx);
         }
@@ -78,7 +79,11 @@ impl TodayScreen {
                                 shell_formatter.text(label)
                             };
                             let unavailable = matches!(menu, TodayMenu::Details(_))
-                                && (self.state.selected_details_subject().is_none()
+                                && (self
+                                    .state
+                                    .panels
+                                    .selected_details_subject(&self.state.day)
+                                    .is_none()
                                     || (i == 1 && !self.can_delete_related()));
                             let check = match menu {
                                 TodayMenu::View(_) if i < 2 => Some(
@@ -157,13 +162,22 @@ impl TodayScreen {
                         .when(
                             matches!(menu, TodayMenu::Details(_)) && !self.can_delete_related(),
                             |body| {
-                                body.child(ui.menu_header(&shell_formatter.text(
-                                    if self.state.selected_details_subject().is_some() {
-                                        Msg::TodayDetailsDeleteFinishedOnly
-                                    } else {
-                                        Msg::TodayDetailsSelectSegment
-                                    },
-                                )))
+                                body.child(
+                                    ui.menu_header(
+                                        &shell_formatter.text(
+                                            if self
+                                                .state
+                                                .panels
+                                                .selected_details_subject(&self.state.day)
+                                                .is_some()
+                                            {
+                                                Msg::TodayDetailsDeleteFinishedOnly
+                                            } else {
+                                                Msg::TodayDetailsSelectSegment
+                                            },
+                                        ),
+                                    ),
+                                )
                             },
                         ),
                 )

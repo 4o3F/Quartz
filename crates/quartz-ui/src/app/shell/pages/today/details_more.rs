@@ -24,13 +24,17 @@ pub(in crate::app::shell) struct DeleteRelated {
 }
 impl TodayScreen {
     pub(in crate::app::shell) fn can_delete_related(&self) -> bool {
-        self.live.is_some()
-            && self.state.selected_details_subject().is_some()
-            && self.state.selected_segment_utc_range().is_some()
+        self.data.live.is_some()
+            && self
+                .state
+                .panels
+                .selected_details_subject(&self.state.day)
+                .is_some()
+            && self.state.panels.selected_segment_utc_range().is_some()
             && self.state.day.date() < self.current_logical_today()
     }
     pub(in crate::app::shell) fn create_details_privacy_rule(&mut self, cx: &mut Context<Self>) {
-        let Some(subject) = self.state.selected_details_subject() else {
+        let Some(subject) = self.state.panels.selected_details_subject(&self.state.day) else {
             return;
         };
         let (field, value) = match subject {
@@ -51,13 +55,13 @@ impl TodayScreen {
         if !self.can_delete_related() {
             return;
         }
-        let Some(subject) = self.state.selected_details_subject() else {
+        let Some(subject) = self.state.panels.selected_details_subject(&self.state.day) else {
             return;
         };
-        let Some(range) = self.state.selected_segment_utc_range() else {
+        let Some(range) = self.state.panels.selected_segment_utc_range() else {
             return;
         };
-        self.state.delete_related = Some(DeleteRelated {
+        self.state.panels.delete_related = Some(DeleteRelated {
             request: wire::data::DataDeleteSubjectRequest {
                 subject,
                 start_utc_ms: range.start,
@@ -69,13 +73,13 @@ impl TodayScreen {
         cx.notify();
     }
     pub(super) fn confirm_delete_related(&mut self, cx: &mut Context<Self>) {
-        let Some(state) = &mut self.state.delete_related else {
+        let Some(state) = &mut self.state.panels.delete_related else {
             return;
         };
         if state.busy {
             return;
         }
-        let Some(link) = self.live.as_ref().and_then(|live| live.link.clone()) else {
+        let Some(link) = self.data.live.as_ref().and_then(|live| live.link.clone()) else {
             return;
         };
         state.busy = true;
@@ -86,12 +90,12 @@ impl TodayScreen {
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok(_) => {
-                        this.state.delete_related = None;
+                        this.state.panels.delete_related = None;
                         this.cancel_details(cx);
                         this.retry_day(cx);
                     }
                     Err(error) => {
-                        if let Some(state) = &mut this.state.delete_related {
+                        if let Some(state) = &mut this.state.panels.delete_related {
                             state.busy = false;
                             state.error = Some(error);
                         }
@@ -110,7 +114,7 @@ impl TodayScreen {
     ) -> Option<AnyElement> {
         let shell_formatter = self.context.env.read(cx).formatter;
 
-        let state = self.state.delete_related.as_ref()?;
+        let state = self.state.panels.delete_related.as_ref()?;
         let subject = match &state.request.subject {
             wire::data::DataDeleteSubject::App { exe } => exe,
             wire::data::DataDeleteSubject::Domain { domain } => domain,
@@ -156,11 +160,12 @@ impl TodayScreen {
             .on_click(cx.listener(|this, _, _, cx| {
                 if this
                     .state
+                    .panels
                     .delete_related
                     .as_ref()
                     .is_some_and(|state| !state.busy)
                 {
-                    this.state.delete_related = None;
+                    this.state.panels.delete_related = None;
                     cx.notify();
                 }
             }));

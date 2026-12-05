@@ -3,7 +3,9 @@
 //! the bounds the layout gave it, so blocks, ticks and labels are placed in logical pixels on
 //! the physical pixel grid of that frame (see [`crate::timeline_scale`]); nothing lags a resize
 //! and nothing is drawn empty first.
+pub(in crate::app::shell) use super::category_menu::SegmentContextMenu;
 use crate::format::categories::CategoryFormat;
+mod events;
 mod input;
 mod plot;
 mod tracks;
@@ -33,15 +35,14 @@ use crate::{
             Frame, Hover, HoverTarget, LaneMode, RangeChoice,
             pages::today::{TodayScreen, screen::TodayLayerCx as LayerCx},
         },
-        widgets::{ButtonContent, MenuItem, RampExt as _, Segment as SegmentedItem, Widgets},
+        widgets::{ButtonContent, RampExt as _, Segment as SegmentedItem, Widgets},
     },
     format::{Arg, Msg, SourceText},
     layout::{ColumnRange, LABEL_COLUMN_MAX_WIDTH},
     link::UtcRange,
     model::{
-        CategoryId, ClockAnomaly, DetailsSubject, EndpointRole, Lane, LoadState, MainBlock,
-        MutationActivity, Segment, StateBlock, StateKind, TimeOfDay, TimeSpan,
-        live_details::domain_label, unclassified::real_domain,
+        CategoryId, ClockAnomaly, DetailsSubject, EndpointRole, Lane, MainBlock, Segment,
+        StateBlock, StateKind, TimeOfDay, TimeSpan, live_details::domain_label,
     },
     timeline_scale::{
         BuildPlotGridError, Interval, PixelPlacement, PlotGrid, RangeSelectGesture, RowTiles,
@@ -62,13 +63,6 @@ const TOOLTIP_MAX_WIDTH: f32 = 320.;
 const CHIP_HEIGHT: f32 = 20.;
 /// Border thickness of the active drag-selection band left and right rails (today-annotate.html).
 const SELECTION_BAND_BORDER_WIDTH: f32 = 2.;
-/// Narrowest the segment "Classify as…" context menu gets.
-const CONTEXT_MENU_MIN_WIDTH: f32 = 220.;
-/// Widest the segment "Classify as…" context menu gets.
-const CONTEXT_MENU_MAX_WIDTH: f32 = 220.;
-/// Maximum scrollable height for the active categories list inside the context menu.
-const CONTEXT_MENU_MAX_HEIGHT: f32 = 320.;
-
 #[derive(Debug)]
 pub(in crate::app::shell) struct SelectionInputs {
     start: gpui_kit::Entity<InputState>,
@@ -106,38 +100,6 @@ const DRAG_MODES: [DragModeOption; 2] = [
         label: Msg::TimelineModeSelect,
     },
 ];
-
-/// Anchored "Classify as…" context menu state for a timeline segment or active block (H15).
-#[derive(Clone, PartialEq)]
-pub(in crate::app::shell) struct SegmentContextMenu {
-    pub(super) range: UtcRange,
-    pub(super) position: Point<Pixels>,
-    pub(super) domain: Option<String>,
-}
-impl std::fmt::Debug for SegmentContextMenu {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("SegmentContextMenu")
-            .field("range", &self.range)
-            .field("position", &self.position)
-            .field("domain", &"[redacted]")
-            .finish()
-    }
-}
-
-impl SegmentContextMenu {
-    pub(in crate::app::shell) fn new(
-        range: UtcRange,
-        position: Point<Pixels>,
-        domain: Option<&str>,
-    ) -> Self {
-        Self {
-            range,
-            position,
-            domain: domain.and_then(real_domain).map(str::to_owned),
-        }
-    }
-}
 
 /// Whether the pointer is over a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

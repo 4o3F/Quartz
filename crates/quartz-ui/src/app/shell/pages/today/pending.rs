@@ -73,7 +73,8 @@ impl TodayScreen {
                 )
                 .children(pending.into_iter().enumerate().map(|(index, range)| {
                     let busy = self.state.day.utc_range(range.span).is_some_and(|range| {
-                        self.live
+                        self.data
+                            .live
                             .as_ref()
                             .is_some_and(|live| live.actions.contains(range))
                     });

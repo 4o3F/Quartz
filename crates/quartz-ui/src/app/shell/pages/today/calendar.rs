@@ -76,6 +76,46 @@ impl TodayCalendar {
     }
 }
 
+impl TodayScreen {
+    pub(super) fn current_logical_today(&self) -> jiff::civil::Date {
+        self.day_snapshot()
+            .map(|snapshot| snapshot.logical_date)
+            .unwrap_or_else(|| self.state.day.date())
+    }
+
+    pub(super) fn toggle_calendar(&mut self, cx: &mut Context<Self>) {
+        if self
+            .day_snapshot()
+            .and_then(|snapshot| snapshot.locale)
+            .is_none()
+        {
+            return;
+        }
+        self.state.calendar.toggle(self.state.day.date());
+        self.state.timeline.clear_pointer_hover();
+        cx.notify();
+    }
+
+    pub(super) fn move_calendar_month(
+        &mut self,
+        direction: crate::app::shell::calendar::MonthDirection,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(today) = self.day_snapshot().map(|snapshot| snapshot.logical_date) else {
+            return;
+        };
+        if self.state.calendar.step(direction, today) {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn select_calendar_date(&mut self, date: jiff::civil::Date, cx: &mut Context<Self>) {
+        self.select_date(date, cx);
+        self.state.calendar.dismiss();
+        cx.notify();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

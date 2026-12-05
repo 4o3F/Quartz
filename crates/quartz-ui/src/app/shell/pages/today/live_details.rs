@@ -95,7 +95,7 @@ impl TodayScreen {
                 None,
             ));
         }
-        if self.state.details.take().is_some() {
+        if self.state.panels.details.take().is_some() {
             self.send_detail_intent(None, cx);
         }
     }
@@ -105,7 +105,11 @@ impl TodayScreen {
         subject: DetailsSubject,
         cx: &mut Context<Self>,
     ) {
-        if let Some(request) = self.state.open_live_details(subject) {
+        if let Some(request) = self
+            .state
+            .panels
+            .open_live_details(&self.state.day, subject)
+        {
             self.send_detail_intent(Some(request), cx);
         }
     }
@@ -114,9 +118,9 @@ impl TodayScreen {
         request: Option<DetailRequest>,
         cx: &mut Context<Self>,
     ) {
-        self.state.detail_generation = self.state.detail_generation.next();
-        let generation = self.state.detail_generation;
-        let Some(live) = &self.live else {
+        self.state.panels.detail_generation = self.state.panels.detail_generation.next();
+        let generation = self.state.panels.detail_generation;
+        let Some(live) = &self.data.live else {
             return;
         };
         let Some(link) = live.link.clone() else {
@@ -132,7 +136,7 @@ impl TodayScreen {
         .detach();
     }
     pub(crate) fn detail_loading(&mut self, generation: DetailGeneration, cx: &mut Context<Self>) {
-        if self.state.apply_detail_loading(generation) {
+        if self.state.panels.apply_detail_loading(generation) {
             cx.notify();
         }
     }
@@ -142,7 +146,11 @@ impl TodayScreen {
         progress: QueryProgress,
         cx: &mut Context<Self>,
     ) {
-        if self.state.apply_detail_progress(generation, progress) {
+        if self
+            .state
+            .panels
+            .apply_detail_progress(generation, progress)
+        {
             cx.notify();
         }
     }
@@ -152,7 +160,7 @@ impl TodayScreen {
         result: Result<DetailData, LoadDataError>,
         cx: &mut Context<Self>,
     ) {
-        if self.state.apply_detail_loaded(generation, result) {
+        if self.state.panels.apply_detail_loaded(generation, result) {
             cx.notify();
         }
     }
@@ -160,7 +168,7 @@ impl TodayScreen {
         let Some(OpenDetails {
             content: PanelContent::Live(panel),
             ..
-        }) = &mut self.state.details
+        }) = &mut self.state.panels.details
         else {
             return;
         };
@@ -272,7 +280,7 @@ impl TodayScreen {
         );
         let content = ui
             .panel_content("details-scroll")
-            .track_scroll(&self.state.details_scroll)
+            .track_scroll(&self.state.panels.details_scroll)
             .child(body);
         ui.panel(
             "details-panel",
@@ -470,6 +478,7 @@ impl TodayScreen {
                 .px(ui.metrics.space.s)
                 .children(entity.daily.iter().map(|day| {
                     let label = if self
+                        .data
                         .live
                         .as_ref()
                         .is_some_and(|live| day.date == live.snapshot.logical_date)

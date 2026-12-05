@@ -1,9 +1,13 @@
 mod annotation_editor;
+mod category_menu;
+mod data;
 mod details;
 mod details_more;
 pub(in crate::app::shell) mod host;
+mod layers;
 pub(in crate::app::shell) mod live_details;
 mod menus;
+mod panel;
 mod pending;
 mod ranking;
 mod screen;

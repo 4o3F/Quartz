@@ -251,6 +251,7 @@ impl TodayScreen {
             self.stop_bar(ui, cx),
             self.action_notice(ui, cx),
             self.state
+                .panels
                 .annotations
                 .render_quick_annotation_notice(
                     &super::annotation_editor::AnnotationView {
@@ -376,6 +377,7 @@ impl TodayScreen {
             )
             .child(
                 (if self
+                    .data
                     .live
                     .as_ref()
                     .is_some_and(|live| live.snapshot.locale.is_none())
@@ -422,7 +424,7 @@ impl TodayScreen {
                     ui.palette.text_primary
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(live) = &this.live
+                    if let Some(live) = &this.data.live
                         && this.state.day.date() < live.snapshot.logical_date
                         && let Ok(date) = this.state.day.date().tomorrow()
                     {
@@ -450,7 +452,7 @@ impl TodayScreen {
                     ui.palette.text_primary
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(live) = &this.live {
+                    if let Some(live) = &this.data.live {
                         this.select_date(live.snapshot.logical_date, cx);
                     }
                 })),
@@ -461,7 +463,7 @@ impl TodayScreen {
                     format!(
                         "{} {}",
                         shell_formatter.text(Msg::TodayAnnotationsButton),
-                        self.state.today_annotation_count()
+                        self.state.panels.today_annotation_count()
                     ),
                 );
                 let button = ui.button("today-annotations-open", density, label);
@@ -470,7 +472,8 @@ impl TodayScreen {
                 }))
             }))
             .children(
-                self.live
+                self.data
+                    .live
                     .as_ref()
                     .filter(|live| live.snapshot.locale.is_none())
                     .map(|_| {

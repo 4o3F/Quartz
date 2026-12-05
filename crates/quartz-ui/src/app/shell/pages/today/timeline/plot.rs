@@ -1,5 +1,4 @@
 use super::*;
-use crate::format::categories::CategoryFormat;
 
 impl TimelineView<'_> {
     pub(in crate::app::shell::pages::today) fn label_column(
@@ -456,222 +455,21 @@ impl TimelineView<'_> {
         String::new()
     }
 
-    /// Renders the anchored "Classify as…" context menu for a right-clicked or `C`-activated
-    /// timeline segment (H15).
     pub(in crate::app::shell) fn render_segment_context_menu(
         &self,
         ui: &Widgets<'_>,
         cx: &Context<TodayScreen>,
     ) -> Option<AnyElement> {
-        let shell_formatter = self.context.env.read(cx).formatter;
-
         let menu = self.canvas.segment_menu.as_ref()?;
-        let palette = ui.palette;
-        let space = &ui.metrics.space;
-        let busy = self.annotations.mutating() == MutationActivity::Busy;
-        let range = menu.range;
-        let current_category = self.day.span_for_utc(range).and_then(|span| {
-            self.day.main_track().iter().find_map(|block| match block {
-                MainBlock::Active {
-                    span: block_span,
-                    category,
-                } if block_span.start() <= span.start() && block_span.end() > span.start() => {
-                    Some(&self.day.category(*category).name)
-                }
-                _ => None,
-            })
-        });
-
-        let category_rows = match self.categories.read(cx).model().categories_state() {
-            LoadState::Loading => div()
-                .px(space.s)
-                .py(space.xs)
-                .ramp(ui, Ramp::Caption)
-                .text_color(palette.text_secondary)
-                .child(shell_formatter.text(Msg::TodayAnnotationsEditorCategoryLoading))
-                .into_any_element(),
-            LoadState::Stale | LoadState::Failed(_) => div()
-                .px(space.s)
-                .py(space.xs)
-                .flex()
-                .flex_col()
-                .gap(space.xs)
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(palette.text_secondary)
-                        .whitespace_normal()
-                        .child(shell_formatter.text(Msg::RulesCategoriesLoadFailedTitle)),
-                )
-                .child(
-                    div().child(
-                        ui.button(
-                            "segment-classify-reload-cats",
-                            Density::Compact,
-                            ButtonContent::Label(shell_formatter.text(Msg::RetryDay)),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.reload_rules_categories(cx);
-                            cx.notify();
-                        })),
-                    ),
-                )
-                .into_any_element(),
-            LoadState::Ready(catalog) => {
-                let active = catalog.active_items();
-                if active.is_empty() {
-                    div()
-                        .px(space.s)
-                        .py(space.xs)
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(palette.text_secondary)
-                        .child(shell_formatter.text(Msg::RulesCategoriesEmpty))
-                        .into_any_element()
-                } else {
-                    div()
-                        .id("segment-classify-categories")
-                        .flex()
-                        .flex_col()
-                        .gap(space.xxs)
-                        .max_h(px(CONTEXT_MENU_MAX_HEIGHT))
-                        .overflow_y_scroll()
-                        .children(active.into_iter().enumerate().map(|(index, item)| {
-                            let target_uuid = item.uuid.clone();
-                            div()
-                                .id(("segment-classify-cat", index))
-                                .flex()
-                                .items_center()
-                                .gap(space.s)
-                                .min_h(ui.metrics.density(Density::Compact).row_height)
-                                .px(space.s)
-                                .rounded(ui.metrics.radius.control)
-                                .ramp(ui, Ramp::Body)
-                                .text_color(if busy {
-                                    palette.text_disabled
-                                } else {
-                                    palette.text_primary
-                                })
-                                .when(!busy, |row| {
-                                    row.cursor_pointer().hover(ui.subtle_hover()).on_click(
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.state.timeline.segment_menu = None;
-                                            this.quick_classify_range(
-                                                range,
-                                                target_uuid.clone(),
-                                                cx,
-                                            );
-                                        }),
-                                    )
-                                })
-                                .child(div().w(space.l).flex_shrink_0().when(
-                                    current_category == Some(&item.display_name),
-                                    |check| {
-                                        check.child(ui.icon(
-                                            IconName::Check,
-                                            Density::Compact,
-                                            palette.text_primary,
-                                        ))
-                                    },
-                                ))
-                                .child(ui.category_mark(
-                                    ui.swatch(palette.category(item.color)),
-                                    item.color,
-                                ))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(0.))
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .child(shell_formatter.category_name(&item.display_name)),
-                                )
-                        }))
-                        .into_any_element()
-                }
-            }
-        };
-
-        let other_row = div()
-            .id("segment-classify-other")
-            .flex()
-            .items_center()
-            .gap(space.s)
-            .min_h(ui.metrics.density(Density::Compact).row_height)
-            .px(space.s)
-            .rounded(ui.metrics.radius.control)
-            .ramp(ui, Ramp::Body)
-            .text_color(if busy {
-                palette.text_disabled
-            } else {
-                palette.text_primary
-            })
-            .when(!busy, |row| {
-                row.cursor_pointer()
-                    .hover(ui.subtle_hover())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.state.timeline.segment_menu = None;
-                        this.open_create_annotation_range(range, None, window, cx);
-                    }))
-            })
-            .child(shell_formatter.text(Msg::TimelineClassifyMenuOther));
-
-        Some(
-            anchored()
-                .position(menu.position)
-                .snap_to_window_with_margin(space.s)
-                .child(
-                    ui.flyout()
-                        .id("segment-classify-menu")
-                        .min_w(px(CONTEXT_MENU_MIN_WIDTH))
-                        .max_w(px(CONTEXT_MENU_MAX_WIDTH))
-                        .p(space.xs)
-                        .rounded(ui.metrics.radius.overlay)
-                        .shadow(ui.shadows(&ui.metrics.shadow.overlay))
-                        .flex()
-                        .flex_col()
-                        .gap(space.xxs)
-                        .text_color(palette.text_primary)
-                        .occlude()
-                        .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-                        .on_mouse_down_out(cx.listener(
-                            |this, _: &gpui_kit::MouseDownEvent, _, cx| {
-                                this.state.timeline.segment_menu = None;
-                                cx.notify();
-                            },
-                        ))
-                        .child(
-                            ui.menu_header(&shell_formatter.text(Msg::TimelineClassifyMenuTitle)),
-                        )
-                        .child(category_rows)
-                        .child(
-                            div()
-                                .h(ui.metrics.layout.divider)
-                                .my(space.xxs)
-                                .bg(palette.stroke_divider),
-                        )
-                        .child(other_row)
-                        .children(menu.domain.as_ref().map(|domain| {
-                            let label = shell_formatter.text_with(
-                                Msg::TimelineClassifyCreateDomainRule,
-                                &[Arg::Name.with(domain)],
-                            );
-                            let domain = domain.clone();
-                            ui.menu_item(
-                                "segment-create-domain-rule",
-                                MenuItem {
-                                    label: &label,
-                                    ..Default::default()
-                                },
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.create_domain_classification_rule(&domain, cx);
-                                },
-                            ))
-                        })),
-                )
-                .into_any_element(),
-        )
+        Some(menu.render(
+            &super::super::category_menu::CategoryMenuView {
+                formatter: self.context.env.read(cx).formatter,
+                day: self.day,
+                categories: self.categories,
+                activity: self.annotations.mutating(),
+            },
+            ui,
+            cx,
+        ))
     }
 }

@@ -297,7 +297,8 @@ impl TodayScreen {
         let row_height = ui.metrics.density(Density::Compact).row_height;
         let subject = row.key.details_subject();
         let domain = row.key.classification_domain().map(str::to_owned);
-        let selected = subject.is_some() && self.state.details_subject() == subject;
+        let selected =
+            subject.is_some() && self.state.panels.details_subject(&self.state.day) == subject;
         let icon = match &row.key {
             RankKey::App(app) => IconName::from(self.state.day.app(*app).glyph),
             RankKey::Domain(_) => IconName::Globe,

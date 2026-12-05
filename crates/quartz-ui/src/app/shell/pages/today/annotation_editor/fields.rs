@@ -113,7 +113,7 @@ impl AnnotationPanel {
                     |next_kind| {
                         cx.listener(move |this, _, _, cx| {
                             if !busy {
-                                this.state.annotations.set_kind(next_kind);
+                                this.state.panels.annotations.set_kind(next_kind);
                                 cx.notify();
                             }
                         })
@@ -348,7 +348,11 @@ impl AnnotationPanel {
             |choice| {
                 cx.listener(move |this, _, _, cx| {
                     if !busy {
-                        this.state.annotations.model.set_fold_choice(role, choice);
+                        this.state
+                            .panels
+                            .annotations
+                            .model
+                            .set_fold_choice(role, choice);
                         cx.notify();
                     }
                 })
@@ -451,7 +455,7 @@ impl AnnotationPanel {
                     .child(shell_formatter.text(Msg::TodayAnnotationsEditorCategoryNone))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !busy {
-                            this.state.annotations.model.set_category(None);
+                            this.state.panels.annotations.model.set_category(None);
                             cx.notify();
                         }
                     }));
@@ -475,6 +479,7 @@ impl AnnotationPanel {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !busy {
                                 this.state
+                                    .panels
                                     .annotations
                                     .model
                                     .set_category(Some(target_uuid.clone()));
@@ -662,7 +667,7 @@ impl AnnotationPanel {
                 ButtonContent::Label(cancel_label),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.state.annotations.model.cancel_delete();
+                this.state.panels.annotations.model.cancel_delete();
                 cx.notify();
             }))
         };
@@ -772,7 +777,7 @@ impl AnnotationPanel {
                 ButtonContent::Label(cancel_label),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.state.annotations.model.close_draft();
+                this.state.panels.annotations.model.close_draft();
                 cx.notify();
             }))
         };
@@ -793,7 +798,7 @@ impl AnnotationPanel {
                 )
                 .text_color(palette.status_critical)
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.state.annotations.model.request_delete();
+                    this.state.panels.annotations.model.request_delete();
                     cx.notify();
                 }))
             }

@@ -1,22 +1,8 @@
 //! State owned by the Today page, including details, annotations and timeline interactions.
 
-use gpui_kit::ScrollHandle;
-use quartz_schema as wire;
-
 use crate::{
-    app::shell::{
-        OpenDetails, PanelContent, RangeChoice,
-        pages::today::{
-            details_more::DeleteRelated,
-            live_details::{DetailPhase, DetailUpdate, LivePanel, PanelHeading},
-            view::TodayMenu,
-        },
-    },
-    link::{DetailData, DetailGeneration, DetailRequest, DetailTarget, LoadDataError, UtcRange},
-    model::{
-        Day, DetailsSubject, LoadProgress, QueryProgress, RankLabel, RankRow, RankingKind,
-        unclassified::real_domain,
-    },
+    app::shell::{RangeChoice, pages::today::view::TodayMenu},
+    model::{Day, DetailsSubject, RankRow, RankingKind},
 };
 
 /// Today data and interaction state, independent of the page entity.
@@ -24,15 +10,10 @@ use crate::{
 pub(in crate::app::shell) struct TodayState {
     pub(super) calendar: super::calendar::TodayCalendar,
     pub(super) day: Day,
-    pub(super) details: Option<OpenDetails>,
-    pub(super) detail_generation: DetailGeneration,
-    /// Scroll position of the details panel, kept across beside and overlay placement.
-    pub(super) details_scroll: ScrollHandle,
-    pub(super) annotations: super::annotation_editor::AnnotationPanel,
+    pub(super) panels: super::panel::TodayPanels,
     pub(super) timeline: super::timeline::TimelineCanvas,
     pub(super) ranking: RankingKind,
     pub(super) today_menu: Option<TodayMenu>,
-    pub(super) delete_related: Option<DeleteRelated>,
 }
 
 impl TodayState {
@@ -48,14 +29,10 @@ impl TodayState {
         Self {
             calendar: Default::default(),
             day,
-            details,
-            detail_generation: Default::default(),
-            details_scroll: ScrollHandle::new(),
-            annotations: Default::default(),
+            panels: super::panel::TodayPanels::new(details),
             timeline: super::timeline::TimelineCanvas::new(range),
             ranking: RankingKind::default(),
             today_menu: None,
-            delete_related: None,
         }
     }
 
@@ -64,186 +41,6 @@ impl TodayState {
         self.calendar.dismiss();
         self.timeline.reset_navigation();
         self.today_menu = None;
-    }
-
-    /// The subject of the open details sidebar.
-    pub(in crate::app::shell) fn details_subject(&self) -> Option<DetailsSubject> {
-        self.details
-            .as_ref()
-            .and_then(|details| match &details.content {
-                #[cfg(any(test, feature = "preview"))]
-                PanelContent::Fixture(_) => Some(details.subject),
-                PanelContent::Live(panel) => (self.day.detail_request(details.subject).as_ref()
-                    == Some(&panel.request))
-                .then_some(details.subject),
-            })
-    }
-
-    pub(in crate::app::shell) fn selected_details_subject(
-        &self,
-    ) -> Option<wire::data::DataDeleteSubject> {
-        let DetailsSubject::Segment(id) = self.details.as_ref()?.subject else {
-            return None;
-        };
-        let segment = self.day.segment(id)?;
-        if let Some(domain) = segment.domain.as_deref().and_then(real_domain) {
-            return Some(wire::data::DataDeleteSubject::Domain {
-                domain: domain.to_owned(),
-            });
-        }
-        let exe = &self.day.app(segment.app).exe;
-        (!exe.is_empty()).then(|| wire::data::DataDeleteSubject::App { exe: exe.clone() })
-    }
-
-    pub(in crate::app::shell) fn today_annotation_count(&self) -> usize {
-        self.annotations.list().map_or(0, |list| list.items.len())
-    }
-
-    pub(in crate::app::shell) fn open_live_details(
-        &mut self,
-        subject: DetailsSubject,
-    ) -> Option<DetailRequest> {
-        let request = self.day.detail_request(subject)?;
-        let (heading, subtitle) = match subject {
-            DetailsSubject::App(app) => {
-                let info = self.day.app(app);
-                (
-                    PanelHeading::Text(info.name.clone()),
-                    (!info.exe.is_empty()).then(|| info.exe.clone()),
-                )
-            }
-            DetailsSubject::Segment(id) => match self.day.segment(id) {
-                Some(segment) => {
-                    let info = self.day.app(segment.app);
-                    (
-                        PanelHeading::Text(info.name.clone()),
-                        (!info.exe.is_empty()).then(|| info.exe.clone()),
-                    )
-                }
-                None => (PanelHeading::Intervals, None),
-            },
-            DetailsSubject::MainBlock(_) => (PanelHeading::Intervals, None),
-            DetailsSubject::Document(id) => match self.day.live_document(id) {
-                Some(doc) => {
-                    let heading = match &doc.label {
-                        RankLabel::Visible(name) => PanelHeading::Text(name.clone()),
-                        RankLabel::HiddenDocument
-                        | RankLabel::BrowserInternal
-                        | RankLabel::LocalFile => PanelHeading::HiddenDocument,
-                    };
-                    let mut parts = Vec::new();
-                    if let Some(project) = &doc.project {
-                        parts.push(project.as_str());
-                    }
-                    if let Some(profile) = &doc.profile {
-                        parts.push(profile.as_str());
-                    }
-                    if let Some(app_name) = &doc.app_name {
-                        parts.push(app_name.as_str());
-                    }
-                    if let Some(app_exe) = &doc.app_exe
-                        && doc.app_name.as_deref() != Some(app_exe.as_str())
-                    {
-                        parts.push(app_exe.as_str());
-                    }
-                    let subtitle = (!parts.is_empty()).then(|| parts.join(" · "));
-                    (heading, subtitle)
-                }
-                None => (PanelHeading::HiddenDocument, None),
-            },
-        };
-        let color = match subject {
-            DetailsSubject::Segment(id) => self
-                .day
-                .segment(id)
-                .map(|segment| self.day.category(segment.category).color),
-            DetailsSubject::App(_) | DetailsSubject::MainBlock(_) | DetailsSubject::Document(_) => {
-                None
-            }
-        };
-        let intent = request.clone();
-        self.details = Some(OpenDetails {
-            subject,
-            content: PanelContent::Live(LivePanel {
-                request,
-                heading,
-                subtitle,
-                color,
-                phase: DetailPhase::Loading(LoadProgress::Waiting),
-            }),
-        });
-        Some(intent)
-    }
-
-    pub(in crate::app::shell) fn apply_detail_loading(
-        &mut self,
-        generation: DetailGeneration,
-    ) -> bool {
-        if let Some(OpenDetails {
-            content: PanelContent::Live(panel),
-            ..
-        }) = &mut self.details
-        {
-            panel
-                .phase
-                .apply_loading(self.detail_generation, generation)
-                == DetailUpdate::Applied
-        } else {
-            false
-        }
-    }
-
-    pub(in crate::app::shell) fn apply_detail_progress(
-        &mut self,
-        generation: DetailGeneration,
-        progress: QueryProgress,
-    ) -> bool {
-        let Some(OpenDetails {
-            content: PanelContent::Live(panel),
-            ..
-        }) = &mut self.details
-        else {
-            return false;
-        };
-        panel.apply_progress(self.detail_generation, generation, progress) == DetailUpdate::Applied
-    }
-
-    pub(in crate::app::shell) fn apply_detail_loaded(
-        &mut self,
-        generation: DetailGeneration,
-        result: Result<DetailData, LoadDataError>,
-    ) -> bool {
-        let Some(OpenDetails {
-            content: PanelContent::Live(panel),
-            ..
-        }) = &mut self.details
-        else {
-            return false;
-        };
-        panel.apply_loaded(self.detail_generation, generation, result) == DetailUpdate::Applied
-    }
-
-    pub(in crate::app::shell) fn ensure_annotation_day_context(&mut self) {
-        if self.annotations.day_context().is_none() {
-            let context = self.day.live_time_context();
-            let _ = self
-                .annotations
-                .set_day_context(context, crate::model::PageVisibility::Hidden);
-        }
-    }
-
-    pub(in crate::app::shell) fn open_create_annotation_range(
-        &mut self,
-        range: UtcRange,
-        category: Option<wire::Uuid>,
-    ) {
-        self.ensure_annotation_day_context();
-        self.annotations.open_create(range, category);
-    }
-
-    pub(in crate::app::shell) fn open_create_annotation_default(&mut self) {
-        self.ensure_annotation_day_context();
-        self.annotations.open_create_default();
     }
 
     pub(in crate::app::shell) fn ranking_rows(&self) -> &[RankRow] {
@@ -260,69 +57,12 @@ impl TodayState {
 }
 
 impl TodayState {
-    /// Today's two tabs retain the same selection and draft until the panel closes.
-    pub(in crate::app::shell) fn cancel_panel(
-        &mut self,
-        current: Option<crate::app::shell::side_panel::SidePanel>,
-        next: Option<crate::app::shell::side_panel::SidePanel>,
-    ) -> bool {
-        use crate::app::shell::side_panel::SidePanel;
-        if current == next
-            || matches!(
-                (current, next),
-                (Some(SidePanel::Details), Some(SidePanel::Annotation))
-                    | (Some(SidePanel::Annotation), Some(SidePanel::Details))
-            )
-        {
-            return true;
-        }
-        if current == Some(SidePanel::Annotation)
-            && self.annotations.mutating() == crate::model::MutationActivity::Busy
-        {
-            return false;
-        }
-        if matches!(current, Some(SidePanel::Details | SidePanel::Annotation)) {
-            self.timeline.dismiss_segment_menu();
-            self.details = None;
-            self.annotations.close_draft();
-        }
-        true
+    pub(in crate::app::shell) fn has_details(&self) -> bool {
+        self.panels.has_details()
     }
-}
 
-impl TodayState {
     pub(in crate::app::shell) fn date(&self) -> quartz_schema::topic::LocalDate {
         self.day.date()
-    }
-    pub(in crate::app::shell) fn has_details(&self) -> bool {
-        self.details.is_some()
-    }
-}
-
-impl TodayState {
-    pub(super) fn selected_classification_domain(&self) -> Option<&str> {
-        let DetailsSubject::Segment(id) = self.details.as_ref()?.subject else {
-            return None;
-        };
-        self.day
-            .segment(id)?
-            .domain
-            .as_deref()
-            .and_then(real_domain)
-    }
-}
-
-impl TodayState {
-    pub(in crate::app::shell) fn selected_segment_utc_range(&self) -> Option<UtcRange> {
-        let details = self.details.as_ref()?;
-        match &details.content {
-            PanelContent::Live(panel) => match &panel.request.target {
-                DetailTarget::Segment { range, .. } => Some(*range),
-                DetailTarget::App(_) | DetailTarget::Document { .. } => None,
-            },
-            #[cfg(any(test, feature = "preview"))]
-            PanelContent::Fixture(_) => None,
-        }
     }
 }
 
@@ -335,18 +75,27 @@ impl TodayState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::shell::{Hover, HoverTarget, pages::today::timeline::SegmentContextMenu};
     use crate::{
-        app::shell::{pages::today::timeline::tests::today, side_panel::SidePanel},
+        app::shell::{
+            Hover, HoverTarget, OpenDetails, PanelContent,
+            pages::today::{
+                live_details::{DetailPhase, LivePanel, PanelHeading},
+                timeline::{SegmentContextMenu, tests::today},
+            },
+            side_panel::SidePanel,
+        },
+        link::{DetailRequest, LoadDataError, UtcRange},
         model::{
-            AnnotationEditorEffect, DayTimeContext, MutationActivity, PageVisibility, SegmentId,
+            AnnotationEditorEffect, DayTimeContext, DetailsSubject, LoadProgress, MutationActivity,
+            PageVisibility, SegmentId,
         },
     };
+    use quartz_schema as wire;
 
     #[test]
     fn annotation_count_reads_the_loaded_list() {
         let mut page = today();
-        assert_eq!(page.today_annotation_count(), 0);
+        assert_eq!(page.panels.today_annotation_count(), 0);
         let date = page.day.date();
         let start = date
             .at(0, 0, 0, 0)
@@ -363,15 +112,16 @@ mod tests {
             zone: jiff::tz::TimeZone::UTC,
         };
         let _ = page
+            .panels
             .annotations
             .set_day_context(Some(context), PageVisibility::Hidden);
         let AnnotationEditorEffect::Query {
             date, generation, ..
-        } = page.annotations.load_if_needed()
+        } = page.panels.annotations.load_if_needed()
         else {
             panic!("unloaded annotation list emits query");
         };
-        page.annotations.apply_loaded(
+        page.panels.annotations.apply_loaded(
             generation,
             date,
             Ok(wire::annotations::QueryAnnotationsResponse {
@@ -395,7 +145,7 @@ mod tests {
                 truncated: false,
             }),
         );
-        assert_eq!(page.today_annotation_count(), 1);
+        assert_eq!(page.panels.today_annotation_count(), 1);
     }
 
     #[test]
@@ -444,23 +194,34 @@ mod tests {
     pub(super) fn today_tabs_retain_selection_and_draft_until_the_panel_closes() {
         let mut page = today();
         let subject = DetailsSubject::Segment(SegmentId::new(1));
-        page.details = crate::app::shell::open_details(&page.day, subject);
-        assert!(page.details.is_some());
-        page.annotations.open_create(
+        page.panels.details = crate::app::shell::open_details(&page.day, subject);
+        assert!(page.panels.details.is_some());
+        page.panels.annotations.open_create(
             UtcRange {
                 start: 0,
                 end: 60_000,
             },
             None,
         );
-        assert!(page.cancel_panel(Some(SidePanel::Details), Some(SidePanel::Annotation)));
-        assert_eq!(page.details_subject(), Some(subject));
-        assert!(page.annotations.draft().is_some());
-        assert!(page.cancel_panel(Some(SidePanel::Annotation), Some(SidePanel::Details)));
-        assert!(page.annotations.draft().is_some());
-        assert!(page.cancel_panel(Some(SidePanel::Details), None));
-        assert!(page.details.is_none());
-        assert!(page.annotations.draft().is_none());
+        assert!(page.panels.cancel_panel(
+            &mut page.timeline,
+            Some(SidePanel::Details),
+            Some(SidePanel::Annotation)
+        ));
+        assert_eq!(page.panels.details_subject(&page.day), Some(subject));
+        assert!(page.panels.annotations.draft().is_some());
+        assert!(page.panels.cancel_panel(
+            &mut page.timeline,
+            Some(SidePanel::Annotation),
+            Some(SidePanel::Details)
+        ));
+        assert!(page.panels.annotations.draft().is_some());
+        assert!(
+            page.panels
+                .cancel_panel(&mut page.timeline, Some(SidePanel::Details), None)
+        );
+        assert!(page.panels.details.is_none());
+        assert!(page.panels.annotations.draft().is_none());
     }
 
     #[test]
@@ -482,20 +243,23 @@ mod tests {
             zone: jiff::tz::TimeZone::UTC,
         };
         let _ = page
+            .panels
             .annotations
             .set_day_context(Some(context), PageVisibility::Hidden);
-        page.annotations.open_create(
+        page.panels.annotations.open_create(
             UtcRange {
                 start,
                 end: start + 60_000,
             },
             None,
         );
-        page.annotations
+        page.panels
+            .annotations
             .set_kind(wire::annotations::AnnotationKind::Note);
-        page.annotations.set_label_input("Note".into());
+        page.panels.annotations.set_label_input("Note".into());
         assert!(matches!(
-            page.annotations
+            page.panels
+                .annotations
                 .submit(|| Some(wire::annotations::AnnotationId(
                     "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
                         .parse()
@@ -503,26 +267,34 @@ mod tests {
                 ))),
             AnnotationEditorEffect::Create { .. }
         ));
-        assert_eq!(page.annotations.mutating(), MutationActivity::Busy);
+        assert_eq!(page.panels.annotations.mutating(), MutationActivity::Busy);
         for next in [
             None,
             Some(SidePanel::Adjudication),
             Some(SidePanel::CategoryEditor),
         ] {
-            assert!(!page.cancel_panel(Some(SidePanel::Annotation), next));
-            assert!(page.annotations.draft().is_some());
+            assert!(!page.panels.cancel_panel(
+                &mut page.timeline,
+                Some(SidePanel::Annotation),
+                next
+            ));
+            assert!(page.panels.annotations.draft().is_some());
         }
-        assert!(page.cancel_panel(Some(SidePanel::Annotation), Some(SidePanel::Details)));
-        assert!(page.annotations.draft().is_some());
+        assert!(page.panels.cancel_panel(
+            &mut page.timeline,
+            Some(SidePanel::Annotation),
+            Some(SidePanel::Details)
+        ));
+        assert!(page.panels.annotations.draft().is_some());
     }
 
     #[test]
     pub(super) fn clearing_the_panel_ignores_late_detail_responses() {
         let mut page = today();
-        let stale_generation = page.detail_generation;
+        let stale_generation = page.panels.detail_generation;
         let generation = stale_generation.next();
-        page.detail_generation = generation;
-        page.details = Some(OpenDetails {
+        page.panels.detail_generation = generation;
+        page.panels.details = Some(OpenDetails {
             subject: DetailsSubject::Segment(SegmentId::new(1)),
             content: PanelContent::Live(LivePanel {
                 request: DetailRequest {
@@ -535,12 +307,23 @@ mod tests {
                 phase: DetailPhase::Loading(LoadProgress::Waiting),
             }),
         });
-        assert!(!page.apply_detail_loading(stale_generation));
-        assert!(!page.apply_detail_loaded(stale_generation, Err(LoadDataError::InvalidData)));
-        assert!(page.details.is_some());
-        assert!(page.cancel_panel(Some(SidePanel::Details), None));
-        assert!(!page.apply_detail_loading(generation));
-        assert!(!page.apply_detail_loaded(generation, Err(LoadDataError::InvalidData)));
-        assert!(page.details.is_none());
+        assert!(!page.panels.apply_detail_loading(stale_generation));
+        assert!(
+            !page
+                .panels
+                .apply_detail_loaded(stale_generation, Err(LoadDataError::InvalidData))
+        );
+        assert!(page.panels.details.is_some());
+        assert!(
+            page.panels
+                .cancel_panel(&mut page.timeline, Some(SidePanel::Details), None)
+        );
+        assert!(!page.panels.apply_detail_loading(generation));
+        assert!(
+            !page
+                .panels
+                .apply_detail_loaded(generation, Err(LoadDataError::InvalidData))
+        );
+        assert!(page.panels.details.is_none());
     }
 }

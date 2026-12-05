@@ -175,19 +175,20 @@ impl AppShell {
         let page = self.today_page().read(cx);
         QueryGenerations {
             day: page
+                .data
                 .live
                 .as_ref()
                 .map_or_else(Default::default, |live| live.generation),
-            details: page.state.detail_generation,
+            details: page.state.panels.detail_generation,
         }
     }
     pub(crate) fn resume_queries(&mut self, previous: QueryGenerations, cx: &mut Context<Self>) {
         let next = previous.next();
         self.today_page().update(cx, |page, _| {
-            if let Some(live) = &mut page.live {
+            if let Some(live) = &mut page.data.live {
                 live.generation = next.day;
             }
-            page.state.detail_generation = next.details;
+            page.state.panels.detail_generation = next.details;
         });
     }
     pub(crate) fn day_loading(&mut self, generation: DayGeneration, cx: &mut Context<Self>) {

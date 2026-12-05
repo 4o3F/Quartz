@@ -47,7 +47,7 @@ impl TodayScreen {
         let category = self.state.day.category(details.category).color;
         let body = ui
             .panel_content("details-scroll")
-            .track_scroll(&self.state.details_scroll)
+            .track_scroll(&self.state.panels.details_scroll)
             .child(self.section(
                 ui,
                 Msg::DetailsWeek,

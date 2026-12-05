@@ -123,7 +123,7 @@ impl crate::app::shell::pages::today::TodayScreen {
             );
             cx.notify();
         });
-        self.state.details = Some(fixture_selected_segment_details(&self.state.day));
+        self.state.panels.details = Some(fixture_selected_segment_details(&self.state.day));
 
         let ctx = self
             .state
@@ -133,15 +133,16 @@ impl crate::app::shell::pages::today::TodayScreen {
         let day_start = ctx.bounds.start;
         let _ = self
             .state
+            .panels
             .annotations
             .set_day_context(Some(ctx), crate::model::PageVisibility::Hidden);
         let AnnotationEditorEffect::Query {
             date, generation, ..
-        } = self.state.annotations.load_if_needed()
+        } = self.state.panels.annotations.load_if_needed()
         else {
             unreachable!("opening annotations panel emits Query");
         };
-        self.state.annotations.apply_loaded(
+        self.state.panels.annotations.apply_loaded(
             generation,
             date,
             Ok({
@@ -168,7 +169,7 @@ impl crate::app::shell::pages::today::TodayScreen {
         );
 
         if open_create_error {
-            self.state.annotations.open_create(
+            self.state.panels.annotations.open_create(
                 UtcRange {
                     start: day_start + 15 * HOUR_MS + 12 * MINUTE_MS,
                     end: day_start + 15 * HOUR_MS + 32 * MINUTE_MS,
@@ -176,14 +177,18 @@ impl crate::app::shell::pages::today::TodayScreen {
                 Some(parse_uuid(CAT_LEARN_UUID)),
             );
             self.state
+                .panels
                 .annotations
                 .set_kind(wire::annotations::AnnotationKind::OfflineActivity);
-            self.state.annotations.set_label_input(
+            self.state.panels.annotations.set_label_input(
                 shell_formatter.text(crate::format::preview::Msg::PreviewAnnotationReading.into()),
             );
-            self.state.annotations.set_end_input("15:05".to_owned());
-            let _ = self.state.annotations.submit(|| None);
-            self.state.annotations.mark_inputs_dirty();
+            self.state
+                .panels
+                .annotations
+                .set_end_input("15:05".to_owned());
+            let _ = self.state.panels.annotations.submit(|| None);
+            self.state.panels.annotations.mark_inputs_dirty();
         }
     }
 
@@ -200,11 +205,11 @@ impl crate::app::shell::pages::today::TodayScreen {
             store.load_preview(categories, cx);
             cx.notify();
         });
-        let _ = self.state.annotations.set_day_context(
+        let _ = self.state.panels.annotations.set_day_context(
             self.state.day.live_time_context(),
             crate::model::PageVisibility::Hidden,
         );
-        self.state.details = None;
+        self.state.panels.details = None;
 
         let segment = self
             .state
@@ -321,7 +326,7 @@ impl TodayScreen {
                 .day
                 .set_preview_overview(overview.summary, overview.categories);
         }
-        if self.state.annotations.list().is_none() {
+        if self.state.panels.annotations.list().is_none() {
             let annotation_date = self.state.day.date();
             let day_start = annotation_date
                 .at(0, 0, 0, 0)
@@ -339,13 +344,14 @@ impl TodayScreen {
             };
             let _ = self
                 .state
+                .panels
                 .annotations
                 .set_day_context(Some(context), crate::model::PageVisibility::Hidden);
             if let AnnotationEditorEffect::Query {
                 date, generation, ..
-            } = self.state.annotations.load_if_needed()
+            } = self.state.panels.annotations.load_if_needed()
             {
-                self.state.annotations.apply_loaded(
+                self.state.panels.annotations.apply_loaded(
                     generation,
                     date,
                     Ok(fixture_annotations_response(day_start)),
@@ -353,7 +359,7 @@ impl TodayScreen {
             }
         }
         self.preview_scroll = preview_scroll;
-        self.live = Some(crate::app::shell::live::LivePage {
+        self.data.live = Some(crate::app::shell::live::LivePage {
             link: None,
             generation: Default::default(),
             request: None,
