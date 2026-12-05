@@ -37,6 +37,7 @@ use crate::{
         EditorLoadState, LeaveConfirmation, LeaveDecision, LeaveTarget, MutationActivity,
         PreviewState, ProgressUpdate, QueryProgress, RuleEditorEffect, RuleEditorMode,
         RuleEditorSession, RulesTab, SaveOutcome, ValidateRuleSetKeyError, ValidationState,
+        rule_editor::{CategoryChoice, CategoryProblem, category_choices, category_problem},
         valid_parents_for_kind,
     },
     request::{LoadDataError, LoadDataErrorCode},
@@ -440,13 +441,10 @@ impl RuleEditorPanel {
         cx: &mut Context<RulesScreen>,
     ) {
         let shell_page = view.context.nav.read(cx).page;
-        let shell_formatter = view.context.env.read(cx).formatter;
         let shell_text_scale = view.context.env.read(cx).text_scale;
 
         use gpui_kit::{
-            base::input::{
-                Diagnostic, GutterDecoration, Position, RangeDecoration, RangeDecorationStyle,
-            },
+            base::input::{GutterDecoration, RangeDecoration, RangeDecorationStyle},
             component::ActiveTheme as _,
         };
         let diagnostics = self
@@ -489,11 +487,9 @@ impl RuleEditorPanel {
         let Some(editor) = self.text_input.state.clone() else {
             return;
         };
-        let formatter = shell_formatter;
+        // Errors are marked by the line fill and gutter only; the list below the editor carries
+        // the messages, so no hover popover covers the text.
         let (gutter, ranges) = editor.update(cx, |state, cx| {
-            if let Some(marks) = state.diagnostics_mut() {
-                marks.clear();
-            }
             let text = state.value().to_string();
             let mut gutter = Vec::new();
             let mut ranges = Vec::new();
@@ -518,20 +514,6 @@ impl RuleEditorPanel {
                     );
                 }
                 first_line = Some(first_line.map_or(line, |first: usize| first.min(line)));
-                if let (Ok(row), Ok(column)) = (
-                    u32::try_from(line),
-                    u32::try_from(location.column.saturating_sub(1)),
-                ) && let Some(marks) = state.diagnostics_mut()
-                {
-                    marks.push(
-                        Diagnostic::new(
-                            Position::new(row, column)
-                                ..Position::new(row, column.saturating_add(10)),
-                            formatter.rule_diagnostic_message(&diagnostic),
-                        )
-                        .with_code(diagnostic.code),
-                    );
-                }
             }
             if let Some(line) = first_line {
                 let row_height = state
@@ -726,6 +708,8 @@ impl RuleEditorPanel {
                 diagnostics,
                 truncated,
             } => {
+                let references = category_references(view, cx);
+                let text = self.model.session().map_or("", RuleEditorSession::text);
                 let details: Vec<_> = diagnostics
                     .iter()
                     .map(|diagnostic| {
@@ -744,7 +728,15 @@ impl RuleEditorPanel {
                             .unwrap_or_default();
                         (
                             format!("{} · {} · {}", diagnostic.code, location, diagnostic.path),
-                            shell_formatter.rule_diagnostic_message(diagnostic),
+                            references
+                                .as_ref()
+                                .and_then(|(items, choices)| {
+                                    category_problem(text, diagnostic, items, choices)
+                                })
+                                .map_or_else(
+                                    || shell_formatter.rule_diagnostic_message(diagnostic),
+                                    |problem| category_problem_message(shell_formatter, &problem),
+                                ),
                         )
                     })
                     .collect();
@@ -949,6 +941,46 @@ impl RuleEditorPanel {
 
 pub(in crate::app::shell) fn ms_to_duration(millis: i64) -> Duration {
     Duration::from_millis(u64::try_from(millis.max(0)).unwrap_or(0))
+}
+
+/// Active categories and their copyable rule references, once the category catalog has loaded.
+fn category_references(
+    view: &RuleEditorView<'_>,
+    cx: &gpui_kit::App,
+) -> Option<(Vec<crate::model::CategoryItem>, Vec<CategoryChoice>)> {
+    use crate::format::categories::CategoryFormat as _;
+    let formatter = view.context.env.read(cx).formatter;
+    let crate::model::LoadState::Ready(catalog) =
+        view.categories.read(cx).model().categories_state()
+    else {
+        return None;
+    };
+    let items: Vec<_> = catalog.active_items().into_iter().cloned().collect();
+    let choices = category_choices(&items, |item| formatter.category_name(&item.display_name));
+    Some((items, choices))
+}
+
+/// Explains an unresolved `category` reference with the value the author wrote.
+fn category_problem_message(
+    formatter: crate::format::Formatter,
+    problem: &CategoryProblem,
+) -> String {
+    match problem {
+        CategoryProblem::Missing {
+            value,
+            suggestion: Some(suggestion),
+        } => formatter.text_with(
+            Msg::RulesDiagCategorySuggestion,
+            &[Arg::Value.with(value), Arg::Name.with(suggestion)],
+        ),
+        CategoryProblem::Missing {
+            value,
+            suggestion: None,
+        } => formatter.text_with(Msg::RulesDiagCategoryMissing, &[Arg::Value.with(value)]),
+        CategoryProblem::Ambiguous { value } => {
+            formatter.text_with(Msg::RulesDiagCategoryAmbiguous, &[Arg::Value.with(value)])
+        }
+    }
 }
 
 #[cfg(test)]

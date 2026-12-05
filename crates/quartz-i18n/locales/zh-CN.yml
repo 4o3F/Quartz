@@ -764,6 +764,14 @@ rules.diag.regex:
   zh-CN: "正则表达式无法编译、超出大小限制，或使用了不支持的语法。"
 rules.diag.ref:
   zh-CN: "引用的分类不存在，或分类显示名称存在歧义。"
+rules.diag.category_missing:
+  zh-CN: "类别“%{value}”不存在。内置类别写 builtin:键名（如 builtin:development），自定义类别写它的名称；可点击上方“可用类别”复制写法。"
+rules.diag.category_suggestion:
+  zh-CN: "类别“%{value}”不存在，应写成“%{name}”。"
+rules.diag.category_ambiguous:
+  zh-CN: "有多个类别名为“%{value}”，请改用 UUID；可点击上方“可用类别”复制。"
+rules.editor.category_references:
+  zh-CN: "可用类别（点击复制 category 的写法）"
 rules.diag.dup:
   zh-CN: "同一规则集内存在重复的规则 id。"
 rules.diag.unknown:

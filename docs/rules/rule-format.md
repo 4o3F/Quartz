@@ -185,7 +185,7 @@ when = [
 [[rule]]
 id = "dev-vscode"
 label = "VS Code 算开发"
-category = "开发"                  # 分类名称，或 builtin:<键>；分类必须已存在
+category = "builtin:development"  # builtin:<键>，或自定义分类的名称；分类必须已存在
 priority = 50                      # 0–1000，默认 50
 match = "all"
 when = [{ field = "app.exe_name", op = "equals", value = "code.exe" }]
@@ -194,6 +194,8 @@ when = [{ field = "app.exe_name", op = "equals", value = "code.exe" }]
 分类引用也可使用分类 UUID，导入时将名称或内置键解析成 UUID 并保存。UUID 与 `builtin:` 引用从独立的标识目录解析；显示名称必须唯一，否则返回 `E-RULE-REF`，应改用 UUID 或内置键。创建或改名时，分类名称不能使用 UUID 格式或 `builtin:` 命名空间。已有数据库中的此类名称保留显示并允许改名，解析时始终按稳定标识处理；不存在的稳定标识返回引用错误。第一条匹配规则引用的分类在查询时已归档或被删除，结果为未分类，诊断保留规则 ID 和分类 UUID。
 
 内置分类的键：`builtin:development`（开发）、`builtin:learning`（学习）、`builtin:communication`（沟通）、`builtin:entertainment`（娱乐）、`builtin:system`（系统与工具）。未分类不需要规则。
+
+内置分类未改名时没有存储的名称，界面显示的“开发”等是翻译文本，不能作为引用，必须写 `builtin:<键>`；改名后的内置分类可用新名称，也可继续用 `builtin:<键>`。规则编辑器在分类规则的文本框下方列出全部可用分类及其写法，点击即可复制；写错时，校验信息会给出写入的值，并在能识别时提示正确写法（例如把“开发”或 `development` 提示为 `builtin:development`）。
 
 ### 3.2 文档提取规则 `extraction`
 

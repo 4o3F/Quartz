@@ -326,6 +326,15 @@ impl RuleEditorPanel {
                     .bg(palette.accent_fill),
             );
 
+        let kind = match &session.mode {
+            RuleEditorMode::EditExisting { kind, .. } | RuleEditorMode::CreateNew { kind, .. } => {
+                *kind
+            }
+        };
+        let category_section =
+            matches!(kind, quartz_schema::rules::AuthoredRuleKind::Classification)
+                .then(|| Self::render_category_references(view, ui, cx))
+                .flatten();
         let validation_section = self.render_validation_state(view, ui, &session.validation, cx);
         let action_bar = self.render_editor_action_bar(view, ui, session, cx);
         let preview_section =
@@ -337,9 +346,54 @@ impl RuleEditorPanel {
             .gap(space.m)
             .children(create_fields)
             .child(text_control)
+            .children(category_section)
             .child(validation_section)
             .children(preview_section)
             .child(action_bar)
+    }
+
+    /// Chips for every active category with the reference to write in `category = "…"`; clicking
+    /// one copies the reference.
+    fn render_category_references(
+        view: &RuleEditorView<'_>,
+        ui: &Widgets<'_>,
+        cx: &Context<RulesScreen>,
+    ) -> Option<Div> {
+        let shell_formatter = view.context.env.read(cx).formatter;
+        let (_, choices) = category_references(view, cx)?;
+        if choices.is_empty() {
+            return None;
+        }
+        let space = &ui.metrics.space;
+        let chips = choices.into_iter().enumerate().map(|(index, choice)| {
+            let text = if choice.label == choice.reference {
+                choice.label
+            } else {
+                format!("{} · {}", choice.label, choice.reference)
+            };
+            let reference = choice.reference;
+            ui.chip(crate::app::widgets::ChipTone::Outline, text)
+                .id(("rule-category-reference", index))
+                .font(ui.mono_font())
+                .cursor_pointer()
+                .hover(ui.subtle_hover())
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(reference.clone()));
+                })
+        });
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(space.xs)
+                .child(
+                    div()
+                        .ramp(ui, Ramp::Caption)
+                        .text_color(ui.palette.text_secondary)
+                        .child(shell_formatter.text(Msg::RulesEditorCategoryReferences)),
+                )
+                .child(div().flex().flex_wrap().gap(space.xs).children(chips)),
+        )
     }
 
     #[expect(

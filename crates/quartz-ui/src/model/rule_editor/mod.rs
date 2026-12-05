@@ -23,10 +23,14 @@ use crate::{
 pub(crate) const VALIDATE_DEBOUNCE_DELAY: Duration = Duration::from_millis(400);
 
 mod buffer;
+mod category_ref;
 mod template;
 
 use buffer::RuleBuffer;
 pub(crate) use buffer::RuleEditorSession;
+pub(crate) use category_ref::{
+    CategoryChoice, CategoryProblem, category_choices, category_problem,
+};
 pub(crate) use template::*;
 
 crate::model::generation::define_generation! {
