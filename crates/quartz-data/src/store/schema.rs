@@ -219,6 +219,7 @@ diesel::table! {
         ref_event_id -> Nullable<BigInt>,
         logical_date -> Nullable<Text>,
         payload -> Text,
+        evidence_deleted -> Integer,
     }
 }
 

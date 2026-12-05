@@ -154,8 +154,8 @@ struct EventRow {
     #[diesel(sql_type = Integer)]
     #[diesel(deserialize_as = SqlCode<ProtocolEventKind>)]
     kind: ProtocolEventKind,
-    #[diesel(sql_type = Text)]
-    payload: String,
+    #[diesel(sql_type = Integer)]
+    evidence_deleted: i32,
 }
 #[derive(diesel::QueryableByName)]
 struct FactRow {
@@ -234,7 +234,7 @@ impl SelfregRead<'_> {
         let rows = diesel::sql_query(
             "WITH inputs AS (SELECT CAST(key AS INTEGER) AS item, value FROM json_each(?)),
             deleted AS (
-                SELECT p.item, MAX(CASE WHEN json_type(e.payload, '$.evidence_deleted') = 'true' THEN 1 ELSE 0 END) AS deleted
+                SELECT p.item, COALESCE(MAX(e.evidence_deleted), 0) AS deleted
                 FROM inputs p LEFT JOIN protocol_events e ON e.request_uuid = json_extract(p.value, '$.request') GROUP BY p.item
             ), counts AS (
                 SELECT p.item, COUNT(i.id) AS count FROM inputs p
@@ -293,7 +293,7 @@ impl SelfregRead<'_> {
         let inputs = serde_json::to_string(&descriptors)?;
         let objects = serde_json::to_string(&objects)?;
         let events = diesel::sql_query(
-            "SELECT o.uuid AS object, e.id, e.request_uuid AS request, e.kind, e.payload
+            "SELECT o.uuid AS object, e.id, e.request_uuid AS request, e.kind, e.evidence_deleted
             FROM protocol_events e
             JOIN protocol_objects o ON o.id = e.object_id
             WHERE e.id IN (
@@ -353,11 +353,7 @@ impl SelfregRead<'_> {
         let mut suspects = BTreeMap::new();
         let mut deleted = std::collections::BTreeSet::new();
         for e in events {
-            if serde_json::from_str::<serde_json::Value>(&e.payload)?
-                .get("evidence_deleted")
-                .and_then(|v| v.as_bool())
-                == Some(true)
-            {
+            if e.evidence_deleted != 0 {
                 deleted.insert(e.request.clone());
             }
             let object: ObjectId = e.object.parse().map_err(|_| Error::InvalidRecord)?;
@@ -579,7 +575,7 @@ mod tests {
     fn selfreg_batch_summaries_match_existing_evidence_and_redaction_rules() {
         let mut connection = SqliteConnection::establish(":memory:").expect("memory database");
         connection.batch_execute("CREATE TABLE protocol_objects (id INTEGER PRIMARY KEY, uuid TEXT);
-            CREATE TABLE protocol_events (id INTEGER PRIMARY KEY, object_id INTEGER, request_uuid TEXT, kind INTEGER, payload TEXT);
+            CREATE TABLE protocol_events (id INTEGER PRIMARY KEY, object_id INTEGER, request_uuid TEXT, kind INTEGER, payload TEXT, evidence_deleted INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE applications (id INTEGER PRIMARY KEY, display_name TEXT);
             CREATE TABLE titles (id INTEGER PRIMARY KEY, text TEXT);
             CREATE TABLE intervals (id INTEGER PRIMARY KEY, app_id INTEGER, title_id INTEGER, start_utc_ms INTEGER, end_utc_ms INTEGER, confirmed_utc_ms INTEGER);
@@ -651,13 +647,8 @@ mod tests {
             let request: RequestId = format!("10000000-0000-0000-0000-{:012x}", index + 1)
                 .parse()
                 .expect("request");
-            let payload = if index == 6 {
-                r#"{"evidence_deleted":true}"#
-            } else {
-                "{}"
-            };
-            diesel::sql_query("INSERT INTO protocol_events (object_id, request_uuid, kind, payload) VALUES (1, ?, ?, ?)")
-                .bind::<Text, _>(request.as_str()).bind::<Integer, _>(i32::from(ProtocolEventKind::ViolationSuspected)).bind::<Text, _>(payload).execute(&mut connection).expect("suspect");
+            diesel::sql_query("INSERT INTO protocol_events (object_id, request_uuid, kind, payload, evidence_deleted) VALUES (1, ?, ?, '{}', ?)")
+                .bind::<Text, _>(request.as_str()).bind::<Integer, _>(i32::from(ProtocolEventKind::ViolationSuspected)).bind::<Integer, _>(i32::from(index == 6)).execute(&mut connection).expect("suspect");
             pending.push(ctdp::PendingViolation {
                 id: ctdp::SuspectId::new(request.clone()),
                 generation: 0,
@@ -702,6 +693,10 @@ mod tests {
         }
         .evidence_availability(&evidence_inputs)
         .expect("history availability");
+        assert_eq!(
+            history_availability,
+            [true, true, true, true, true, false, false]
+        );
         for (p, history_available) in pending.iter().zip(history_availability) {
             let view = &batch.pending[&(object.clone(), p.metadata.request_uuid.clone())];
             assert_eq!(

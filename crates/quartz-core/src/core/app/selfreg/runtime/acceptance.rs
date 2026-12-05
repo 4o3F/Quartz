@@ -889,6 +889,12 @@ fn deleting_or_clipping_evidence_keeps_judgments_and_marks_ipc_evidence_deleted(
         h.monitor_report(1);
         let before = h.service.snapshot().expect("snapshot");
         let events = count(&mut h.data.store, "protocol_events");
+        let payloads = h
+            .data
+            .store
+            .selfreg()
+            .test_texts("SELECT payload AS value FROM protocol_events ORDER BY id")
+            .expect("original payloads");
         h.data
             .store
             .delete_range(
@@ -899,6 +905,17 @@ fn deleting_or_clipping_evidence_keeps_judgments_and_marks_ipc_evidence_deleted(
                 UtcInstant::try_from(h.at + 86400000).expect("now"),
             )
             .expect("delete facts");
+        assert_eq!(
+            h.data
+                .store
+                .selfreg()
+                .test_texts(
+                    "SELECT payload AS value FROM protocol_events WHERE kind != 25 ORDER BY id"
+                )
+                .expect("retained payloads"),
+            payloads
+        );
+        assert_eq!(h.data.store.selfreg().test_scalar("SELECT count(*) AS count FROM protocol_events WHERE kind=14 AND evidence_deleted=1").expect("deleted flags"), 2);
         h.service
             .rebuild(&mut h.data.store.selfreg())
             .expect("rebuild");

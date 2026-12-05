@@ -80,12 +80,14 @@
 | 表 | 字段、关联与约束 |
 |---|---|
 | `protocol_objects` | `id` 主键，`uuid` 唯一，`kind`（1 主链、2 预约链、3 国策），`name/config/created_utc_ms`，`archived` 默认 0；可空 `parent_id` 引用本表，预约链归属主链，国策形成无环树 |
-| `protocol_events` | `id` 为 `INTEGER PRIMARY KEY AUTOINCREMENT`，`uuid` 唯一；`request_uuid` 引用请求表，`object_id` 引用对象表；`kind/at_utc_ms/created_utc_ms/source/payload`；可空 `external_source_id` 引用外部源、`ref_event_id` 引用本表，均 `ON DELETE SET NULL`；可空 `logical_date` 为固定格式日期文本 |
+| `protocol_events` | `id` 为 `INTEGER PRIMARY KEY AUTOINCREMENT`，`uuid` 唯一；`request_uuid` 引用请求表，`object_id` 引用对象表；`kind/at_utc_ms/created_utc_ms/source/payload/evidence_deleted`；可空 `external_source_id` 引用外部源、`ref_event_id` 引用本表，均 `ON DELETE SET NULL`；可空 `logical_date` 为固定格式日期文本 |
 | `protocol_requests` | `uuid` 主键，`request_hash/receipt/created_utc_ms`；可空 `external_source_id` 引用外部源，`ON DELETE SET NULL`；回执仅存结果标识、事件序号与状态版本，不复制证据、目标声明或判例正文 |
 | `external_sources` | `id` 主键，`uuid` 唯一（对外为 `source_id`），`name/secret_protected/key_generation/scopes/rate_limit/enabled/created_utc_ms`；`secret_protected` 为 Windows DPAPI（CurrentUser）加密密钥的 BLOB，仅删除后可空，删除时置 `NULL` 并停用；`key_generation` 从 1 递增，`enabled` 默认 1；可空 `rotated_utc_ms/last_seen_utc_ms/deleted_utc_ms`；作用域与速率配置为版本化 JSON |
 | `rule_sets` 增列 | 可空 `chain_generation`；kind 4 必填 `chain_id` 和非负代次，组合唯一且归属主链或预约链；其他 kind 的 `chain_generation` 为空，所有权在写入时校验 |
 
 `protocol_objects.config` 保存自定义标志、任务规格与可观测性、单元类型、分组元数与有限组级要求、合成目标；预约阶段与参数规则属于预约链配置。创建、修改与归档同时追加定义事件，历史回放使用事件中的配置快照，不依赖对象表当前值。
+
+`protocol_events.evidence_deleted` 为非空整数列，默认 0，并限制为 0 或 1；删除或裁剪证据时更新该列，读取证据时据此显示“已删除”。该标记独立于领域事件载荷，回放继续使用解码后的领域事件。迁移从旧载荷顶层的 `evidence_deleted` 布尔值回填标记，并移除该字段；载荷没有原始字节哈希链或签名校验。
 
 `protocol_events.source` 为来源枚举：用户、热键、托盘、CLI、监视器、外部源；外部信号记录获验证的源，源删除后保留来源类型。事件按 `id` 回放，不按可回拨的 UTC 排序。索引为 `(object_id,id)` 与 `(at_utc_ms,id)`；`policy_lit` 在 `logical_date` 上全局唯一，`policy_settled` 在 `(object_id,logical_date)` 上唯一，这两类事件的日期必填。闭集编码与 `enum_labels` 一同维护。
 

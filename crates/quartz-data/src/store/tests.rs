@@ -1001,6 +1001,7 @@ fn protocol_event(
         ref_event_id: None,
         logical_date: day.map(str::to_owned),
         payload: "{\"version\":1}".to_owned(),
+        evidence_deleted: 0,
     }
 }
 
@@ -1092,6 +1093,12 @@ fn selfreg_migration_preserves_existing_rule_sets_and_versions() {
         ))
     })
     .expect("policy group migration");
+    conn.transaction::<_, diesel::result::Error, _>(|conn| {
+        conn.batch_execute(include_str!(
+            "../../migrations/20261204000000_evidence_deleted/up.sql"
+        ))
+    })
+    .expect("evidence deletion migration");
     let rule = schema::rule_sets::table
         .select(rows::RuleSetsRow::as_select())
         .first::<rows::RuleSetsRow>(&mut conn)

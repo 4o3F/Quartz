@@ -289,7 +289,7 @@ mod tests {
     fn notification_facts_are_bounded_by_the_report_and_deleted_evidence_is_omitted() {
         let mut connection = SqliteConnection::establish(":memory:").expect("memory database");
         connection.batch_execute(
-            "CREATE TABLE protocol_events (request_uuid TEXT, payload TEXT);
+            "CREATE TABLE protocol_events (request_uuid TEXT, payload TEXT, evidence_deleted INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE intervals (id INTEGER PRIMARY KEY);
              CREATE TABLE domains (id INTEGER PRIMARY KEY, host TEXT);
              CREATE TABLE web_intervals (id INTEGER PRIMARY KEY, interval_id INTEGER, domain_id INTEGER, link_status INTEGER, start_utc_ms INTEGER, end_utc_ms INTEGER, confirmed_utc_ms INTEGER);
@@ -324,7 +324,7 @@ mod tests {
                 host: "bilibili.com".into()
             })
         );
-        connection.batch_execute("INSERT INTO protocol_events VALUES ('10000000-0000-0000-0000-000000000001', '{\"evidence_deleted\":true}');").expect("redaction");
+        connection.batch_execute("INSERT INTO protocol_events VALUES ('10000000-0000-0000-0000-000000000001', '{}', 1);").expect("redaction");
         assert_eq!(
             SelfregTx {
                 connection: &mut connection
@@ -356,7 +356,7 @@ mod tests {
     fn foreground_event_summary_uses_the_observed_application_or_title() {
         let mut connection = SqliteConnection::establish(":memory:").expect("memory database");
         connection.batch_execute(
-            "CREATE TABLE protocol_events (request_uuid TEXT, payload TEXT);
+            "CREATE TABLE protocol_events (request_uuid TEXT, payload TEXT, evidence_deleted INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE intervals (id INTEGER PRIMARY KEY, app_id INTEGER, title_id INTEGER, start_utc_ms INTEGER, end_utc_ms INTEGER, confirmed_utc_ms INTEGER);
              CREATE TABLE applications (id INTEGER PRIMARY KEY, display_name TEXT);
              CREATE TABLE titles (id INTEGER PRIMARY KEY, text TEXT);
@@ -412,7 +412,7 @@ mod tests {
     fn event_minute_uses_the_source_timestamp_when_delivery_is_delayed() {
         let mut connection = SqliteConnection::establish(":memory:").expect("memory database");
         connection
-            .batch_execute("CREATE TABLE protocol_events (request_uuid TEXT, payload TEXT);")
+            .batch_execute("CREATE TABLE protocol_events (request_uuid TEXT, payload TEXT, evidence_deleted INTEGER NOT NULL DEFAULT 0);")
             .expect("event metadata");
         let mut pending = pending();
         pending.evidence = Evidence::None;

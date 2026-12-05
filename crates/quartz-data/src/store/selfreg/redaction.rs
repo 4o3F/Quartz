@@ -297,6 +297,8 @@ pub(crate) fn redact_evidence(
 ) -> Result<(), Error> {
     use diesel::BoolExpressionMethods;
     let rows = protocol_events::table
+        .filter(protocol_events::kind.eq(SqlCode(ProtocolEventKind::ViolationSuspected)))
+        .filter(protocol_events::evidence_deleted.eq(0))
         .select(ProtocolEventsRow::as_select())
         .load::<ProtocolEventsRow>(connection)?;
     for row in rows {
@@ -337,10 +339,8 @@ pub(crate) fn redact_evidence(
             _ => false,
         };
         if overlaps {
-            let mut value: serde_json::Value = serde_json::from_str(&row.payload)?;
-            value["evidence_deleted"] = true.into();
             diesel::update(protocol_events::table.filter(protocol_events::id.eq(row.id)))
-                .set(protocol_events::payload.eq(serde_json::to_string(&value)?))
+                .set(protocol_events::evidence_deleted.eq(1))
                 .execute(connection)?;
         }
     }
@@ -352,15 +352,15 @@ pub(crate) fn evidence_available(
     request: &RequestId,
     evidence: &quartz_domain::selfreg::signal::Evidence,
 ) -> Result<bool, Error> {
-    for payload in protocol_events::table
-        .filter(protocol_events::request_uuid.eq(request.as_str()))
-        .select(protocol_events::payload)
-        .load::<String>(connection)?
-    {
-        let value: serde_json::Value = serde_json::from_str(&payload)?;
-        if value.get("evidence_deleted").and_then(|v| v.as_bool()) == Some(true) {
-            return Ok(false);
-        }
+    let deleted = diesel::select(diesel::dsl::exists(
+        protocol_events::table
+            .filter(protocol_events::request_uuid.eq(request.as_str()))
+            .filter(protocol_events::evidence_deleted.eq(1))
+            .select(protocol_events::evidence_deleted),
+    ))
+    .get_result::<bool>(connection)?;
+    if deleted {
+        return Ok(false);
     }
     evidence_exists(connection, evidence)
 }
@@ -374,6 +374,15 @@ pub(crate) fn redact_subject_evidence(
 ) -> Result<(), Error> {
     let mut affected = std::collections::BTreeMap::new();
     for row in protocol_events::table
+        .filter(
+            protocol_events::kind.eq_any(
+                [
+                    ProtocolEventKind::ViolationSuspected,
+                    ProtocolEventKind::EvidenceRecorded,
+                ]
+                .map(SqlCode),
+            ),
+        )
         .select(ProtocolEventsRow::as_select())
         .load::<ProtocolEventsRow>(connection)?
     {
@@ -392,10 +401,8 @@ pub(crate) fn redact_subject_evidence(
         {
             continue;
         }
-        let mut value: serde_json::Value = serde_json::from_str(&row.payload)?;
-        value["evidence_deleted"] = true.into();
         diesel::update(protocol_events::table.filter(protocol_events::id.eq(row.id)))
-            .set(protocol_events::payload.eq(serde_json::to_string(&value)?))
+            .set(protocol_events::evidence_deleted.eq(1))
             .execute(connection)?;
         affected.insert(
             event.metadata().object.clone(),

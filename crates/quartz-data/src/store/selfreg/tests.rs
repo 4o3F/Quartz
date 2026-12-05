@@ -423,3 +423,152 @@ fn enablement_overwrites_corrupt_values_and_publishes_the_repair() {
         Some(before + 1)
     );
 }
+
+#[test]
+fn evidence_deleted_migration_backfills_booleans_and_preserves_other_payloads() {
+    use crate::store::migrations::Migrations;
+    use diesel::{Connection, connection::SimpleConnection, migration::MigrationSource};
+    let mut conn = SqliteConnection::establish(":memory:").expect("legacy database");
+    conn.batch_execute("PRAGMA foreign_keys=ON;")
+        .expect("foreign keys");
+    let migrations = Migrations.migrations().expect("registered migrations");
+    for migration in migrations
+        .iter()
+        .filter(|m| m.name().version().to_string() != "20261204000000")
+    {
+        migration.run(&mut conn).expect("released migration");
+    }
+    conn.batch_execute("INSERT INTO protocol_objects(id,uuid,kind,name,config,created_utc_ms) VALUES(1,'00000000-0000-4000-8000-000000000001',1,'Chain','{\"version\":1}',0);
+        INSERT INTO protocol_requests(uuid,request_hash,receipt,created_utc_ms) VALUES('10000000-0000-4000-8000-000000000001','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{\"version\":1}',0);").expect("legacy parents");
+    let payloads = [
+        r#"{"version":1,"data":{"kept":true},"evidence_deleted":true}"#,
+        r#"{"version":1,"evidence_deleted":false}"#,
+        r#"{"version":1,"evidence_deleted":1}"#,
+        r#"{"version":1,"evidence_deleted":"true"}"#,
+        r#"{"version":1,"evidence_deleted":null}"#,
+        r#"{ "version": 1, "data": {"kept": true} }"#,
+    ];
+    for (index, payload) in payloads.iter().enumerate() {
+        diesel::sql_query("INSERT INTO protocol_events(uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,payload) VALUES(?,'10000000-0000-4000-8000-000000000001',1,14,0,0,5,?)")
+            .bind::<diesel::sql_types::Text, _>(format!("20000000-0000-4000-8000-{index:012x}"))
+            .bind::<diesel::sql_types::Text, _>(*payload)
+            .execute(&mut conn).expect("legacy event");
+    }
+    let migration = migrations
+        .iter()
+        .find(|m| m.name().version().to_string() == "20261204000000")
+        .expect("evidence migration");
+    migration.run(&mut conn).expect("backfill");
+    use crate::store::{rows::ProtocolEventsRow, schema::protocol_events};
+    use diesel::{QueryDsl, SelectableHelper};
+    let rows = protocol_events::table
+        .order(protocol_events::id)
+        .select(ProtocolEventsRow::as_select())
+        .load::<ProtocolEventsRow>(&mut conn)
+        .expect("migrated rows");
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(row.evidence_deleted, i32::from(index == 0));
+        let mut expected: serde_json::Value =
+            serde_json::from_str(payloads[index]).expect("legacy JSON");
+        expected
+            .as_object_mut()
+            .expect("object")
+            .remove("evidence_deleted");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&row.payload).expect("pure payload"),
+            expected
+        );
+    }
+    assert_eq!(
+        rows[5].payload, payloads[5],
+        "unmarked payload bytes are unchanged"
+    );
+    for invalid in ["2", "-1", "NULL"] {
+        assert!(
+            conn.batch_execute(&format!(
+                "UPDATE protocol_events SET evidence_deleted={invalid} WHERE id=1"
+            ))
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn evidence_redaction_sets_only_the_column_for_overlapping_evidence() {
+    use crate::store::{rows::ProtocolEventsRow, schema::protocol_events};
+    use diesel::{Connection, QueryDsl, SelectableHelper, connection::SimpleConnection};
+    use quartz_domain::{
+        facts::QueryRange,
+        selfreg::signal::{Evidence, FactId},
+    };
+    let mut conn = SqliteConnection::establish(":memory:").expect("database");
+    conn.batch_execute("CREATE TABLE protocol_events (id INTEGER PRIMARY KEY, uuid TEXT NOT NULL, request_uuid TEXT NOT NULL, object_id INTEGER NOT NULL, kind INTEGER NOT NULL, at_utc_ms INTEGER NOT NULL, created_utc_ms INTEGER NOT NULL, source INTEGER NOT NULL, external_source_id INTEGER, ref_event_id INTEGER, logical_date TEXT, payload TEXT NOT NULL, evidence_deleted INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE intervals (id INTEGER PRIMARY KEY, start_utc_ms INTEGER, end_utc_ms INTEGER);
+        CREATE TABLE availability_intervals (id INTEGER PRIMARY KEY, start_utc_ms INTEGER, end_utc_ms INTEGER);
+        INSERT INTO intervals VALUES (1,0,1000),(2,1000,NULL);
+        INSERT INTO availability_intervals VALUES (1,0,1000),(2,1000,NULL);").expect("facts");
+    let metadata: common::EventMetadata = serde_json::from_value(serde_json::json!({
+        "object": "00000000-0000-4000-8000-000000000001",
+        "context": {"at": 2000, "logical_day": {"date": "1970-01-01", "start": 0, "end": 86400000}},
+        "request_uuid": "10000000-0000-4000-8000-000000000001",
+        "source": {"kind": "monitor"}, "signal_at": null, "configuration_version": 1
+    }))
+    .expect("metadata");
+    let evidence = [
+        Evidence::FactRange {
+            first: FactId::new(1),
+            last: FactId::new(1),
+        },
+        Evidence::AvailabilityRange {
+            first: FactId::new(1),
+            last: FactId::new(1),
+        },
+        Evidence::FactRange {
+            first: FactId::new(2),
+            last: FactId::new(2),
+        },
+        Evidence::AvailabilityRange {
+            first: FactId::new(2),
+            last: FactId::new(2),
+        },
+        Evidence::None,
+    ];
+    let mut payloads = Vec::new();
+    for (index, evidence) in evidence.iter().enumerate() {
+        let event = Event::Ctdp(ctdp::Event::ViolationSuspected {
+            metadata: metadata.clone(),
+            evidence: evidence.clone(),
+            explanation: None,
+        });
+        let payload = encode(&event).expect("payload");
+        diesel::sql_query("INSERT INTO protocol_events (uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,payload) VALUES('20000000-0000-4000-8000-000000000001',?,1,14,2000,2000,5,?)")
+            .bind::<diesel::sql_types::Text, _>(format!("10000000-0000-4000-8000-{index:012x}"))
+            .bind::<diesel::sql_types::Text, _>(&payload).execute(&mut conn).expect("event");
+        payloads.push(payload);
+    }
+    let range = QueryRange {
+        start: 250,
+        end: 750,
+    };
+    for _ in 0..2 {
+        redaction::redact_evidence(&mut conn, range).expect("clip evidence");
+        let rows = protocol_events::table
+            .order(protocol_events::id)
+            .select(ProtocolEventsRow::as_select())
+            .load::<ProtocolEventsRow>(&mut conn)
+            .expect("events");
+        for (index, row) in rows.iter().enumerate() {
+            assert_eq!(
+                row.payload, payloads[index],
+                "redaction preserves stored payload bytes"
+            );
+            assert_eq!(row.evidence_deleted, i32::from(index < 2));
+            let request = row.request_uuid.parse().expect("request");
+            assert_eq!(
+                redaction::evidence_available(&mut conn, &request, &evidence[index])
+                    .expect("availability"),
+                index >= 2
+            );
+        }
+    }
+}

@@ -327,6 +327,7 @@ pub(super) struct ProtocolEventsRow {
     pub ref_event_id: Option<i64>,
     pub logical_date: Option<String>,
     pub payload: String,
+    pub evidence_deleted: i32,
 }
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable, AsChangeset)]

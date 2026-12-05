@@ -108,6 +108,10 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
             .redaction_evidence_available(&uuid, &evidence)
             .expect("available")
     );
+    let payloads = store
+        .selfreg()
+        .test_texts("SELECT payload AS value FROM protocol_events ORDER BY id")
+        .expect("original payloads");
     store
         .delete_subject(
             QueryRange { start: 20, end: 30 },
@@ -117,6 +121,22 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
             },
         )
         .expect("delete");
+    assert_eq!(
+        store
+            .selfreg()
+            .test_texts("SELECT payload AS value FROM protocol_events WHERE kind != 25 ORDER BY id")
+            .expect("retained payloads"),
+        payloads
+    );
+    assert_eq!(
+        store
+            .selfreg()
+            .test_scalar(
+                "SELECT count(*) AS count FROM protocol_events WHERE kind=14 AND evidence_deleted=1"
+            )
+            .expect("deleted flags"),
+        1
+    );
     assert!(
         !store
             .selfreg()

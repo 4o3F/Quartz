@@ -244,6 +244,7 @@ pub(crate) fn insert_event(
         ref_event_id: reference,
         logical_date: Some(metadata.logical_date.to_string()),
         payload: encode(event)?,
+        evidence_deleted: 0,
     };
     diesel::insert_into(protocol_events::table)
         .values(row)

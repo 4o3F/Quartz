@@ -225,7 +225,7 @@
          source -> Integer,
          external_source_id -> Nullable<BigInt>,
          ref_event_id -> Nullable<BigInt>,
-@@ -230,7 +230,7 @@
+@@ -231,7 +231,7 @@
          name -> Text,
          config -> Text,
          parent_id -> Nullable<BigInt>,
@@ -234,7 +234,7 @@
          archived -> Integer,
      }
  }
-@@ -240,7 +240,7 @@
+@@ -241,7 +241,7 @@
          uuid -> Text,
          request_hash -> Text,
          receipt -> Text,
@@ -243,7 +243,7 @@
          external_source_id -> Nullable<BigInt>,
      }
  }
-@@ -248,12 +248,12 @@
+@@ -249,12 +249,12 @@
  diesel::table! {
      rule_set_versions (set_id, version) {
          set_id -> BigInt,
@@ -259,7 +259,7 @@
      }
  }
  
-@@ -264,15 +264,15 @@
+@@ -265,15 +265,15 @@
          kind -> Integer,
          parent_id -> Nullable<BigInt>,
          source -> Integer,
@@ -282,7 +282,7 @@
      }
  }
  
-@@ -285,11 +285,11 @@
+@@ -286,11 +286,11 @@
  
  diesel::table! {
      timed_policies (kind) {
@@ -297,7 +297,7 @@
      }
  }
  
-@@ -305,16 +305,16 @@
+@@ -306,16 +306,16 @@
          id -> Nullable<BigInt>,
          stream_id -> BigInt,
          interval_id -> BigInt,
@@ -320,7 +320,7 @@
          audible -> Integer,
          link_status -> Integer,
          web_level -> Integer,
-@@ -329,14 +329,14 @@
+@@ -330,14 +330,14 @@
          id -> Nullable<BigInt>,
          run_id -> BigInt,
          app_id -> BigInt,
