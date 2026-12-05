@@ -297,7 +297,9 @@ fn selfreg_event_kind_covers_every_stored_domain_variant() {
     .expect("history fixture");
     let mut covered = HashSet::new();
     for record in history.events {
-        let before = serde_json::to_vec(&record.payload).expect("fixture payload bytes");
+        // Payload data is a serde_json::Value whose key order follows the
+        // `preserve_order` feature (toggled by workspace feature unification).
+        let before = serde_json::to_value(&record.payload).expect("fixture payload value");
         let event: Event =
             serde_json::from_value(record.payload.data).expect("stored domain event");
         let payload: SelfregEventPayload =
@@ -305,7 +307,7 @@ fn selfreg_event_kind_covers_every_stored_domain_variant() {
                 .expect("protocol payload");
         assert_eq!(payload.kind(), Some(event.kind()), "{}", record.kind);
         assert_eq!(
-            serde_json::to_vec(&payload).expect("encoded payload bytes"),
+            serde_json::to_value(&payload).expect("encoded payload value"),
             before,
             "{}",
             record.kind
