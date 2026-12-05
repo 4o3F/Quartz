@@ -1,7 +1,7 @@
 use super::SelfregRuntime;
 use crate::core::app;
 use crate::core::app::database::{context::DatabaseContext, error::RunDatabaseLoopError};
-use app::{COMMIT_HEADROOM, MainCommand, selfreg::calls};
+use app::{COMMIT_HEADROOM, MainCommand};
 
 impl SelfregRuntime {
     pub(in crate::core::app::database) fn handle_deadlines(
@@ -10,8 +10,14 @@ impl SelfregRuntime {
         database: &mut DatabaseContext<'_>,
     ) -> Result<(), RunDatabaseLoopError> {
         use app::{SelfregIntent, SelfregPublication, selfreg};
+        for deadline in std::mem::take(&mut self.deferred_deadlines) {
+            if !deadlines.contains(&deadline) {
+                deadlines.push(deadline);
+            }
+        }
         deadlines.sort_by(app::deadlines::ProtocolDeadline::order);
-        for deadline in deadlines {
+        let mut deadlines = deadlines.into_iter();
+        while let Some(deadline) = deadlines.next() {
             if database.main.sender.is_stopped()
                 || database.persistence.writer().shutdown().is_some()
             {
@@ -29,6 +35,15 @@ impl SelfregRuntime {
                     self,
                     database,
                 )?;
+            }
+            if self.needs_sync {
+                let result = self.sync_selfreg(database);
+                self.recover_post_commit(result, database)?;
+                if self.needs_sync {
+                    self.deferred_deadlines.push(deadline);
+                    self.deferred_deadlines.extend(deadlines);
+                    return Ok(());
+                }
             }
             let Some(service) = &self.selfreg else {
                 continue;
@@ -220,9 +235,11 @@ impl SelfregRuntime {
                 monitoring,
                 version: publication.version,
                 snapshot: publication.snapshot.clone(),
-                deadlines,
+                deadlines: deadlines.clone(),
             })
             .map_err(|source| RunDatabaseLoopError::Monitor { source })?;
+        self.monitor_version = publication.version;
+        self.monitor_deadlines = deadlines;
         database.main.send(MainCommand::Selfreg(publication))?;
         self.selfreg_updates.send_replace(());
         Ok(())
@@ -232,6 +249,9 @@ impl SelfregRuntime {
         &mut self,
         database: &mut DatabaseContext<'_>,
     ) -> Result<(), RunDatabaseLoopError> {
+        if self.needs_sync {
+            return self.sync_selfreg(database);
+        }
         if let Some(service) = &self.selfreg {
             let snapshot = service
                 .snapshot()
@@ -269,6 +289,10 @@ impl SelfregRuntime {
             return Ok(Some(app::SelfregPublication::disabled(
                 service.snapshot()?.last_event_id,
             )));
+        } else if self.needs_sync {
+            return Ok(Some(app::SelfregPublication::disabled(
+                database.store.selfreg().last_event_id()?,
+            )));
         }
         Ok(None)
     }
@@ -281,6 +305,9 @@ impl SelfregRuntime {
         {
             self.sync_calls += 1;
         }
+        if self.needs_sync {
+            self.selfreg = None;
+        }
         if let Some(publication) =
             self.refresh_selfreg(database)
                 .map_err(|source| RunDatabaseLoopError::Selfreg {
@@ -288,6 +315,21 @@ impl SelfregRuntime {
                 })?
         {
             self.publish_selfreg(publication, database)?;
+        }
+        self.needs_sync = false;
+        Ok(())
+    }
+
+    pub(in crate::core::app::database) fn retry_pending(
+        &mut self,
+        database: &mut DatabaseContext<'_>,
+    ) -> Result<(), RunDatabaseLoopError> {
+        if self.needs_sync {
+            let result = self.sync_selfreg(database);
+            self.recover_post_commit(result, database)?;
+        }
+        if !self.needs_sync && !self.deferred_deadlines.is_empty() {
+            self.handle_deadlines(Vec::new(), database)?;
         }
         Ok(())
     }
@@ -347,19 +389,25 @@ impl SelfregRuntime {
     pub(super) fn on_data_deleted(
         &mut self,
         database: &mut DatabaseContext<'_>,
-    ) -> Result<(), quartz_protocol::ProtocolError> {
+    ) -> Result<(), RunDatabaseLoopError> {
         if let Some(service) = &mut self.selfreg {
             service
                 .rebuild(&mut database.store.selfreg())
-                .map_err(calls::focus::protocol_error)?;
+                .map_err(|source| RunDatabaseLoopError::Selfreg {
+                    source: Box::new(source),
+                })?;
             let publication = app::SelfregPublication::enabled(
-                service.snapshot().map_err(calls::focus::protocol_error)?,
+                service
+                    .snapshot()
+                    .map_err(|source| RunDatabaseLoopError::Selfreg {
+                        source: Box::new(source),
+                    })?,
                 app::SelfregIntent::Snapshot,
             )
-            .map_err(calls::focus::protocol_error)?;
-            self.publish_selfreg(publication, database).map_err(|_| {
-                quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)
+            .map_err(|source| RunDatabaseLoopError::Selfreg {
+                source: Box::new(source),
             })?;
+            self.publish_selfreg(publication, database)?;
         }
         Ok(())
     }

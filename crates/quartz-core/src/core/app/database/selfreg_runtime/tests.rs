@@ -24,6 +24,291 @@ impl DatabaseLoop {
     }
 }
 
+mod recovery {
+    use super::*;
+    use crate::persistence::dispatch::{WriteChange, WriteCommit, WriteEffects, WriteResponse};
+    use app::database::{
+        commit::{CommitEvent, dispatch_commit},
+        tests::{Fixture, TestClock},
+    };
+    use quartz_data::store::selfreg::{Enablement, test_support::SelfregTestSupport};
+    use quartz_domain::{
+        capture::{MonoInstant, RowId, RunId, Timestamp, UtcInstant},
+        selfreg::{
+            ctdp,
+            signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis},
+        },
+    };
+    use std::{sync::Arc, time::Duration};
+
+    #[test]
+    fn deadline_resynchronizes_automatically_and_retains_work_while_storage_is_unavailable() {
+        for retry_fails in [false, true] {
+            let mut fixture = Fixture::new();
+            let db = &mut fixture.database;
+            let (monitor, plans) = app::MonitorPublisher::channel();
+            db.selfreg.monitor = monitor;
+            db.store
+                .set_selfreg_enabled(Enablement::Enabled)
+                .expect("enable");
+            db.sync_selfreg().expect("load");
+            let object: ObjectId = "00000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("object");
+            for (index, action) in [
+                ctdp::UserAction::CreateChain(ctdp::ChainDefinition {
+                    version: 1,
+                    id: object.clone(),
+                    name: "Desk".to_owned(),
+                    marker: "Desk".to_owned(),
+                    task: ctdp::TaskSpec::Fixed {
+                        duration: Duration::from_millis(10),
+                    },
+                    observability: ctdp::Observability::OnComputer,
+                    default_unit_type: None,
+                    hierarchy: None,
+                    monitor: Default::default(),
+                }),
+                ctdp::UserAction::Start {
+                    object: object.clone(),
+                    goal: None,
+                    unit_type: None,
+                },
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let uuid: RequestId = format!("00000000-0000-0000-0000-{:012x}", index + 10)
+                    .parse()
+                    .expect("request");
+                db.execute_selfreg(app::SelfregAction::Execute(Box::new(
+                    app::selfreg::Request {
+                        uuid: uuid.clone(),
+                        expected_version: index as i64,
+                        command: app::selfreg::Command::Ctdp(ctdp::Command::User(
+                            ctdp::UserCommand {
+                                request_uuid: uuid,
+                                action,
+                            },
+                        )),
+                    },
+                )))
+                .expect("task command");
+            }
+            let (runtime, mut database) = db.selfreg_parts();
+            runtime
+                .refresh_monitoring(&mut database)
+                .expect("publish task plan");
+            let deadline = runtime.monitor_deadlines[0].clone();
+            let version = runtime.monitor_version;
+            plans.try_iter().for_each(drop);
+            let (reply, response) = crossbeam_channel::bounded(1);
+            db.selfreg_command(app::SelfregRequest {
+                action: app::SelfregAction::Monitor(Box::new(app::selfreg::MonitorCandidate {
+                    kind: app::selfreg::CaptureFactKind::Interval,
+                    task: None,
+                    committed_ids: None,
+                    barrier: app::selfreg::CaptureBarrier {
+                        run: RunId::new(1),
+                        sequence: 1,
+                    },
+                    first: RowId::from_persisted(7),
+                    last: RowId::from_persisted(7),
+                    expected_version: version,
+                    signal: Signal {
+                        source: SignalSource::Monitor,
+                        kind: SignalKind::ReportSuspected,
+                        object: Some(object),
+                        at: UtcMillis::new(0),
+                        request_uuid: "00000000-0000-0000-0000-000000000030"
+                            .parse()
+                            .expect("monitor request"),
+                        evidence: Evidence::None,
+                    },
+                })),
+                reply: reply.into(),
+            })
+            .expect("defer monitor");
+            assert_eq!(db.selfreg.deferred_monitors.len(), 1);
+            db.store
+                .selfreg()
+                .test_execute("ALTER TABLE protocol_events RENAME TO saved_protocol_events")
+                .expect("break replay storage");
+            let mut result = Ok(WriteResponse::Accepted(quartz_schema::status::AcceptedBody));
+            let (runtime, mut database) = db.selfreg_parts();
+            dispatch_commit(
+                CommitEvent::UserWrite {
+                    commit: WriteCommit {
+                        effects: WriteEffects::None,
+                        change: WriteChange::DataDeleted,
+                    },
+                    result: &mut result,
+                    settings: None,
+                },
+                runtime,
+                &mut database,
+            )
+            .expect("recoverable rebuild failure");
+            result.expect("committed write succeeds");
+            assert!(db.selfreg.needs_sync);
+            assert!(db.selfreg.deferred_monitors.is_empty());
+            assert!(matches!(
+                response.try_recv(),
+                Ok(Err(app::selfreg::Error::StaleMonitor))
+            ));
+            let stopped = plans.try_recv().expect("stop stale monitoring");
+            assert!(stopped.monitoring.is_none());
+            assert!(stopped.snapshot.is_none());
+            assert_eq!(stopped.version, version);
+            assert_eq!(stopped.deadlines, vec![deadline.clone()]);
+            db.clock = Arc::new(TestClock(Timestamp {
+                utc: UtcInstant::try_from(deadline.at.get()).expect("deadline clock"),
+                mono: MonoInstant::from_millis(deadline.at.get() as u64),
+            }));
+            if retry_fails {
+                db.deadline_commands(vec![deadline.clone()])
+                    .expect("retain deadline while resync fails");
+                assert!(db.selfreg.needs_sync);
+                assert_eq!(db.selfreg.deferred_deadlines, vec![deadline.clone()]);
+                let (runtime, mut database) = db.selfreg_parts();
+                runtime
+                    .retry_pending(&mut database)
+                    .expect("failed retry stays pending");
+                assert!(
+                    plans.is_empty(),
+                    "failed retries do not republish overdue deadlines"
+                );
+            }
+            db.store
+                .selfreg()
+                .test_execute("ALTER TABLE saved_protocol_events RENAME TO protocol_events")
+                .expect("restore replay storage");
+            if retry_fails {
+                let (runtime, mut database) = db.selfreg_parts();
+                runtime
+                    .retry_pending(&mut database)
+                    .expect("automatic loop retry");
+            } else {
+                db.deadline_commands(vec![deadline.clone()])
+                    .expect("deadline triggers automatic resync");
+            }
+            assert!(!db.selfreg.needs_sync);
+            assert!(db.selfreg.deferred_deadlines.is_empty());
+            assert!(
+                db.store
+                    .selfreg()
+                    .request(&deadline.request_uuid())
+                    .expect("deadline receipt")
+                    .is_some()
+            );
+            assert!(
+                db.selfreg
+                    .selfreg
+                    .as_ref()
+                    .expect("restored service")
+                    .deadlines(&mut db.store.selfreg())
+                    .expect("remaining deadlines")
+                    .is_empty()
+            );
+            assert!(
+                plans.try_iter().any(|plan| plan.snapshot.is_some()),
+                "resync restores the monitor plan"
+            );
+            assert!(fixture._commands.try_iter().any(|command| matches!(command, app::MainCommand::Selfreg(publication) if publication.intent == app::SelfregIntent::TaskReady)));
+        }
+    }
+
+    #[test]
+    fn failed_disabled_publication_is_retried_with_and_without_an_instance() {
+        for had_instance in [false, true] {
+            let mut fixture = Fixture::new();
+            let db = &mut fixture.database;
+            let (monitor, plans) = app::MonitorPublisher::channel();
+            db.selfreg.monitor = monitor;
+            db.store
+                .set_selfreg_enabled(Enablement::Enabled)
+                .expect("enable");
+            db.sync_selfreg().expect("load");
+            db.store
+                .set_selfreg_enabled(Enablement::Disabled)
+                .expect("committed disable");
+            if !had_instance {
+                db.sync_selfreg().expect("already disabled");
+            }
+            fixture._commands.try_iter().for_each(drop);
+            plans.try_iter().for_each(drop);
+            db.store
+                .selfreg()
+                .test_execute(
+                    "INSERT OR REPLACE INTO settings(key,value) VALUES('selfreg.hotkeys','false')",
+                )
+                .expect("break publication settings");
+            let mut result = Ok(WriteResponse::Accepted(quartz_schema::status::AcceptedBody));
+            let (runtime, mut database) = db.selfreg_parts();
+            dispatch_commit(
+                CommitEvent::UserWrite {
+                    commit: WriteCommit {
+                        effects: WriteEffects::None,
+                        change: WriteChange::SettingsChanged {
+                            hotkeys_changed: true,
+                        },
+                    },
+                    result: &mut result,
+                    settings: None,
+                },
+                runtime,
+                &mut database,
+            )
+            .expect("defer disabled publication");
+            result.expect("committed settings succeed");
+            assert!(db.selfreg.selfreg.is_none());
+            assert!(db.selfreg.needs_sync);
+            assert!(fixture._commands.is_empty());
+            let (runtime, mut database) = db.selfreg_parts();
+            runtime
+                .after_version_publication(&mut database)
+                .expect("failed resync remains recoverable");
+            assert!(db.selfreg.needs_sync);
+            db.store
+                .selfreg()
+                .test_execute("DELETE FROM settings WHERE key='selfreg.hotkeys'")
+                .expect("restore publication settings");
+            let (runtime, mut database) = db.selfreg_parts();
+            runtime
+                .retry_pending(&mut database)
+                .expect("automatic disabled publication retry");
+            assert!(!db.selfreg.needs_sync);
+            assert!(db.selfreg.selfreg.is_none());
+            assert!(fixture._commands.try_iter().any(|command| matches!(command, app::MainCommand::Selfreg(publication) if publication.snapshot.is_none() && publication.settings.enabled == quartz_schema::settings::SelfregEnabled::Disabled)));
+            let disabled = plans.try_iter().last().expect("disabled monitor plan");
+            assert!(disabled.monitoring.is_none());
+            assert!(disabled.snapshot.is_none());
+            assert!(disabled.deadlines.is_empty());
+        }
+    }
+
+    #[test]
+    fn fatal_monitor_disconnect_and_loop_errors_are_not_deferred() {
+        for error in [
+            RunDatabaseLoopError::Monitor {
+                source: app::SelfregAdmissionError::Disconnected,
+            },
+            RunDatabaseLoopError::Feedback,
+            RunDatabaseLoopError::Receive,
+            RunDatabaseLoopError::SelfregPublication,
+        ] {
+            let mut fixture = Fixture::new();
+            let (runtime, mut database) = fixture.database.selfreg_parts();
+            let expected = std::mem::discriminant(&error);
+            let returned = runtime
+                .recover_post_commit(Err(error), &mut database)
+                .expect_err("fatal loop error");
+            assert_eq!(std::mem::discriminant(&returned), expected);
+            assert!(!runtime.needs_sync);
+        }
+    }
+}
+
 #[test]
 fn selfreg_admission_commits_capture_and_publishes_before_reply() {
     use crate::core::app::database::tests::Fixture;

@@ -10,6 +10,26 @@ use crate::{
 };
 use quartz_domain::capture::CaptureEvent;
 
+fn is_recoverable(error: &RunDatabaseLoopError) -> bool {
+    match error {
+        RunDatabaseLoopError::Selfreg { source } => !matches!(
+            source.as_ref(),
+            crate::core::app::selfreg::Error::Clock { .. }
+                | crate::core::app::selfreg::Error::ReadClock { .. }
+        ),
+        RunDatabaseLoopError::RefreshReferences { .. }
+        | RunDatabaseLoopError::Clock { .. }
+        | RunDatabaseLoopError::Receive
+        | RunDatabaseLoopError::Publish { .. }
+        | RunDatabaseLoopError::Feedback
+        | RunDatabaseLoopError::Stalled { .. }
+        | RunDatabaseLoopError::Query { .. }
+        | RunDatabaseLoopError::Shutdown { .. }
+        | RunDatabaseLoopError::Monitor { .. }
+        | RunDatabaseLoopError::SelfregPublication => false,
+    }
+}
+
 pub(in crate::core::app::database) struct CaptureProgress {
     advanced: bool,
 }
@@ -39,33 +59,66 @@ impl SelfregRuntime {
         &mut self,
         commit: WriteCommit,
         database: &mut DatabaseContext<'_>,
-    ) {
-        if matches!(commit.change, WriteChange::DataDeleted)
-            && let Err(error) =
-                database.with_write_wait(COMMIT_HEADROOM, |database| self.on_data_deleted(database))
-        {
-            tracing::error!(?error, "selfreg rebuild after committed deletion failed");
-            self.defer_rebuild(database);
+    ) -> Result<(), RunDatabaseLoopError> {
+        if matches!(commit.change, WriteChange::DataDeleted) {
+            let result = database
+                .with_write_wait(COMMIT_HEADROOM, |database| self.on_data_deleted(database));
+            self.recover_post_commit(result, database)?;
         }
         if matches!(commit.effects, WriteEffects::RewriteFacts) {
             self.invalidate_focus_previews();
         }
+        Ok(())
     }
 
     pub(in crate::core::app::database) fn after_version_publication(
         &mut self,
         database: &mut DatabaseContext<'_>,
-    ) {
-        if let Err(error) = self.refresh_monitoring(database) {
-            tracing::error!(%error, "selfreg refresh after version publication failed");
-            self.defer_rebuild(database);
+    ) -> Result<(), RunDatabaseLoopError> {
+        let result = self.refresh_monitoring(database);
+        self.recover_post_commit(result, database)
+    }
+
+    pub(super) fn recover_post_commit(
+        &mut self,
+        result: Result<(), RunDatabaseLoopError>,
+        database: &mut DatabaseContext<'_>,
+    ) -> Result<(), RunDatabaseLoopError> {
+        match result {
+            Err(error) if is_recoverable(&error) => {
+                tracing::error!(
+                    ?error,
+                    "selfreg synchronization deferred after committed write"
+                );
+                self.defer_rebuild(database)
+            }
+            result => result,
         }
     }
 
-    fn defer_rebuild(&mut self, database: &mut DatabaseContext<'_>) {
-        // sync_selfreg reloads the persisted state before the next selfreg request.
+    fn defer_rebuild(
+        &mut self,
+        database: &mut DatabaseContext<'_>,
+    ) -> Result<(), RunDatabaseLoopError> {
         self.selfreg = None;
         database.persistence.disable_monitor_evidence();
+        while let Some(request) = self.deferred_monitors.pop_front() {
+            let _ = request
+                .reply
+                .try_send(Err(crate::core::app::selfreg::Error::StaleMonitor));
+        }
+        let already_pending = std::mem::replace(&mut self.needs_sync, true);
+        if !already_pending {
+            self.monitor
+                .publish(crate::core::app::MonitorPlan {
+                    monitoring: None,
+                    version: self.monitor_version,
+                    snapshot: None,
+                    deadlines: self.monitor_deadlines.clone(),
+                })
+                .map_err(|source| RunDatabaseLoopError::Monitor { source })?;
+        }
+        Ok(())
     }
 
     pub(in crate::core::app::database) fn after_write_notification(
@@ -73,7 +126,7 @@ impl SelfregRuntime {
         commit: WriteCommit,
         result: &Result<WriteResponse, CompleteWriteError>,
         database: &mut DatabaseContext<'_>,
-    ) {
+    ) -> Result<(), RunDatabaseLoopError> {
         if let WriteChange::SettingsChanged { hotkeys_changed } = commit.change {
             let notification = self.sync_selfreg(database).and_then(|()| {
                 if hotkeys_changed && result.is_ok() {
@@ -82,10 +135,8 @@ impl SelfregRuntime {
                     Ok(())
                 }
             });
-            if let Err(error) = notification {
-                tracing::error!(%error, "selfreg notification after committed write failed");
-                self.defer_rebuild(database);
-            }
+            self.recover_post_commit(notification, database)?;
         }
+        Ok(())
     }
 }

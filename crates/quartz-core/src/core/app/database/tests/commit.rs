@@ -361,3 +361,109 @@ fn deletion_rebuild_publication_precedes_version_publication() {
         "date versions publish after the rebuild"
     );
 }
+
+#[test]
+fn post_commit_publish_disconnect_stops_the_database_loop() {
+    use crate::core::app::database::error::RunDatabaseLoopError;
+    use crate::core::app::{MainChannel, SendMainCommandError};
+
+    let mut fixture = Fixture::new();
+    enable(&mut fixture);
+    let channel = MainChannel::new(1);
+    fixture.database.main.sender = channel.sender;
+    drop(channel.receiver);
+    let (commands, received) = crossbeam_channel::bounded(1);
+    let (reply, response) = tokio::sync::oneshot::channel();
+    commands
+        .send(WriteCommand {
+            completion: None,
+            request: WriteRequest::BumpMetadata {
+                outcome: TestCommit::Commit,
+            },
+            settings: None,
+            reply,
+        })
+        .expect("queue write");
+    fixture.database.user_writes = received;
+    assert!(matches!(
+        fixture.database.run(),
+        Err(RunDatabaseLoopError::Publish {
+            source: SendMainCommandError::Disconnected,
+        })
+    ));
+    assert!(response.blocking_recv().is_err());
+}
+
+#[test]
+fn deletion_and_settings_post_commit_publish_disconnects_propagate() {
+    use crate::core::app::database::error::RunDatabaseLoopError;
+    use crate::core::app::{MainChannel, SendMainCommandError};
+
+    for change in [
+        WriteChange::DataDeleted,
+        WriteChange::SettingsChanged {
+            hotkeys_changed: true,
+        },
+    ] {
+        let mut fixture = Fixture::new();
+        enable(&mut fixture);
+        let channel = MainChannel::new(1);
+        fixture.database.main.sender = channel.sender;
+        drop(channel.receiver);
+        let mut result = Ok(WriteResponse::Accepted(quartz_schema::status::AcceptedBody));
+        let (selfreg, mut database) = fixture.database.selfreg_parts();
+        assert!(matches!(
+            dispatch_commit(
+                CommitEvent::UserWrite {
+                    commit: WriteCommit {
+                        effects: WriteEffects::None,
+                        change,
+                    },
+                    result: &mut result,
+                    settings: None,
+                },
+                selfreg,
+                &mut database,
+            ),
+            Err(RunDatabaseLoopError::Publish {
+                source: SendMainCommandError::Disconnected,
+            })
+        ));
+    }
+}
+
+#[test]
+fn capture_post_commit_publish_disconnect_propagates() {
+    use crate::core::app::database::error::RunDatabaseLoopError;
+    use crate::core::app::{MainChannel, SendMainCommandError};
+    use crate::persistence::{FlushProgress, PersistenceOutcome, PersistenceResult};
+
+    let mut fixture = Fixture::new();
+    enable(&mut fixture);
+    fixture
+        .database
+        .store
+        .test_metadata_write(TestCommit::Commit)
+        .expect("committed metadata");
+    let channel = MainChannel::new(1);
+    fixture.database.main.sender = channel.sender;
+    drop(channel.receiver);
+    let mut result = PersistenceResult {
+        feedback: Vec::new(),
+        effects: Vec::new(),
+        outcome: PersistenceOutcome::Ready,
+        progress: FlushProgress::Committed { commands: 1 },
+        checkpoints: Vec::new(),
+    };
+    let (selfreg, mut database) = fixture.database.selfreg_parts();
+    assert!(matches!(
+        dispatch_commit(
+            CommitEvent::CaptureCommitted(&mut result),
+            selfreg,
+            &mut database,
+        ),
+        Err(RunDatabaseLoopError::Publish {
+            source: SendMainCommandError::Disconnected,
+        })
+    ));
+}

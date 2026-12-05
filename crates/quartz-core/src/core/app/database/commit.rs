@@ -33,7 +33,7 @@ pub(super) fn dispatch_commit(
     match event {
         CommitEvent::VersionsChanged => {
             if database.publish_versions()? {
-                selfreg.after_version_publication(database);
+                selfreg.after_version_publication(database)?;
             }
         }
         CommitEvent::CaptureCommitted(result) => {
@@ -59,13 +59,12 @@ pub(super) fn dispatch_commit(
             result,
             settings,
         } => {
-            // execute_write has committed; selfreg failures keep the successful reply.
-            selfreg.write_committed(commit, database);
+            selfreg.write_committed(commit, database)?;
             if !matches!(commit.effects, WriteEffects::None) {
                 dispatch_commit(CommitEvent::VersionsChanged, selfreg, database)?;
             }
             if matches!(commit.change, WriteChange::RulesChanged) {
-                selfreg.after_version_publication(database);
+                selfreg.after_version_publication(database)?;
                 database.rules_changed()?;
             }
             if matches!(commit.change, WriteChange::SettingsChanged { .. })
@@ -76,7 +75,7 @@ pub(super) fn dispatch_commit(
                 tracing::error!(%error, "could not notify main thread of committed settings");
                 *result = Err(CompleteWriteError::NotifySettings { source: error });
             }
-            selfreg.after_write_notification(commit, result, database);
+            selfreg.after_write_notification(commit, result, database)?;
         }
     }
     Ok(())

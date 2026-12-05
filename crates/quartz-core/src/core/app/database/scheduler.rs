@@ -211,6 +211,10 @@ impl DatabaseLoop {
             if let Some(request) = self.capture.persistence.writer().shutdown() {
                 return self.shutdown(request);
             }
+            {
+                let (selfreg, mut database) = self.selfreg_parts();
+                selfreg.retry_pending(&mut database)?;
+            }
             if let DrainProgress::Drained = self.drain_ready()? {
                 continue;
             }

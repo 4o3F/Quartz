@@ -17,6 +17,10 @@ pub(in crate::core::app) struct SelfregRuntime {
     #[cfg(test)]
     pub(in crate::core::app::database) sync_calls: usize,
     selfreg: Option<app::selfreg::Selfreg>,
+    needs_sync: bool,
+    deferred_deadlines: Vec<app::deadlines::ProtocolDeadline>,
+    monitor_version: i64,
+    monitor_deadlines: Vec<app::deadlines::ProtocolDeadline>,
     external: Option<Registry<Box<dyn SecretProvider + Send>>>,
     secrets: CreateSecrets,
     deferred_monitors: std::collections::VecDeque<app::SelfregRequest>,
@@ -39,6 +43,10 @@ impl SelfregRuntime {
             #[cfg(test)]
             sync_calls: 0,
             selfreg: None,
+            needs_sync: false,
+            deferred_deadlines: Vec::new(),
+            monitor_version: 0,
+            monitor_deadlines: Vec::new(),
             external: None,
             secrets,
             deferred_monitors: Default::default(),

@@ -32,7 +32,6 @@ pub enum WriteResponse {
 }
 
 #[derive(Debug, snafu::Snafu)]
-#[snafu(module)]
 pub(crate) enum CompleteWriteError {
     #[snafu(display("database writer is busy"))]
     Busy,

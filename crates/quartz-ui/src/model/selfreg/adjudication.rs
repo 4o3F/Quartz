@@ -261,7 +261,8 @@ impl Ready {
     }
     fn report(&self) -> String {
         let mut text = format!(
-            "quartz-rules/1\n{}/blob/main/docs/rules/rule-format.md\n\n{} / {} / {}\n",
+            "{}\n{}/blob/main/docs/rules/rule-format.md\n\n{} / {} / {}\n",
+            quartz_types::RULE_FORMAT_VERSION,
             env!("CARGO_PKG_REPOSITORY"),
             self.target.object,
             self.target.generation.0,

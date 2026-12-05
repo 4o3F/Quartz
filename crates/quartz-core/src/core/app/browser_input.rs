@@ -51,7 +51,6 @@ impl BrowserInput {
 }
 
 #[derive(Debug, snafu::Snafu)]
-#[snafu(module)]
 pub(crate) enum AdmitBrowserError {
     #[snafu(display("browser capture queue is busy"))]
     Busy,
