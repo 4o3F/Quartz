@@ -89,9 +89,13 @@ mod tests {
             .await
             .expect("receive reply")
             .expect("response");
+        // Body object key order follows serde_json's `preserve_order` feature, which
+        // workspace feature unification may toggle; compare the decoded JSON instead.
+        let actual =
+            quartz_protocol::encode_json(&Envelope::Response(response)).expect("response bytes");
         assert_eq!(
-            quartz_protocol::encode_json(&Envelope::Response(response)).expect("response bytes"),
-            expected
+            serde_json::from_slice::<serde_json::Value>(&actual).expect("actual json"),
+            serde_json::from_slice::<serde_json::Value>(expected).expect("expected json"),
         );
     }
 
