@@ -1,9 +1,5 @@
 use super::super::session::Action;
-use crate::core::app::selfreg::calls::ReadResponse;
-use crate::core::app::selfreg::{
-    calls::{Reply, focus, signal},
-    toast::ForwardRequest,
-};
+use crate::core::app::selfreg::calls::{ReadResponse, Reply, focus, signal};
 use quartz_protocol::{ErrorKind, ProtocolError, RequestId, Response};
 use quartz_schema::selfreg as wire;
 
@@ -23,34 +19,16 @@ impl PendingCall {
         match self {
             Self::Read(reply) => match receive_result(reply).await {
                 Ok(body) => match body {
-                    ReadResponse::Page(body) => {
-                        Action::respond::<wire::SelfregPageRequest>(id, *body)
-                    }
-                    ReadResponse::Chains(body) => {
-                        Action::respond::<wire::FocusChainsRequest>(id, body)
-                    }
-                    ReadResponse::Get(body) => Action::respond::<wire::FocusGetRequest>(id, *body),
-                    ReadResponse::History(body) => {
-                        Action::respond::<wire::FocusHistoryRequest>(id, body)
-                    }
-                    ReadResponse::Library(body) => {
-                        Action::respond::<wire::PolicyLibraryRequest>(id, body)
-                    }
-                    ReadResponse::Tree(body) => {
-                        Action::respond::<wire::PolicyTreeRequest>(id, body)
-                    }
-                    ReadResponse::Review(body) => {
-                        Action::respond::<wire::PolicyReviewRequest>(id, body)
-                    }
-                    ReadResponse::Preview(body) => {
-                        Action::respond::<wire::PolicyPreviewExtinguishRequest>(id, body)
-                    }
-                    ReadResponse::Sources(body) => {
-                        Action::respond::<wire::SignalSourcesListRequest>(id, body)
-                    }
-                    ReadResponse::Evidence(body) => {
-                        Action::respond::<wire::FocusEvidenceRequest>(id, *body)
-                    }
+                    ReadResponse::Page(body) => Action::success_response(id, *body),
+                    ReadResponse::Chains(body) => Action::success_response(id, body),
+                    ReadResponse::Get(body) => Action::success_response(id, *body),
+                    ReadResponse::History(body) => Action::success_response(id, body),
+                    ReadResponse::Library(body) => Action::success_response(id, body),
+                    ReadResponse::Tree(body) => Action::success_response(id, body),
+                    ReadResponse::Review(body) => Action::success_response(id, body),
+                    ReadResponse::Preview(body) => Action::success_response(id, body),
+                    ReadResponse::Sources(body) => Action::success_response(id, body),
+                    ReadResponse::Evidence(body) => Action::success_response(id, *body),
                     ReadResponse::Snapshot(_) => {
                         Action::error_response(Some(id), ProtocolError::new(ErrorKind::Internal))
                     }
@@ -59,40 +37,24 @@ impl PendingCall {
             },
             Self::Focus(reply) => match receive_result(reply).await {
                 Ok(body) => match body {
-                    focus::Response::Receipt(body) => {
-                        Action::respond::<wire::FocusCreateRequest>(id, body)
-                    }
-                    focus::Response::Report(body) => {
-                        Action::respond::<wire::FocusReportRequest>(id, body)
-                    }
+                    focus::Response::Receipt(body) => Action::success_response(id, body),
+                    focus::Response::Report(body) => Action::success_response(id, body),
                 },
                 Err(error) => Action::error_response(Some(id), error),
             },
             Self::External(reply) => match receive_result(reply).await {
                 Ok(body) => match body {
-                    signal::Response::Receipt(body) => {
-                        Action::respond::<wire::SignalStartRequest>(id, body)
-                    }
-                    signal::Response::Report(body) => {
-                        Action::respond::<wire::SignalReportRequest>(id, body)
-                    }
-                    signal::Response::Secret(body) => {
-                        Action::respond::<wire::SignalSourcesCreateRequest>(id, body)
-                    }
-                    signal::Response::Update(body) => {
-                        Action::respond::<wire::SignalSourcesUpdateRequest>(id, body)
-                    }
+                    signal::Response::Receipt(body) => Action::success_response(id, body),
+                    signal::Response::Report(body) => Action::success_response(id, body),
+                    signal::Response::Secret(body) => Action::success_response(id, body),
+                    signal::Response::Update(body) => Action::success_response(id, body),
                 },
                 Err(error) => Action::error_response(Some(id), error),
             },
-            Self::Policy(reply) => receive_response::<wire::PolicyCreateRequest>(id, reply).await,
-            Self::FocusPreview(reply) => {
-                receive_response::<wire::FocusPreviewAllowRequest>(id, reply).await
-            }
-            Self::PolicyEvaluate(reply) => {
-                receive_response::<wire::PolicyEvaluateRequest>(id, reply).await
-            }
-            Self::Toast(reply) => receive_response::<ForwardRequest>(id, reply).await,
+            Self::Policy(reply) => receive_response(id, reply).await,
+            Self::FocusPreview(reply) => receive_response(id, reply).await,
+            Self::PolicyEvaluate(reply) => receive_response(id, reply).await,
+            Self::Toast(reply) => receive_response(id, reply).await,
         }
     }
 }
@@ -103,12 +65,9 @@ async fn receive_result<T>(reply: Reply<T>) -> Result<T, ProtocolError> {
         .unwrap_or_else(|_| Err(ProtocolError::new(ErrorKind::Internal)))
 }
 
-async fn receive_response<R: quartz_protocol::client_request::CoreRequest>(
-    id: RequestId,
-    reply: Reply<R::Response>,
-) -> Response {
+async fn receive_response<T: serde::Serialize>(id: RequestId, reply: Reply<T>) -> Response {
     match receive_result(reply).await {
-        Ok(body) => Action::respond::<R>(id, body),
+        Ok(body) => Action::success_response(id, body),
         Err(error) => Action::error_response(Some(id), error),
     }
 }

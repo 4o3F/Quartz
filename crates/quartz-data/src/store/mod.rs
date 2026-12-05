@@ -32,9 +32,7 @@ pub use annotations::{ExecuteAnnotationWritesError, commands as annotation_comma
 
 #[cfg(any(test, feature = "test-support"))]
 pub use browser::StoredBrowserStream;
-pub use browser::{
-    BrowserStreamRowId, CHROMIUM_EXTENSION_ID, FIREFOX_EXTENSION_ID, UpsertBrowserStreamError,
-};
+pub use browser::{BrowserStreamRowId, UpsertBrowserStreamError};
 
 pub use categories::{
     CategoryListing, CategoryMutation, CategoryWriteResponse, ExecuteCategoryCommandError,

@@ -359,7 +359,7 @@ impl std::fmt::Debug for PreparedSettings {
 pub struct SettingsPorts {
     pub system: quartz_schema::settings::EffectiveUiSettings,
     pub notify: crate::persistence::ports::UiPort,
-    pub autostart: std::sync::Arc<dyn crate::persistence::ports::AutostartPort>,
+    pub autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
 }
 impl std::fmt::Debug for SettingsPorts {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -438,7 +438,7 @@ impl WritePort {
         mut self,
         system: quartz_schema::settings::EffectiveUiSettings,
         notify: crate::persistence::ports::UiPort,
-        autostart: std::sync::Arc<dyn crate::persistence::ports::AutostartPort>,
+        autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
     ) -> Self {
         self.settings = Some(SettingsPorts {
             system,

@@ -1,5 +1,5 @@
 //! Process-specific write diagnostics.
-use crate::persistence::ports::AccessAutostartError;
+use crate::core::autostart::AccessAutostartError;
 pub(crate) use quartz_data::store::{DataFailure, WriteFailure};
 pub(crate) trait WriteFailureExt {
     fn into_protocol_error(self) -> quartz_protocol::ProtocolError;

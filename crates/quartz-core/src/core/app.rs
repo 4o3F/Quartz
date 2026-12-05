@@ -21,6 +21,7 @@ pub use selfreg::port::{
 mod tests;
 mod timed;
 mod workers;
+pub use crate::core::foreground::ObservedEvent;
 use crate::persistence::PersistenceState;
 use browser_input::{BrowserCapturePort, BrowserInput, BrowserStreamClosed};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
@@ -51,12 +52,6 @@ const MAIN_NOTIFICATION_CAPACITY: usize = 1024;
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
 /// Begin a pending transaction before the one-second commit limit (03 §4.2).
 pub(super) const COMMIT_HEADROOM: Duration = Duration::from_millis(100);
-
-#[derive(Debug)]
-pub struct ObservedEvent {
-    pub at: Timestamp,
-    pub event: CaptureEvent,
-}
 
 #[derive(Debug)]
 pub enum Observation {

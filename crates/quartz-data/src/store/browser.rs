@@ -4,22 +4,8 @@ use super::{Store, rows::BrowserStreamsRow, schema::browser_streams};
 use diesel::{ExpressionMethods, NullableExpressionMethods, RunQueryDsl};
 use quartz_domain::capture::UtcInstant;
 use quartz_schema::{Uuid, browser::BrowserKind};
+use quartz_types::extension_id_for_browser;
 use snafu::Snafu;
-
-/// Fixed Chromium (Chrome/Edge) extension ID derived from the manifest public key (05 §1.1).
-pub const CHROMIUM_EXTENSION_ID: &str = "hmhnlfjafbcngnjgafhphcmljgldbakm";
-
-/// Fixed Firefox add-on ID (05 §1.1).
-pub const FIREFOX_EXTENSION_ID: &str = "quartz@4o3f.dev";
-
-/// Returns the fixed extension identifier for a browser family (05 §1.1).
-#[must_use]
-pub(crate) const fn extension_id_for_browser(browser: BrowserKind) -> &'static str {
-    match browser {
-        BrowserKind::Chrome | BrowserKind::Edge => CHROMIUM_EXTENSION_ID,
-        BrowserKind::Firefox => FIREFOX_EXTENSION_ID,
-    }
-}
 
 /// Persisted primary key for a row in `browser_streams`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
@@ -172,7 +158,7 @@ mod tests {
             .expect("chrome row exists");
         assert_eq!(chrome.id, first_id);
         assert_eq!(chrome.browser, "chrome");
-        assert_eq!(chrome.extension_id, CHROMIUM_EXTENSION_ID);
+        assert_eq!(chrome.extension_id, "hmhnlfjafbcngnjgafhphcmljgldbakm");
         assert_eq!(chrome.first_seen_utc_ms, 1_000);
         assert_eq!(chrome.last_seen_utc_ms, 5_000);
         assert_eq!(chrome.label, None);
@@ -183,7 +169,7 @@ mod tests {
             .expect("firefox row exists");
         assert_eq!(firefox.id, firefox_id);
         assert_eq!(firefox.browser, "firefox");
-        assert_eq!(firefox.extension_id, FIREFOX_EXTENSION_ID);
+        assert_eq!(firefox.extension_id, "quartz@4o3f.dev");
         assert_eq!(firefox.first_seen_utc_ms, 1_000);
         assert_eq!(firefox.last_seen_utc_ms, 1_000);
     }

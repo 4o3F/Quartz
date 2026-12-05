@@ -3514,10 +3514,7 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
             .expect("query browser_streams")
             .expect("browser stream row created");
         assert_eq!(persisted.browser, "chrome");
-        assert_eq!(
-            persisted.extension_id,
-            quartz_data::store::CHROMIUM_EXTENSION_ID
-        );
+        assert_eq!(persisted.extension_id, quartz_types::CHROMIUM_EXTENSION_ID);
         assert_eq!(persisted.first_seen_utc_ms, persisted.last_seen_utc_ms);
 
         let Envelope::Event(connected_event) = subscriber.receive().await else {
@@ -3715,7 +3712,7 @@ fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
             .expect("query firefox stream")
             .expect("firefox stream row");
         assert_eq!(row.browser, "firefox");
-        assert_eq!(row.extension_id, quartz_data::store::FIREFOX_EXTENSION_ID);
+        assert_eq!(row.extension_id, quartz_types::FIREFOX_EXTENSION_ID);
 
         let mut second = BrowserTestClient::connect(
             services.clone(),

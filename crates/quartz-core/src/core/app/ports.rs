@@ -4,9 +4,8 @@ pub mod status;
 pub mod summary;
 pub mod timed;
 
-pub use crate::persistence::ports::{
-    AccessAutostartError, AutostartPort, ConnectionId, QueueUiError, UiCommand, UiPort,
-};
+pub use crate::core::autostart::{AccessAutostartError, AutostartPort};
+pub use crate::persistence::ports::{ConnectionId, QueueUiError, UiCommand, UiPort};
 pub use logical_day::LogicalDay;
 pub use platform::{DatabasePlatformPorts, LocaleSource};
 pub use status::{BrowserStreamsHandle, PublishedStatus};

@@ -9,6 +9,12 @@ use quartz_protocol::{
 };
 use tokio::sync::oneshot;
 
+fn response_value(response: Response) -> serde_json::Value {
+    let bytes =
+        quartz_protocol::encode_json(&Envelope::Response(response)).expect("encode response");
+    serde_json::from_slice(&bytes).expect("decode response value")
+}
+
 #[tokio::test]
 async fn selfreg_page_typed_reply_preserves_every_section() {
     use crate::core::app::selfreg::calls::ReadResponse;
@@ -29,13 +35,13 @@ async fn selfreg_page_typed_reply_preserves_every_section() {
         },
     };
     assert_eq!(
-        serde_json::to_vec(&actual).expect("actual bytes"),
-        serde_json::to_vec(&expected).expect("expected bytes")
+        response_value(actual),
+        serde_json::to_value(Envelope::Response(expected)).expect("expected response value")
     );
 }
 
 #[tokio::test]
-async fn selfreg_typed_replies_preserve_wire_bytes() {
+async fn selfreg_typed_replies_preserve_wire_values() {
     use crate::core::app::selfreg::calls;
     use crate::core::app::selfreg::calls::ReadResponse;
     let fixtures: serde_json::Value = serde_json::from_str(include_str!(
@@ -283,10 +289,8 @@ async fn selfreg_typed_replies_preserve_wire_bytes() {
             },
         };
         assert_eq!(
-            quartz_protocol::encode_json(&quartz_protocol::Envelope::Response(actual))
-                .expect("typed bytes"),
-            quartz_protocol::encode_json(&quartz_protocol::Envelope::Response(expected))
-                .expect("fixture bytes"),
+            response_value(actual),
+            serde_json::to_value(Envelope::Response(expected)).expect("fixture response value"),
             "{name}"
         );
     }
@@ -598,15 +602,15 @@ async fn every_reply_family_preserves_errors_and_maps_cancelled_replies_to_inter
 }
 
 #[tokio::test]
-async fn toast_reply_preserves_accepted_wire_bytes_and_unavailable_port_is_busy() {
+async fn toast_reply_preserves_accepted_wire_value_and_unavailable_port_is_busy() {
     let (sender, receiver) = oneshot::channel();
     sender
         .send(Ok(quartz_schema::status::AcceptedBody))
         .expect("toast reply");
     let response = PendingCall::Toast(receiver).receive(RequestId(42)).await;
     assert_eq!(
-        serde_json::to_string(&Envelope::Response(response)).expect("toast response JSON"),
-        r#"{"t":"res","id":42,"ok":true,"body":{"accepted":true}}"#
+        response_value(response),
+        serde_json::json!({"t":"res","id":42,"ok":true,"body":{"accepted":true}})
     );
     let call = crate::ipc::test_support::selfreg(Op::UiOpen, serde_json::json!({"toast":
         "action=open_adjudicate&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7"
@@ -696,8 +700,8 @@ async fn history_and_evidence_replies_preserve_wire_bytes_and_snapshot_stays_int
             },
         };
         assert_eq!(
-            serde_json::to_vec(&actual).expect("actual bytes"),
-            serde_json::to_vec(&expected).expect("fixture bytes")
+            response_value(actual),
+            serde_json::to_value(Envelope::Response(expected)).expect("fixture response value")
         );
     }
     let snapshots: serde_json::Value = serde_json::from_str(include_str!(

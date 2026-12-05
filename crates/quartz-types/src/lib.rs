@@ -21,7 +21,10 @@ pub use annotations::{
     AnnotationKind, AnnotationLabelPreset, AnnotationValues,
 };
 pub use application::ApplicationId;
-pub use browser::{BrowserAudible, BrowserFocus, BrowserKind, BrowserWindowState};
+pub use browser::{
+    BrowserAudible, BrowserFocus, BrowserKind, BrowserWindowState, CHROMIUM_EXTENSION_ID,
+    FIREFOX_EXTENSION_ID, extension_id_for_browser,
+};
 pub use capture::{
     AvailabilityEndReason, AvailabilityReason, CaptureLevel, ClockEndReason, GapReason,
     IdleException, IntervalEndReason, NoForegroundReason, PrivacyMode, RunEndReason,

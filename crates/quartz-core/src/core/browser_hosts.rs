@@ -18,7 +18,7 @@ use quartz_schema::{
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 
-use quartz_data::store::{CHROMIUM_EXTENSION_ID, FIREFOX_EXTENSION_ID};
+use quartz_types::{CHROMIUM_EXTENSION_ID, FIREFOX_EXTENSION_ID};
 
 /// Native Messaging host name shared by Chrome, Edge, and Firefox (05 §2.1).
 pub(crate) const NATIVE_HOST_NAME: &str = "dev.4o3f.quartz";

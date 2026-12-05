@@ -1,6 +1,8 @@
 //! Platform-independent foreground filtering and metadata selection.
 
-use quartz_domain::capture::{HookTarget, ProcessId, SystemSignal, Title, WindowHandle, limits};
+use quartz_domain::capture::{
+    CaptureEvent, HookTarget, ProcessId, SystemSignal, Timestamp, Title, WindowHandle, limits,
+};
 use std::collections::VecDeque;
 
 /// Bounded process metadata retention, capture 02 §2.1.
@@ -409,8 +411,14 @@ pub trait ForegroundResolve {
 }
 
 #[derive(Debug)]
+pub struct ObservedEvent {
+    pub at: Timestamp,
+    pub event: CaptureEvent,
+}
+
+#[derive(Debug)]
 pub enum Resolution {
-    Event(crate::core::app::ObservedEvent),
+    Event(ObservedEvent),
     Review,
 }
 

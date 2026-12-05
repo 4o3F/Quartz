@@ -6,6 +6,21 @@ const CHROME_EXE_NAME: &str = "chrome.exe";
 const EDGE_EXE_NAME: &str = "msedge.exe";
 const FIREFOX_EXE_NAME: &str = "firefox.exe";
 
+/// Fixed Chromium (Chrome/Edge) extension ID derived from the manifest public key (05 §1.1).
+pub const CHROMIUM_EXTENSION_ID: &str = "hmhnlfjafbcngnjgafhphcmljgldbakm";
+
+/// Fixed Firefox add-on ID (05 §1.1).
+pub const FIREFOX_EXTENSION_ID: &str = "quartz@4o3f.dev";
+
+/// Returns the fixed extension identifier for a browser family (05 §1.1).
+#[must_use]
+pub const fn extension_id_for_browser(browser: BrowserKind) -> &'static str {
+    match browser {
+        BrowserKind::Chrome | BrowserKind::Edge => CHROMIUM_EXTENSION_ID,
+        BrowserKind::Firefox => FIREFOX_EXTENSION_ID,
+    }
+}
+
 /// Supported browser families reported by the extension (05 §1.1).
 #[derive(
     Debug,
@@ -114,6 +129,22 @@ impl BrowserKind {
             Some(Self::Firefox)
         } else {
             None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_extension_identities_remain_fixed() {
+        for (browser, expected) in [
+            (BrowserKind::Chrome, "hmhnlfjafbcngnjgafhphcmljgldbakm"),
+            (BrowserKind::Edge, "hmhnlfjafbcngnjgafhphcmljgldbakm"),
+            (BrowserKind::Firefox, "quartz@4o3f.dev"),
+        ] {
+            assert_eq!(extension_id_for_browser(browser), expected);
         }
     }
 }
