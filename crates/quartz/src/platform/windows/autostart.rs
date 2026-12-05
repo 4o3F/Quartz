@@ -1,10 +1,7 @@
 //! Windows `HKCU\...\Run` registry backing for login autostart (01 §8).
 
 use super::WideString;
-use quartz_core::core::{
-    app::ports::{AccessAutostartError, AutostartPort},
-    autostart::{RunKeyAutostart, RunKeyRegistry},
-};
+use quartz_core::ports::{AccessAutostartError, AutostartPort, RunKeyAutostart, RunKeyRegistry};
 use std::sync::Arc;
 use windows::{
     Win32::{

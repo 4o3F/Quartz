@@ -79,6 +79,19 @@ interface RustLiteral {
 /** G3 caps UI shell and model files by physical lines, including comments, tests and blanks. */
 export const uiFileLineCap = 1200;
 
+export const coreFacades = [
+  "capture",
+  "contracts",
+  "ipc",
+  "logging",
+  "ports",
+  "presentation",
+  "runtime",
+  "selfreg",
+  "signals",
+  "test_support",
+] as const;
+
 const storageDependencies = [
   "diesel",
   "diesel_migrations",
@@ -377,6 +390,49 @@ function moduleRemappingViolations(path: string, code: string): string[] {
   return violations;
 }
 
+function coreFacadeViolations(path: string, code: string): string[] {
+  if (!/^crates\/(?:quartz|quartz-dev)\//.test(path)) return [];
+  const bindings = new Map<string, string[]>();
+  const imports = [...code.matchAll(/\buse\s+([^;]+);/g)].map((match) => ({
+    offset: match.index,
+    end: match.index + match[0].length,
+    paths: usePaths(match[1], bindings),
+  }));
+  for (
+    const match of code.matchAll(/\bextern\s+crate\s+quartz_core\s+as\s+(\w+)/g)
+  ) {
+    bindings.set(match[1], ["quartz_core"]);
+  }
+  function forbidden(parts: string[]): boolean {
+    const visited = new Set<string>();
+    while (parts[0] !== "quartz_core" && bindings.has(parts[0])) {
+      if (visited.has(parts[0])) return false;
+      visited.add(parts[0]);
+      parts = [...bindings.get(parts[0])!, ...parts.slice(1)];
+    }
+    return parts[0] === "quartz_core" && parts.length > 1 &&
+      !coreFacades.some((facade) => facade === parts[1]);
+  }
+  const offsets = imports.filter((entry) => entry.paths.some(forbidden))
+    .map((entry) => entry.offset);
+  const references = /\b\w+(?:\s*::\s*\w+)+/g;
+  for (const match of code.matchAll(references)) {
+    if (
+      imports.some((entry) =>
+        entry.offset <= match.index && match.index < entry.end
+      )
+    ) continue;
+    if (forbidden(match[0].split(/\s*::\s*/))) offsets.push(match.index);
+  }
+  return [...new Set(offsets)].sort((a, b) => a - b).map((offset) =>
+    `${
+      location(path, code, offset)
+    }: quartz_core paths must start with a public facade (G11; allowed: ${
+      coreFacades.join(", ")
+    })`
+  );
+}
+
 /** Modules that permit preview-only switches, including their child files. */
 const uiPreviewModules = [
   "app/preview",
@@ -625,8 +681,15 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
     )].map((match) => match[1]),
   );
   for (const source of sources) {
-    const crate = /^crates\/([^/]+)\/src\/.*\.rs$/.exec(source.path)?.[1];
+    const crate = /^crates\/([^/]+)\/(?:src|tests)\/.*\.rs$/.exec(source.path)
+      ?.[1];
     if (!crate) continue;
+    if (!source.path.includes("/src/")) {
+      violations.push(
+        ...coreFacadeViolations(source.path, rustCode(source.content)),
+      );
+      continue;
+    }
     if (
       source.path.startsWith("crates/quartz-ui/src/app/shell/") ||
       source.path.startsWith("crates/quartz-ui/src/model/")
@@ -644,6 +707,7 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
     const literals: RustLiteral[] = [];
     const code = rustCode(source.content, literals);
     violations.push(...moduleRemappingViolations(source.path, code));
+    violations.push(...coreFacadeViolations(source.path, code));
     violations.push(...modelLinkViolations(source.path, code));
     if (crate === "quartz-ui" && !isUiPreviewModule(source.path)) {
       const production = productionCode(code).code;
@@ -758,7 +822,16 @@ export async function readRustSources(root: string): Promise<RustSource[]> {
     }
   }
   for await (const entry of Deno.readDir(join(root, "crates"))) {
-    if (entry.isDirectory) await visit(`crates/${entry.name}/src`);
+    if (entry.isDirectory) {
+      await visit(`crates/${entry.name}/src`);
+      if (entry.name === "quartz" || entry.name === "quartz-dev") {
+        try {
+          await visit(`crates/${entry.name}/tests`);
+        } catch (error) {
+          if (!(error instanceof Deno.errors.NotFound)) throw error;
+        }
+      }
+    }
   }
   return sources.sort((a, b) => a.path.localeCompare(b.path));
 }
@@ -790,7 +863,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G10: persistence layering, data IPC operation literals, platform storage isolation, store write inputs and UI model transport isolation).",
+    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G11: persistence layering, data IPC operation literals, platform storage isolation, store write inputs and UI model transport isolation and G11 core facades).",
   );
 }
 

@@ -1,6 +1,6 @@
 use super::*;
 use clap::Parser;
-use quartz_core::selfreg_external::{self as external, AuthTime};
+use quartz_core::signals::{self as external, AuthTime};
 use quartz_domain::capture::MonoInstant;
 use serde_json::json;
 const SOURCE: &str = "10000000-0000-0000-0000-000000000001";

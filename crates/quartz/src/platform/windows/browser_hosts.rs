@@ -17,7 +17,7 @@ use windows::{
 };
 
 use super::WideString;
-use quartz_core::core::browser_hosts::{
+use quartz_core::ports::{
     BrowserHostRegistry, BrowserHostsPort, ManageBrowserHostsError, NativeHostManager,
     RegistryHostEntry, StdBrowserHostFs,
 };

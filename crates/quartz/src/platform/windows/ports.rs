@@ -4,7 +4,7 @@ use super::{
     CreateDeviceIdSnafu, CreateInstanceIdSnafu, ReadSessionIdSnafu, RunCoreError, foreground, ipc,
     locale, sources, tray,
 };
-use quartz_core::core::app::{CallPlatformPortError, CorePipe, PipePorts, PlatformPorts};
+use quartz_core::ports::{CallPlatformPortError, CorePipe, PipePorts, PlatformPorts};
 use quartz_types::WindowsSessionId;
 use snafu::ResultExt;
 use std::{
@@ -126,7 +126,7 @@ impl PlatformPortsWindowsExt for PlatformPorts {
         Ok(Self {
             wake: wake.notifier(),
             clock: sources::clock(),
-            database: quartz_core::core::app::ports::DatabasePlatformPorts {
+            database: quartz_core::ports::DatabasePlatformPorts {
                 locale: Arc::new(|| Ok(locale::UserLocale::read()?)),
                 secrets: Box::new(|| Box::new(super::dpapi::WindowsSecrets)),
             },
@@ -156,7 +156,7 @@ impl PlatformPortsWindowsExt for PlatformPorts {
 impl CorePipe for ipc::PipeServer {
     fn target_control_body(
         &self,
-        connection: quartz_core::core::app::ports::ConnectionId,
+        connection: quartz_core::ports::ConnectionId,
         body: quartz_protocol::ControlBody,
     ) {
         self.target_control_body(connection, body);
@@ -164,7 +164,7 @@ impl CorePipe for ipc::PipeServer {
 
     fn target_control(
         &self,
-        connection: quartz_core::core::app::ports::ConnectionId,
+        connection: quartz_core::ports::ConnectionId,
         op: quartz_protocol::ControlOp,
     ) {
         self.target_control(connection, op);

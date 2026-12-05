@@ -1341,5 +1341,3 @@ pub(crate) mod tests {
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
-#[cfg(all(not(test), feature = "test-support"))]
-pub use test_support as tests;

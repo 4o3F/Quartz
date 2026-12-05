@@ -4,14 +4,14 @@
 pub(crate) mod data;
 pub(crate) mod data_error;
 pub(crate) mod diagnostics;
-pub mod dispatch;
-pub mod ports;
-pub mod query_dispatch;
+pub(crate) mod dispatch;
+pub(crate) mod ports;
+pub(crate) mod query_dispatch;
 pub(crate) mod query_runner;
 mod queue;
-pub mod selfreg_reads;
+pub(crate) mod selfreg_reads;
 pub(crate) mod settings;
-pub mod version_dispatch;
+pub(crate) mod version_dispatch;
 pub(crate) mod write_wait;
 use queue::TransactionPlan;
 pub(crate) use queue::WriteQueue;
@@ -310,4 +310,4 @@ impl Persistence {
 
 /// Capture fixtures shared with platform integration tests.
 #[cfg(any(test, feature = "test-support"))]
-pub mod test_support;
+pub(crate) mod test_support;

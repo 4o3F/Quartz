@@ -169,7 +169,7 @@ struct WindowState {
     taskbar_created: u32,
     events: RefCell<VecDeque<CoreEvent>>,
     ingress: RefCell<Option<super::super::sources::SystemIngress>>,
-    commands: RefCell<Option<quartz_core::core::app::MainReceiver>>,
+    commands: RefCell<Option<quartz_core::runtime::MainReceiver>>,
 }
 
 impl WindowState {
@@ -202,7 +202,7 @@ impl WindowState {
         }
         // Semantic actions are deduplicated; the one-shot timer has at most one pending deadline.
         if matches!(event, CoreEvent::Hotkey(_)) {
-            if events.len() < quartz_core::core::app::SELFREG_REQUEST_CAPACITY {
+            if events.len() < quartz_core::selfreg::SELFREG_REQUEST_CAPACITY {
                 events.push_back(event);
             }
             return;
@@ -338,7 +338,7 @@ impl Window {
 
     pub(in crate::platform::windows) fn attach_commands(
         &self,
-        commands: quartz_core::core::app::MainReceiver,
+        commands: quartz_core::runtime::MainReceiver,
     ) {
         *self.state.commands.borrow_mut() = Some(commands);
     }
@@ -471,7 +471,7 @@ impl CallbackWindow {
                     {
                         return LRESULT(0);
                     }
-                    use quartz_core::core::sources::ClockReader;
+                    use quartz_core::capture::ClockReader;
                     match super::super::sources::SystemClock.read() {
                         Ok(at) => {
                             if let Some(ingress) = state.ingress.borrow().as_ref()
@@ -551,8 +551,8 @@ mod tests {
     #[test]
     fn fatal_worker_wake_ends_a_modeled_modal_menu_without_draining_commands() {
         let state = WindowState::new(WM_APP);
-        let commands = quartz_core::core::app::MainReceiver::fatal_for_test(
-            quartz_core::core::app::Worker::Capture,
+        let commands = quartz_core::runtime::MainReceiver::fatal_for_test(
+            quartz_core::contracts::Worker::Capture,
         );
         *state.commands.borrow_mut() = Some(commands.clone());
         let ended = std::cell::Cell::new(false);
@@ -582,7 +582,7 @@ mod tests {
         state.enqueue(CoreEvent::Hover);
         state.fail(
             CallbackFailure::TimerObservation,
-            quartz_core::core::app::ObserveCaptureError::Disconnected,
+            quartz_core::ports::ObserveCaptureError::Disconnected,
         );
         assert_eq!(
             state.take_terminal(),
@@ -773,12 +773,12 @@ mod tests {
         state.enqueue(CoreEvent::Hotkey(message));
         state.enqueue(CoreEvent::Hotkey(message));
         assert_eq!(state.drain_events().len(), 2);
-        for _ in 0..quartz_core::core::app::SELFREG_REQUEST_CAPACITY + 10 {
+        for _ in 0..quartz_core::selfreg::SELFREG_REQUEST_CAPACITY + 10 {
             state.enqueue(CoreEvent::Hotkey(message));
         }
         assert_eq!(
             state.drain_events().len(),
-            quartz_core::core::app::SELFREG_REQUEST_CAPACITY
+            quartz_core::selfreg::SELFREG_REQUEST_CAPACITY
         );
     }
 }

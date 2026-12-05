@@ -1,6 +1,6 @@
 //! FileDescription selection using version-resource translations (i18n 10 §5).
 
-use quartz_core::core::foreground::Translation;
+use quartz_core::capture::Translation;
 use windows::{
     Win32::{
         Foundation::{

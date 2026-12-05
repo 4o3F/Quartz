@@ -11,7 +11,10 @@ use windows::{
 };
 
 use super::handle::OwnedHandle;
-use quartz_core::{LaunchIntent, PowerSource, ProcessId};
+use quartz_core::{
+    contracts::ProcessId,
+    presentation::{LaunchIntent, PowerSource},
+};
 
 /// Failures while resolving the executable and creating the UI child.
 #[derive(Debug, Snafu)]
@@ -125,7 +128,7 @@ impl UiProcess {
     }
 }
 
-impl quartz_core::UiProcess for UiProcess {
+impl quartz_core::presentation::UiProcess for UiProcess {
     fn pid(&self) -> ProcessId {
         self.pid
     }

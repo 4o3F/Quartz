@@ -3,14 +3,13 @@
 use super::Window;
 use super::desktop::DesktopWindowsExt;
 use crate::platform::windows::sources::SystemClock;
-use quartz_core::core::{
-    app::{CaptureSender, ObserveCaptureError, ObservedEvent},
-    foreground::{
-        CoverageChange, CurrentForeground, Desktop, DisplayAffinity, EventDecision, EventKind,
-        ForegroundReads, NativeEvent, ReadCause, ReadDecision, ReadSample, RebindDecision,
-        Snapshot, TITLE_BUFFER_UNITS, TitleRead,
+use quartz_core::{
+    capture::{
+        ClockReader, CoverageChange, CurrentForeground, Desktop, DisplayAffinity, EventDecision,
+        EventKind, ForegroundReads, NativeEvent, ObservedEvent, ReadCause, ReadClockError,
+        ReadDecision, ReadSample, RebindDecision, Snapshot, TITLE_BUFFER_UNITS, TitleRead,
     },
-    sources::{ClockReader, ReadClockError},
+    ports::{CaptureSender, ObserveCaptureError},
 };
 use quartz_domain::capture::MonoInstant;
 use quartz_domain::capture::{CaptureEvent, HookTarget, ObservationSource, Timestamp, Title};
@@ -670,7 +669,7 @@ unsafe extern "system" fn callback(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_core::core::foreground::{SELF_CHILD, WINDOW_OBJECT};
+    use quartz_core::capture::{SELF_CHILD, WINDOW_OBJECT};
     use quartz_domain::capture::WindowHandle;
 
     #[test]

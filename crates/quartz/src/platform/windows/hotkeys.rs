@@ -1,4 +1,4 @@
-use quartz_core::core::app::{coordinator::Event, selfreg::Snapshot};
+use quartz_core::{contracts::Event, selfreg::Snapshot};
 use quartz_domain::selfreg::{ctdp::DefinitionStatus, signal::ObjectId};
 use quartz_schema::{
     selfreg::ProtocolObjectId,

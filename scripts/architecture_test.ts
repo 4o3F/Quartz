@@ -1,6 +1,7 @@
 import {
   type CargoDependency,
   type CargoMetadata,
+  coreFacades,
   dependencyViolations,
   dependencyWhitelist,
   readRustSources,
@@ -14,6 +15,85 @@ function equal(actual: unknown, expected: unknown): void {
     throw new Error(`${JSON.stringify(actual)} != ${JSON.stringify(expected)}`);
   }
 }
+
+Deno.test("G11 accepts every facade in production and tests of both consumers", () => {
+  for (const crate of ["quartz", "quartz-dev"]) {
+    for (const file of ["src/main.rs", "src/tests/mod.rs", "tests/facade.rs"]) {
+      for (const facade of coreFacades) {
+        equal(
+          sourceViolations([{
+            path: `crates/${crate}/${file}`,
+            content: `use quartz_core::{${facade}::{self as api, Contract}};
+use quartz_core as core_api;
+use core_api::${facade}::Contract as Alias;
+fn run() { quartz_core::${facade}::start(); api::start(); core_api::${facade}::start(); }`,
+          }]),
+          [],
+        );
+      }
+    }
+  }
+});
+
+Deno.test("G11 rejects internal trees, root items, unknown facades and globs", () => {
+  for (const crate of ["quartz", "quartz-dev"]) {
+    for (const file of ["src/main.rs", "src/tests/mod.rs", "tests/facade.rs"]) {
+      for (
+        const reference of [
+          "use quartz_core::core::app::CoreRuntime;",
+          "use quartz_core::{persistence::query_dispatch::QueryPort};",
+          "use {quartz_core::{selfreg_external::crypto::SecretKey}};",
+          "use ::quartz_core::unknown::Contract as Public;",
+          "use quartz_core::ProcessId;",
+          "use quartz_core::*;",
+          "fn run() { quartz_core :: core :: app :: start(); }",
+          "#[cfg(test)] mod tests { use quartz_core::core::app::Workers; }",
+        ]
+      ) {
+        const path = `crates/${crate}/${file}`;
+        equal(sourceViolations([{ path, content: reference }]), [
+          `${path}:1: quartz_core paths must start with a public facade (G11; allowed: ${
+            coreFacades.join(", ")
+          })`,
+        ]);
+      }
+    }
+  }
+});
+
+Deno.test("G11 follows crate aliases and grouped imports through aliases", () => {
+  const path = "crates/quartz/src/platform/windows/tests.rs";
+  for (
+    const content of [
+      "use quartz_core as engine;\nuse engine::{core::app::CoreRuntime};",
+      "use quartz_core as engine;\nfn run() { engine::persistence::start(); }",
+      "extern crate quartz_core as engine;\nuse engine::core::app::CoreRuntime;",
+      "use quartz_core as engine;\nuse engine::{core as hidden};",
+    ]
+  ) {
+    equal(sourceViolations([{ path, content }]), [
+      `${path}:2: quartz_core paths must start with a public facade (G11; allowed: ${
+        coreFacades.join(", ")
+      })`,
+    ]);
+  }
+});
+
+Deno.test("G11 ignores comments and literals and leaves core implementation paths alone", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-dev/src/main.rs",
+      content: `// use quartz_core::core::app::CoreRuntime;
+/* quartz_core::persistence::start(); */
+const PATH: &str = r#"quartz_core::selfreg_external::Registry"#;
+const OTHER: &str = "quartz_core::core::app";`,
+    }, {
+      path: "crates/quartz-core/src/tests/mod.rs",
+      content: "use crate::core::app::CoreRuntime;",
+    }]),
+    [],
+  );
+});
 
 Deno.test("G3 accepts the cap and rejects oversized nested shell and model files", () => {
   for (

@@ -62,7 +62,7 @@ fn publication() -> SelfregPublication {
             .parse::<RequestId>()
             .expect("uuid")
     };
-    let mut snapshot = quartz_core::core::app::selfreg::Snapshot::default();
+    let mut snapshot = quartz_core::selfreg::Snapshot::default();
     for (at, command) in [
         (
             0,
@@ -170,11 +170,11 @@ fn suppressed_or_failed_delivery_keeps_pending_records_and_failed_delivery_can_r
             .iter()
             .any(|effect| matches!(
                 effect,
-                quartz_core::core::app::coordinator::notifications::Notification::Violation { .. }
+                quartz_core::presentation::Notification::Violation { .. }
             ))
     );
     port.notifications
-        .completed(quartz_core::core::app::coordinator::notifications::Notification::Clear);
+        .completed(quartz_core::presentation::Notification::Clear);
     port.notifier.fail = true;
     assert!(
         port.publish(
@@ -190,7 +190,7 @@ fn suppressed_or_failed_delivery_keeps_pending_records_and_failed_delivery_can_r
             .iter()
             .any(|effect| matches!(
                 effect,
-                quartz_core::core::app::coordinator::notifications::Notification::Violation { .. }
+                quartz_core::presentation::Notification::Violation { .. }
             ))
     );
     port.notifier.fail = false;
@@ -207,7 +207,7 @@ fn suppressed_or_failed_delivery_keeps_pending_records_and_failed_delivery_can_r
             .iter()
             .any(|effect| matches!(
                 effect,
-                quartz_core::core::app::coordinator::notifications::Notification::Violation { .. }
+                quartz_core::presentation::Notification::Violation { .. }
             ))
     );
     assert_eq!(publication.pending_count, 1);
@@ -220,7 +220,7 @@ fn silent_reset_notices_are_deduplicated_and_disabled_delivery_has_no_effects() 
     publication.intent = SelfregIntent::Snapshot;
     publication
         .reset_notices
-        .push(quartz_core::core::app::selfreg::toast::ResetNotice {
+        .push(quartz_core::selfreg::toast::ResetNotice {
             object: "20000000-0000-0000-0000-000000000001"
                 .parse()
                 .expect("chain"),
@@ -250,10 +250,7 @@ fn silent_reset_notices_are_deduplicated_and_disabled_delivery_has_no_effects() 
         port.notifications
             .plan(&publication)
             .iter()
-            .any(|effect| matches!(
-                effect,
-                quartz_core::core::app::coordinator::notifications::Notification::Reset(_)
-            ))
+            .any(|effect| matches!(effect, quartz_core::presentation::Notification::Reset(_)))
     );
     port.notifier.fail = false;
     for _ in 0..2 {

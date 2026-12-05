@@ -4,8 +4,8 @@ mod reply;
 mod routing;
 
 pub use crate::core::app::selfreg::calls::ReadRequest;
-#[cfg(any(test, feature = "test-support"))]
-pub use crate::core::app::selfreg::calls::view;
+#[cfg(test)]
+pub(crate) use crate::core::app::selfreg::calls::view;
 pub(super) use reply::PendingCall;
 pub use routing::IpcCall;
 

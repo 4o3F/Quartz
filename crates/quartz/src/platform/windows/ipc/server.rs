@@ -4,9 +4,10 @@ use super::{
     CheckPeerError, CreatePipeSecurityError, PipeName, ProcessIdentity, security::PipeSecurity,
 };
 use crossbeam_channel::{Receiver, bounded};
-pub(crate) use quartz_core::ipc::connection::ConnectionTimeouts;
-use quartz_core::ipc::{
-    ConnectionSession, Services, connection::Connection, registry::RegistryHandle,
+pub(crate) use quartz_core::ipc::ConnectionTimeouts;
+use quartz_core::{
+    ipc::{Connection, ConnectionSession, RegistryHandle},
+    ports::Services,
 };
 use quartz_pipe::Win32ErrorCode;
 use snafu::{Report, ResultExt, Snafu};
@@ -44,7 +45,7 @@ const SHUTDOWN_FLUSH_POLL: Duration = Duration::from_millis(10);
 enum ServerMessage {
     Control(quartz_protocol::ControlOp),
     TargetControl {
-        connection: quartz_core::ipc::registry::ConnectionId,
+        connection: quartz_core::ports::ConnectionId,
         body: quartz_protocol::ControlBody,
     },
     #[cfg(test)]
@@ -188,7 +189,7 @@ impl PipeServer {
     }
     pub(crate) fn target_control(
         &self,
-        connection: quartz_core::ipc::registry::ConnectionId,
+        connection: quartz_core::ports::ConnectionId,
         op: quartz_protocol::ControlOp,
     ) {
         self.target_control_body(
@@ -201,7 +202,7 @@ impl PipeServer {
     }
     pub(crate) fn target_control_body(
         &self,
-        connection: quartz_core::ipc::registry::ConnectionId,
+        connection: quartz_core::ports::ConnectionId,
         body: quartz_protocol::ControlBody,
     ) {
         if let Err(error) = self
@@ -380,7 +381,7 @@ impl IoThread {
             life: life.clone(),
         }
     }
-    async fn flush_shutdown(&self, outboxes: &[quartz_core::ipc::outbox::OutboxHandle]) {
+    async fn flush_shutdown(&self, outboxes: &[quartz_core::ipc::OutboxHandle]) {
         if self.connections.is_empty() {
             return;
         }
@@ -673,7 +674,7 @@ impl Slot {
                     services: self.services.clone(),
                     registry: self.registry.clone(),
                     timeouts: self.timeouts,
-                    peer_pid: quartz_core::ProcessId::new(pid),
+                    peer_pid: quartz_core::contracts::ProcessId::new(pid),
                 })
                 .run(read, write, &mut session, hello_deadline)
                 .await
@@ -769,7 +770,7 @@ impl AsyncWrite for PipeTransport {
 mod tests {
     use super::*;
     use futures_util::{SinkExt, StreamExt};
-    use quartz_core::ipc::StatusPublisher;
+    use quartz_core::ports::StatusPublisher;
     use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
     use tokio_util::codec::Framed;
 
@@ -786,8 +787,7 @@ mod tests {
             .build()
             .expect("production-size blocking pool");
         runtime.block_on(async {
-            let database =
-                quartz_core::persistence::query_dispatch::test_support::TestDatabase::start();
+            let database = quartz_core::test_support::TestDatabase::start();
             let pool = Arc::new(AuthenticationPool::new());
             let mut releases = Vec::new();
             let mut tasks = Vec::new();
@@ -875,9 +875,9 @@ mod tests {
             services: fixture.slot.services.clone(),
             registry: fixture.slot.registry.clone(),
             timeouts: ConnectionTimeouts::default(),
-            peer_pid: quartz_core::ProcessId::new(1),
+            peer_pid: quartz_core::contracts::ProcessId::new(1),
         };
-        let mut client = quartz_core::ipc::connection::tests::MemoryClient::connect(
+        let mut client = quartz_core::test_support::MemoryClient::connect(
             connection,
             quartz_protocol::HelloRole::Cli,
         )
@@ -1094,17 +1094,15 @@ mod tests {
 
     struct TestSlot {
         slot: Slot,
-        _queries:
-            crossbeam_channel::Receiver<quartz_core::persistence::query_dispatch::QueryCommand>,
-        _database: quartz_core::persistence::query_dispatch::test_support::TestDatabase,
+        _queries: crossbeam_channel::Receiver<quartz_core::test_support::QueryCommand>,
+        _database: quartz_core::test_support::TestDatabase,
         _status: StatusPublisher,
     }
     fn slot() -> TestSlot {
         let suffix = windows::core::GUID::new().expect("test pipe suffix");
         let publisher = StatusPublisher::new(quartz_schema::InstanceId(format!("{suffix:?}")));
-        let channel = quartz_core::persistence::query_dispatch::QueryChannel::new();
-        let database =
-            quartz_core::persistence::query_dispatch::test_support::TestDatabase::start();
+        let channel = quartz_core::test_support::QueryChannel::new();
+        let database = quartz_core::test_support::TestDatabase::start();
         let received = database.versions.clone();
         TestSlot {
             _queries: channel.receiver,
@@ -1116,24 +1114,21 @@ mod tests {
                     received.clone(),
                     Arc::new(|_| Ok(())),
                     publisher.browser_streams(),
-                    quartz_core::ipc::browser::BrowserCapturePort::noop(),
+                    quartz_core::ports::BrowserCapturePort::noop(),
                 ),
                 services: Services {
-                    selfreg: quartz_core::core::app::SelfregPort::unavailable(),
-                    icons: quartz_core::IconPort::unavailable(),
-                    summary: quartz_core::core::app::ports::summary::SummaryTask::channel(
-                        std::sync::Arc::new(|| {}),
-                    )
-                    .task,
-                    timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
+                    selfreg: quartz_core::selfreg::SelfregPort::unavailable(),
+                    icons: quartz_core::ports::IconPort::unavailable(),
+                    summary: quartz_core::ports::SummaryTask::channel(std::sync::Arc::new(|| {}))
+                        .task,
+                    timed: quartz_core::ports::TimedPolicyPort::unavailable(),
                     queries: channel.port,
-                    writes: quartz_core::ipc::WriteChannel::new().port,
+                    writes: quartz_core::test_support::WriteChannel::new().port,
                     versions: received,
                     status: publisher.subscribe(),
                     browser_streams: publisher.browser_streams(),
-                    browser: quartz_core::ipc::browser::BrowserCapturePort::noop(),
-                    browser_hosts:
-                        quartz_core::core::browser_hosts::test_support::in_memory_browser_hosts(),
+                    browser: quartz_core::ports::BrowserCapturePort::noop(),
+                    browser_hosts: quartz_core::test_support::in_memory_browser_hosts(),
                     ui: Arc::new(|_| Ok(())),
                 },
                 listener: Arc::new(PipeListener {

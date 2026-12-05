@@ -1,7 +1,7 @@
-pub(super) use quartz_core::core::app::selfreg::toast::{Action, Activation};
-use quartz_core::core::app::{
+pub(super) use quartz_core::selfreg::toast::{Action, Activation};
+use quartz_core::selfreg::{
     SelfregAction, SelfregPort,
-    selfreg::toast::{Call, ForwardRequest},
+    toast::{Call, ForwardRequest},
 };
 use std::{
     ffi::c_void,

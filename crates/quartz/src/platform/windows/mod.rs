@@ -1,9 +1,9 @@
 //! Windows core lifecycle and main-thread platform integration.
 
 #[cfg(any(windows, test))]
-use quartz_core::core::app::DataDirectoryCoreLogExt;
+use quartz_core::runtime::DataDirectoryCoreLogExt;
 #[cfg(test)]
-use quartz_core::persistence::{PersistenceState, test_support::CaptureFixture as Fixture};
+use quartz_core::{contracts::PersistenceState, test_support::CaptureFixture as Fixture};
 
 mod app_icon;
 mod autostart;
@@ -27,16 +27,14 @@ mod tray;
 mod ui_supervisor;
 use ui_supervisor::{UiProcessSupervisor, UiWake};
 
-use quartz_core::core::app::coordinator::{
-    Coordinator, Event, LogicalDayEffect, MainEffect, WriteKind,
+use quartz_core::{
+    contracts::{Event, LogicalDayEffect, MainEffect, WriteKind},
+    runtime::Coordinator,
 };
-use quartz_core::core::app::{
-    Autostart, CoreRuntime, MainCommand, PlatformPorts, RuntimeExit, StartCoreError, StopCoreError,
-    Worker,
-    ports::{
-        UiCommand,
-        status::{RefreshLogicalDay, StatusPublisher},
-    },
+use quartz_core::{
+    contracts::{MainCommand, Worker},
+    ports::{PlatformPorts, RefreshLogicalDay, StatusPublisher, UiCommand},
+    runtime::{Autostart, CoreRuntime, RuntimeExit, StartCoreError, StopCoreError},
 };
 use quartz_domain::capture::CaptureEffect;
 use quartz_schema::startup_error::{CoreError, CoreErrorCode};
@@ -47,7 +45,7 @@ use snafu::{ResultExt, Snafu};
 use windows::Win32::UI::WindowsAndMessaging::{self, MSG, PM_REMOVE, WM_QUIT};
 
 pub(crate) use instance::{AcquireInstance, AcquireInstanceError};
-use quartz_core::{UiControl, logging};
+use quartz_core::{logging, presentation::UiControl};
 use quartz_data::DataDirectory;
 #[cfg(test)]
 use tray::TrayIconState;
@@ -194,11 +192,11 @@ pub(crate) struct CoreProcess {
     hooks: foreground::HookHealth,
     ui: UiProcessSupervisor,
     coordinator: Coordinator,
-    hotkey_port: Option<quartz_core::core::app::SelfregPort>,
+    hotkey_port: Option<quartz_core::selfreg::SelfregPort>,
     toasts: toast::WindowsToasts,
     untriggered_changes: u64,
-    summary: Option<quartz_core::core::app::ports::summary::SummaryPort>,
-    versions: Option<quartz_core::persistence::version_dispatch::VersionPort>,
+    summary: Option<quartz_core::ports::SummaryPort>,
+    versions: Option<quartz_core::ports::VersionPort>,
 }
 impl CoreProcess {
     pub(crate) fn new() -> Self {
@@ -487,7 +485,7 @@ impl CoreProcess {
             } => {
                 if let Some(control) = self.ui.register(
                     connection,
-                    quartz_core::ipc::registry::UiPeer { pid, state },
+                    quartz_core::ipc::UiPeer { pid, state },
                     registered_at,
                 ) {
                     self.send_ui(control, runtime);
@@ -559,13 +557,11 @@ impl CoreProcess {
                 timed,
             } => {
                 self.coordinate(
-                    Event::Capture(Box::new(
-                        quartz_core::core::app::coordinator::CaptureUpdate {
-                            state,
-                            foreground,
-                            timed,
-                        },
-                    )),
+                    Event::Capture(Box::new(quartz_core::contracts::CaptureUpdate {
+                        state,
+                        foreground,
+                        timed,
+                    })),
                     tray,
                     status,
                     runtime,
@@ -706,7 +702,7 @@ impl CoreProcess {
     fn submit_write(
         &mut self,
         kind: WriteKind,
-        request: quartz_core::persistence::dispatch::WriteRequest,
+        request: quartz_core::contracts::WriteRequest,
         runtime: &CoreRuntime,
     ) {
         if let Err(error) = runtime.submit_write(kind, request) {
@@ -794,16 +790,14 @@ impl CoreProcess {
     }
     fn refresh_tray(&self, tray: &mut Tray, status: &StatusPublisher, refresh: TrayRefresh) {
         let snapshot = status.subscribe().borrow().snapshot();
-        let presentation = self
-            .coordinator
-            .tray(quartz_core::core::app::coordinator::TrayInput {
-                now_ms: jiff::Timestamp::now().as_millisecond(),
-                opening: self.ui.opening(),
-                hooks_degraded: self.hooks == foreground::HookHealth::Degraded,
-                stop_reason: status.stop_reason(),
-                timed: status.timed_policies(),
-                locale: status.ui_settings().locale,
-            });
+        let presentation = self.coordinator.tray(quartz_core::contracts::TrayInput {
+            now_ms: jiff::Timestamp::now().as_millisecond(),
+            opening: self.ui.opening(),
+            hooks_degraded: self.hooks == foreground::HookHealth::Degraded,
+            stop_reason: status.stop_reason(),
+            timed: status.timed_policies(),
+            locale: status.ui_settings().locale,
+        });
         tray.set_content(tray::TrayContent {
             selfreg: presentation.selfreg,
             summary: self.summary.as_ref().and_then(|summary| summary.latest()),
@@ -906,7 +900,7 @@ mod tests {
                 };
                 assert_eq!(fields.level, CaptureLevel::TitleHidden);
                 assert_eq!(fields.title, None);
-                let publisher = quartz_core::core::app::ports::status::StatusPublisher::new(
+                let publisher = quartz_core::ports::StatusPublisher::new(
                     quartz_schema::InstanceId("offline-privacy".into()),
                 );
                 publisher.publish_snapshot(
@@ -1073,7 +1067,7 @@ mod tests {
     }
     #[test]
     fn write_completion_preserves_failed_prompt_and_clears_successful_prompt() {
-        use quartz_core::core::app::annotation::{IdleAvailability, MIN_ANNOTATION_IDLE_MS};
+        use quartz_core::presentation::{IdleAvailability, MIN_ANNOTATION_IDLE_MS};
         use quartz_data::store::capture::test_support::at;
         use quartz_domain::capture::{AvailabilityEndReason, RowId};
         let mut process = CoreProcess::new();
@@ -1094,7 +1088,7 @@ mod tests {
             .expect("idle prompt");
         for succeeded in [false, true] {
             process.coordinator.handle(Event::Annotate {
-                choice: quartz_core::core::app::annotation::AnnotationChoice::Rest,
+                choice: quartz_core::presentation::AnnotationChoice::Rest,
                 now_ms: MIN_ANNOTATION_IDLE_MS,
             });
             process.write_completed(WriteKind::Annotation, succeeded);
@@ -1112,12 +1106,9 @@ mod tests {
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")
                 .snapshots();
-        let quartz_core::persistence::version_dispatch::VersionChannel { publisher, port } =
-            quartz_core::persistence::version_dispatch::VersionPublisher::open(
-                &mut fixture.store,
-                snapshots,
-            )
-            .expect("versions");
+        let quartz_core::test_support::VersionChannel { publisher, port } =
+            quartz_core::test_support::VersionPublisher::open(&mut fixture.store, snapshots)
+                .expect("versions");
         let status = StatusPublisher::new(quartz_schema::InstanceId("tz-refresh".into()));
         let mut process = CoreProcess::new();
         process.versions = Some(port);
@@ -1129,7 +1120,7 @@ mod tests {
         process.refresh_logical_day(&status, RefreshLogicalDay::ResetZone);
         assert!(matches!(
             publisher.requests.try_recv().expect("refresh command"),
-            quartz_core::persistence::version_dispatch::VersionCommand::Refresh
+            quartz_core::test_support::VersionCommand::Refresh
         ));
     }
 }

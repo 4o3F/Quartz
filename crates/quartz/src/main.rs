@@ -301,7 +301,7 @@ impl CliCommand {
                 .run(quartz_pipe::CoreClient::connect().context(SettingsSnafu)?)
                 .context(SettingsSnafu),
             #[cfg(windows)]
-            Self::Status => quartz_core::ipc::client::print_status(
+            Self::Status => quartz_core::ipc::print_status(
                 quartz_pipe::CoreClient::connect().context(StatusSnafu)?,
             )
             .context(StatusSnafu),
@@ -357,8 +357,9 @@ fn main() -> ExitCode {
     };
     match args.command {
         #[cfg(windows)]
-        None => platform::CoreProcess::new()
-            .run(quartz_core::core::app::Autostart::from(args.autostart)),
+        None => {
+            platform::CoreProcess::new().run(quartz_core::runtime::Autostart::from(args.autostart))
+        }
         #[cfg(not(windows))]
         None => ExitCode::FAILURE,
         #[cfg(windows)]

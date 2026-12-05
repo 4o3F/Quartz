@@ -126,7 +126,7 @@ pub(super) fn violation(target: &Activation, content: &Content<'_>, language: La
 }
 
 pub(super) fn reset(
-    notice: &quartz_core::core::app::selfreg::toast::ResetNotice,
+    notice: &quartz_core::selfreg::toast::ResetNotice,
     language: Language,
 ) -> String {
     let title = MessageKey::new("toast.selfreg.reset.title")
@@ -189,7 +189,7 @@ mod tests {
     }
     #[test]
     fn reset_notice_uses_design_copy_escapes_names_and_is_silent() {
-        let notice = quartz_core::core::app::selfreg::toast::ResetNotice {
+        let notice = quartz_core::selfreg::toast::ResetNotice {
             object: "20000000-0000-0000-0000-000000000001"
                 .parse()
                 .expect("object"),
@@ -204,7 +204,7 @@ mod tests {
         let english = reset(&notice, Language::English);
         assert!(english.contains("Next task starts at #1, generation 4."));
         let escaped = reset(
-            &quartz_core::core::app::selfreg::toast::ResetNotice {
+            &quartz_core::selfreg::toast::ResetNotice {
                 name: "<&>".into(),
                 ..notice
             },

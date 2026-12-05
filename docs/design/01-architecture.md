@@ -117,11 +117,28 @@ crates/
 | `quartz-types` | 无 |
 | `quartz-i18n` | 无 |
 
-`quartz-core` 公开 `core`、`ipc`、`logging`、`persistence`、`selfreg_external` 五个顶层模块，其余实现模块私有；进程身份、图标端口、托盘绘制与提示、界面状态机等契约从 crate 根重导出。`quartz-data` 在根公开 `budget`、`error`、`query`、`rules`、`store` 门面并重导出数据目录类型；`store` 集中重导出存储类型与错误，`schema`、底层行类型与写连接仅在 crate 内可见。调用方直接导入这些契约，crate 根不再通过模块别名桥接其他 crate 的内部路径。
+`quartz-core` 通过以下公共入口向 `quartz` 和 `quartz-dev` 提供契约。`core`、`persistence`、`selfreg_external` 模块树仅在 crate 内可见；`ipc` 的连接、注册表与 outbox 实现子模块也仅在 crate 内可见。
+
+| 公共入口 | 提供的契约 |
+|---|---|
+| `runtime` | 核心启动、运行、关闭、主线程接收器和协调器 |
+| `ports` | 平台端口、采集投递、应用服务、查询和版本端口及对应错误类型 |
+| `contracts` | 主线程命令、协调事件与效果、写入请求与响应、持久化状态、进程标识和查询限制 |
+| `capture` | 前台观测与过滤、元数据缓存、时钟与会话采样接口 |
+| `presentation` | 托盘绘制与摘要、提示、界面状态机、快速标注和通知决策 |
+| `selfreg` | 自控发布、快照与请求端口；`toast` 和 `tray` 子入口提供平台交互契约 |
+| `signals` | 外部信号签名、认证、密钥提供接口与来源注册表 |
+| `ipc` | 连接运行入口、会话、连接超时、注册表句柄、outbox 句柄和状态命令行客户端 |
+| `logging` | 入口日志初始化、日志守卫与启动诊断 |
+| `test_support` | 测试数据库、采集夹具、内存端口、内存 IPC 客户端和测试装配通道；由现有 `test-support` feature 启用 |
+
+公共入口逐项重导出契约。消费方的生产代码和测试只通过这些入口访问 `quartz-core`，由架构守卫强制。
+
+`quartz-data` 在根公开 `budget`、`error`、`query`、`rules`、`store` 门面并重导出数据目录类型；`store` 集中重导出存储类型与错误，`schema`、底层行类型与写连接仅在 crate 内可见。调用方直接导入这些契约，crate 根不再通过模块别名桥接其他 crate 的内部路径。
 
 架构边界与依赖规则：
 
-`scripts/architecture.ts` 检查全部依赖种类及平台条件依赖的白名单、源码跨层引用、`quartz-core` 的 Windows API 隔离、UI 模型的 GPUI 隔离、UI 预览隔离、持久化分层、数据层操作名隔离、平台存储隔离、存储写入输入隔离和 P3 规则。`deno task architecture` 执行检查，`scripts/architecture_test.ts` 验证守卫及真实工作区，纳入 `deno task test`。
+`scripts/architecture.ts` 检查全部依赖种类及平台条件依赖的白名单、源码跨层引用、`quartz-core` 的 Windows API 隔离、UI 模型的 GPUI 隔离、UI 预览隔离、持久化分层、数据层操作名隔离、平台存储隔离、存储写入输入隔离、`quartz-core` 消费方公共入口白名单和 P3 规则。`deno task architecture` 执行检查，`scripts/architecture_test.ts` 验证守卫及真实工作区，纳入 `deno task test`。
 
 | 守卫 | 约束 |
 |---|---|
@@ -135,6 +152,7 @@ crates/
 | G8 平台存储隔离 | 禁止 `quartz/src/platform/` 的生产模块引用 `quartz_data::store`；排除测试模块、测试文件与 `test_support`，平台使用值类型、领域层或核心导出的契约 |
 | G9 存储写入输入隔离 | `store/settings`、`store/annotations` 和 `store/data/delete_range` 的写入输入使用存储命令或共享值类型；禁止重新引入对应的 schema 写入请求，保留读取响应投影 |
 | G10 界面模型传输隔离 | `quartz-ui/src/model/` 禁止引用 `crate::link` 或通过 `super` 引用 `link`，覆盖测试与预览代码；共享请求值、查询结果和错误类型由 `quartz-ui/src/request.rs` 定义 |
+| G11 核心公共入口 | `quartz` 与 `quartz-dev` 仅通过上述公共入口引用 `quartz-core`；覆盖生产源码、内联测试与独立测试目录，并检查分组导入和 crate 别名 |
 | P3 核心隔离 | 禁止 `quartz-core/src/core/` 的生产模块引用 `crate::ipc`，排除测试模块 |
 | UI 预览隔离 | 显式预览模块之外禁止 `is_preview`、`is_focus_preview`、`is_policy_preview`、`preview_conflict`、`preview_item_failed`，包括受 `preview` feature 门控的代码；自引用测试依赖不得开启 `preview`。模块清单见 07 第 11 节 |
 

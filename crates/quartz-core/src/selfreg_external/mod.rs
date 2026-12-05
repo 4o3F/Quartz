@@ -1,6 +1,6 @@
-pub mod auth;
+pub(crate) mod auth;
 mod client;
-pub mod crypto;
+pub(crate) mod crypto;
 mod rate;
 #[cfg(test)]
 mod tests;

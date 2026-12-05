@@ -71,7 +71,7 @@ impl PreferredUiLanguages {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_core::TrayTooltip;
+    use quartz_core::presentation::TrayTooltip;
     use quartz_i18n::Language;
 
     #[test]

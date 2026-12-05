@@ -5,8 +5,8 @@ mod tests;
 mod xml;
 
 #[cfg(test)]
-use quartz_core::core::app::SelfregIntent;
-use quartz_core::core::app::{SelfregPort, SelfregPublication};
+use quartz_core::selfreg::SelfregIntent;
+use quartz_core::selfreg::{SelfregPort, SelfregPublication};
 #[cfg(test)]
 use quartz_domain::selfreg::{
     ctdp,
@@ -79,7 +79,7 @@ struct Toasts<R, N> {
     registry: R,
     notifier: N,
     registered: Option<PathBuf>,
-    notifications: quartz_core::core::app::coordinator::notifications::Notifications,
+    notifications: quartz_core::presentation::Notifications,
 }
 impl<R: Registry, N: Notifier> Toasts<R, N> {
     fn new(registry: R, notifier: N) -> Self {
@@ -99,14 +99,14 @@ impl<R: Registry, N: Notifier> Toasts<R, N> {
         if publication.settings.enabled != SelfregEnabled::Enabled || publication.snapshot.is_none()
         {
             self.notifications
-                .completed(quartz_core::core::app::coordinator::notifications::Notification::Clear);
+                .completed(quartz_core::presentation::Notification::Clear);
             return Ok(());
         }
         if self.registered.as_deref() != Some(executable) {
             registration::repair(&mut self.registry, executable)?;
             self.registered = Some(executable.into());
         }
-        use quartz_core::core::app::coordinator::notifications::Notification;
+        use quartz_core::presentation::Notification;
         for effect in self.notifications.plan(publication) {
             match &effect {
                 Notification::Reset(notice) => {
@@ -170,7 +170,7 @@ impl WindowsToasts {
         if publication.settings.enabled != SelfregEnabled::Enabled {
             self.notifications
                 .notifications
-                .completed(quartz_core::core::app::coordinator::notifications::Notification::Clear);
+                .completed(quartz_core::presentation::Notification::Clear);
             return;
         }
         let language = match language {

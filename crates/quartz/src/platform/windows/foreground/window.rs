@@ -1,6 +1,6 @@
 //! Borrowed native windows; metadata queries run only on the capture worker.
 
-use quartz_core::core::foreground::{ChildWindow, DisplayAffinity, Visibility};
+use quartz_core::capture::{ChildWindow, DisplayAffinity, Visibility};
 use quartz_domain::capture::{ProcessId, WindowHandle};
 use windows::{
     Win32::{

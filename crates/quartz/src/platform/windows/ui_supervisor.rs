@@ -2,8 +2,9 @@
 
 use super::{ports::MainWake, process, process::PowerSourceWindowsExt};
 use quartz_core::{
-    ExitUi, LaunchIntent, PowerSource, RegisterUi, UiControl, UiState,
-    core::app::ports::ConnectionId, ipc::registry::UiPeer,
+    ipc::UiPeer,
+    ports::ConnectionId,
+    presentation::{ExitUi, LaunchIntent, PowerSource, RegisterUi, UiControl, UiState},
 };
 use quartz_schema::settings::{PrewarmSettings, ResidentEnabled};
 use std::time::{Duration, Instant};
@@ -153,7 +154,7 @@ impl UiProcessSupervisor {
                 .get(..MAIN_WAKE_HANDLE_COUNT)
                 .expect("main wake handle")
         };
-        let wait = quartz_core::core::app::coordinator::next_wait(
+        let wait = quartz_core::runtime::next_wait(
             logical_day_wait,
             self.ui.prewarm_wait(now),
             self.ui.resident_wait(now),
@@ -216,7 +217,7 @@ mod tests {
             supervisor.register(
                 ConnectionId::for_test(1),
                 UiPeer {
-                    pid: quartz_core::ProcessId::new(std::process::id()),
+                    pid: quartz_core::contracts::ProcessId::new(std::process::id()),
                     state,
                 },
                 now,
@@ -321,7 +322,7 @@ mod tests {
         supervisor.register(
             ConnectionId::for_test(1),
             UiPeer {
-                pid: quartz_core::ProcessId::new(child.id()),
+                pid: quartz_core::contracts::ProcessId::new(child.id()),
                 state: quartz_schema::UiState::Prewarming,
             },
             now,

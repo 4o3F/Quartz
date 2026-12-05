@@ -1,8 +1,5 @@
 use clap::{Args, ValueEnum};
-use quartz_core::selfreg_external::{
-    self as external, activity,
-    crypto::{SecretKey, SecretProvider, wipe},
-};
+use quartz_core::signals::{self as external, SecretKey, SecretProvider, activity, wipe};
 use quartz_schema as wire;
 use snafu::Snafu;
 use std::{
@@ -86,7 +83,7 @@ pub(crate) enum Error {
     Core { source: quartz_pipe::CallCoreError },
     #[snafu(display("could not generate signal request identity"))]
     Random {
-        source: quartz_core::selfreg_external::crypto::CryptoError,
+        source: quartz_core::signals::CryptoError,
     },
     #[snafu(display("could not read current time"))]
     Clock,

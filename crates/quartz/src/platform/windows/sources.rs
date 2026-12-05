@@ -1,11 +1,11 @@
 //! Main-thread system observation, session registration and one-shot scheduling.
 
-use quartz_core::core::{
-    app::{CaptureSender, CloseCaptureError, ObserveCaptureError, ObservedEvent, ShutdownPort},
-    sources::{
-        ClockReader, ClockSample, InputSample, PowerNotice, ReadClockError, SessionAttempt,
-        SessionInitialization, SessionNotice, SessionRegistration,
+use quartz_core::{
+    capture::{
+        ClockReader, ClockSample, InputSample, ObservedEvent, PowerNotice, ReadClockError,
+        SessionAttempt, SessionInitialization, SessionNotice, SessionRegistration,
     },
+    ports::{CaptureSender, CloseCaptureError, ObserveCaptureError, ShutdownPort},
 };
 use quartz_domain::capture::{
     AdvanceTimeError, CaptureEvent, ClockChange, LastInput, MonoInstant, SessionStatus, StopReason,

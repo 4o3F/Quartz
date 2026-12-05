@@ -1,17 +1,17 @@
 //! Core assembly, worker loops, and ordered shutdown through injected platform ports.
 
-pub mod annotation;
+pub(crate) mod annotation;
 pub(crate) mod browser_input;
 mod capture_loop;
-pub mod coordinator;
+pub(crate) mod coordinator;
 mod database;
 mod deadlines;
 mod main_queue;
 pub use main_queue::MainReceiver;
 use main_queue::{MainChannel, MainSender};
-pub mod ports;
+pub(crate) mod ports;
 mod runtime;
-pub mod selfreg;
+pub(crate) mod selfreg;
 use selfreg::port::{HotkeyStatus, MonitorPlan, MonitorPublisher, SelfregRequest};
 pub use selfreg::port::{
     SELFREG_REQUEST_CAPACITY, SelfregAction, SelfregAdmissionError, SelfregIntent, SelfregPort,

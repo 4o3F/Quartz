@@ -133,6 +133,7 @@ pub struct Receipt {
 pub struct Publication {
     pub reset_notices: Vec<toast::ResetNotice>,
     pub snapshot: Arc<Snapshot>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "inspected by runtime tests"))]
     pub rules: Option<RegistryResult>,
 }
 #[derive(Debug)]

@@ -1,12 +1,10 @@
 use super::icon::{Menu, ShowTrayMenuError};
 use quartz_core::{
-    SelfregIndicator,
-    core::app::{
+    presentation::SelfregIndicator,
+    selfreg::{
         SelfregPublication,
-        selfreg::{
-            toast::{self, Activation},
-            tray::{Action, Target},
-        },
+        toast::{self, Activation},
+        tray::{Action, Target},
     },
 };
 use quartz_domain::selfreg::{ctdp, signal::ObjectId};
@@ -307,7 +305,8 @@ pub(super) fn tooltip_line(
     let snapshot = publication.snapshot.as_ref()?;
     let active = |(id, chain): &(&ObjectId, &ctdp::ChainState)| {
         chain.status == ctdp::DefinitionStatus::Active
-            && chain_status(publication, id, chain).badge() != quartz_core::SelfregBadge::None
+            && chain_status(publication, id, chain).badge()
+                != quartz_core::presentation::SelfregBadge::None
     };
     let chain = snapshot
         .ctdp

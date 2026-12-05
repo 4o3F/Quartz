@@ -1,4 +1,4 @@
-use quartz_core::selfreg_external::crypto::{CryptoError, SecretKey, SecretProvider, wipe};
+use quartz_core::signals::{CryptoError, SecretKey, SecretProvider, wipe};
 use windows::{
     Win32::{
         Foundation::{HLOCAL, LocalFree},

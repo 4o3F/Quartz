@@ -776,42 +776,38 @@ mod tests {
             store
                 .seed_categories()
                 .expect("builtin categories for query server");
-            let database =
-                quartz_core::persistence::query_dispatch::test_support::TestDatabase::with_fixture(
-                    quartz_data::store::test_support::query::QueryFixture {
-                        store,
-                        directory,
-                        start: 0,
-                        count: 0,
-                    },
-                );
-            let status = quartz_core::ipc::StatusPublisher::new(quartz_schema::InstanceId(
+            let database = quartz_core::test_support::TestDatabase::with_fixture(
+                quartz_data::store::test_support::query::QueryFixture {
+                    store,
+                    directory,
+                    start: 0,
+                    count: 0,
+                },
+            );
+            let status = quartz_core::ports::StatusPublisher::new(quartz_schema::InstanceId(
                 "dump-test".into(),
             ));
             let name =
                 PipeName::for_test(windows::core::GUID::new().expect("unique dump test pipe"));
             let server = PipeServer::start(PipeServerConfig {
-                shutdown_timeout: quartz_core::core::app::SHUTDOWN_TIMEOUT,
+                shutdown_timeout: quartz_core::runtime::SHUTDOWN_TIMEOUT,
                 owner: ProcessIdentity::current().expect("test identity"),
                 name: name.clone(),
                 timeouts: Default::default(),
-                services: quartz_core::ipc::Services {
-                    selfreg: quartz_core::core::app::SelfregPort::unavailable(),
-                    icons: quartz_core::IconPort::unavailable(),
-                    summary: quartz_core::core::app::ports::summary::SummaryTask::channel(
-                        std::sync::Arc::new(|| {}),
-                    )
-                    .task,
+                services: quartz_core::ports::Services {
+                    selfreg: quartz_core::selfreg::SelfregPort::unavailable(),
+                    icons: quartz_core::ports::IconPort::unavailable(),
+                    summary: quartz_core::ports::SummaryTask::channel(std::sync::Arc::new(|| {}))
+                        .task,
                     queries: database.port.clone(),
                     versions: database.versions.clone(),
-                    writes: quartz_core::ipc::WriteChannel::new().port,
+                    writes: quartz_core::test_support::WriteChannel::new().port,
                     status: status.subscribe(),
                     browser_streams: status.browser_streams(),
-                    browser: quartz_core::ipc::browser::BrowserCapturePort::noop(),
-                    browser_hosts:
-                        quartz_core::core::browser_hosts::test_support::in_memory_browser_hosts(),
+                    browser: quartz_core::ports::BrowserCapturePort::noop(),
+                    browser_hosts: quartz_core::test_support::in_memory_browser_hosts(),
                     ui: std::sync::Arc::new(|_| Ok(())),
-                    timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
+                    timed: quartz_core::ports::TimedPolicyPort::unavailable(),
                 },
             })
             .expect("in-process pipe server");

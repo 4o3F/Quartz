@@ -1,7 +1,7 @@
 //! Platform-neutral capture and database thread assembly.
 
-pub mod app;
-pub mod autostart;
-pub mod browser_hosts;
-pub mod foreground;
-pub mod sources;
+pub(crate) mod app;
+pub(crate) mod autostart;
+pub(crate) mod browser_hosts;
+pub(crate) mod foreground;
+pub(crate) mod sources;
