@@ -11,6 +11,7 @@ publish.workspace = true
 test-support = ["quartz-data/test-support", "quartz-domain/test-support", "tokio/test-util"]
 
 [dependencies]
+quartz-types.workspace = true
 quartz-schema.workspace = true
 quartz-data.workspace = true
 quartz-domain.workspace = true

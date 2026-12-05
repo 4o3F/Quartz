@@ -4,7 +4,7 @@ use super::{
     Error, Event, ExternalSourceRecord, StoredEvent, StoredRequest, TaskWindow,
     availability_evidence, capture_evidence, enabled, external_source_id, insert_event,
     insert_external_source, insert_request, last_event_id, load_events, load_external_source,
-    notice, object_id, preview_dependencies, read, redaction, request, save_objects, save_receipt,
+    object_id, preview_dependencies, read, redaction, request, save_objects, save_receipt,
     suspect_event_id, suspect_target, task_windows, touch_external_source, update_external_source,
 };
 use crate::store::enums::ProtocolEventKind;
@@ -16,7 +16,7 @@ use diesel::{
 use quartz_domain::capture::UtcInstant;
 use quartz_domain::facts::QueryRange;
 use quartz_domain::selfreg::signal::{ObjectId, RequestId, SignalSource, UtcMillis};
-use quartz_domain::selfreg::{ctdp, rsip};
+use quartz_domain::selfreg::{ctdp, notice::Observation, rsip};
 use quartz_schema::selfreg::ChainId;
 use serde::Serialize;
 
@@ -69,7 +69,7 @@ impl SelfregDb<'_> {
     pub fn notice_read(
         &mut self,
         pending: &ctdp::PendingViolation,
-    ) -> Result<Option<notice::Observation>, Error> {
+    ) -> Result<Option<Observation>, Error> {
         self.access.notice_read(pending)
     }
     /// Borrows read-only operations without starting a new transaction.

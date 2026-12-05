@@ -2,5 +2,6 @@
 
 pub mod common;
 pub mod ctdp;
+pub mod notice;
 pub mod rsip;
 pub mod signal;

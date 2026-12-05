@@ -35,6 +35,7 @@ export const dependencyWhitelist: Readonly<Record<string, readonly string[]>> =
       "quartz-pipe",
       "quartz-protocol",
       "quartz-schema",
+      "quartz-types",
     ],
     quartz: [
       "quartz-core",
@@ -45,6 +46,7 @@ export const dependencyWhitelist: Readonly<Record<string, readonly string[]>> =
       "quartz-protocol",
       "quartz-ui",
       "quartz-schema",
+      "quartz-types",
     ],
   };
 
@@ -417,6 +419,26 @@ function persistenceLayerViolations(path: string, code: string): string[] {
   );
 }
 
+function platformStorageViolations(path: string, code: string): string[] {
+  if (!path.startsWith("crates/quartz/src/platform/")) return [];
+  if (/(?:^|\/)test_support(?:\/|\.rs$)/.test(path)) return [];
+  const references = /\bquartz_data\s*::\s*store\b/g;
+  const offsets = [...code.matchAll(references)].map((match) => match.index);
+  for (const match of code.matchAll(/\buse\s+([^;]+);/g)) {
+    if (match[0].match(references)) continue;
+    if (
+      usePaths(match[1]).some((parts) =>
+        parts[0] === "quartz_data" && parts[1] === "store"
+      )
+    ) offsets.push(match.index);
+  }
+  return offsets.map((offset) =>
+    `${
+      location(path, code, offset)
+    }: platform production code must not reference quartz_data::store (G8; use contract types)`
+  );
+}
+
 function dataOperationLiteralViolations(
   path: string,
   code: string,
@@ -552,6 +574,7 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
     ) continue;
     violations.push(
       ...persistenceLayerViolations(path, code),
+      ...platformStorageViolations(path, code),
       ...dataOperationLiteralViolations(path, code, literals, operations),
     );
     if (!path.startsWith(corePrefix)) continue;
@@ -613,7 +636,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G7: persistence layering and data IPC operation literals).",
+    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G8: persistence layering, data IPC operation literals and platform storage isolation).",
   );
 }
 

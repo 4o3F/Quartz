@@ -22,7 +22,7 @@ pub struct SelfregPublication {
     pub reset_notices: Vec<selfreg::toast::ResetNotice>,
     pub toast_observations: std::collections::BTreeMap<
         quartz_domain::selfreg::signal::RequestId,
-        quartz_data::store::selfreg::notice::Observation,
+        quartz_domain::selfreg::notice::Observation,
     >,
     pub review: Option<selfreg::toast::Activation>,
     pub settings: quartz_schema::settings::SelfregSettings,

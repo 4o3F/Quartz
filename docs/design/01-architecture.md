@@ -104,9 +104,9 @@ crates/
 
 | crate | 依赖的工作区 crate |
 |---|---|
-| `quartz` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-i18n`、`quartz-pipe`、`quartz-protocol`、`quartz-schema`、`quartz-ui`（仅 Windows） |
-| `quartz-dev` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-schema` |
-| `quartz-core` | `quartz-data`、`quartz-domain`、`quartz-i18n`、`quartz-pipe`、`quartz-protocol`、`quartz-schema` |
+| `quartz` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-i18n`、`quartz-pipe`、`quartz-protocol`、`quartz-schema`、`quartz-types`、`quartz-ui`（仅 Windows） |
+| `quartz-dev` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-schema`、`quartz-types` |
+| `quartz-core` | `quartz-data`、`quartz-domain`、`quartz-i18n`、`quartz-pipe`、`quartz-protocol`、`quartz-schema`、`quartz-types` |
 | `quartz-data` | `quartz-domain`、`quartz-schema`、`quartz-types` |
 | `quartz-ui` | `quartz-i18n`、`quartz-pipe`、`quartz-protocol`、`quartz-schema`、`quartz-types` |
 | `quartz-host` | `quartz-pipe`、`quartz-protocol`、`quartz-schema` |
@@ -121,7 +121,7 @@ crates/
 
 架构边界与依赖规则：
 
-`scripts/architecture.ts` 检查全部依赖种类及平台条件依赖的白名单、源码跨层引用、`quartz-core` 的 Windows API 隔离、UI 模型的 GPUI 隔离、UI 预览隔离、持久化分层、数据层操作名隔离和 P3 规则。`deno task architecture` 执行检查，`scripts/architecture_test.ts` 验证守卫及真实工作区，纳入 `deno task test`。
+`scripts/architecture.ts` 检查全部依赖种类及平台条件依赖的白名单、源码跨层引用、`quartz-core` 的 Windows API 隔离、UI 模型的 GPUI 隔离、UI 预览隔离、持久化分层、数据层操作名隔离、平台存储隔离和 P3 规则。`deno task architecture` 执行检查，`scripts/architecture_test.ts` 验证守卫及真实工作区，纳入 `deno task test`。
 
 | 守卫 | 约束 |
 |---|---|
@@ -132,6 +132,7 @@ crates/
 | G5 传输隔离 | `quartz-schema` 禁止依赖 `quartz-protocol`、`tokio`、`tokio-util`、`bytes`、`futures` 和 `futures-util`；`quartz-data` 禁止依赖 `quartz-protocol` |
 | G6 持久化分层 | 禁止 `quartz-core/src/persistence/` 的生产模块引用 `crate::core::app` |
 | G7 数据层操作名隔离 | 禁止 `quartz-data` 的生产模块包含 `quartz-protocol/src/op.rs` 声明的 IPC 操作名字符串；排除注释和测试模块 |
+| G8 平台存储隔离 | 禁止 `quartz/src/platform/` 的生产模块引用 `quartz_data::store`；排除测试模块、测试文件与 `test_support`，平台使用值类型、领域层或核心导出的契约 |
 | P3 核心隔离 | 禁止 `quartz-core/src/core/` 的生产模块引用 `crate::ipc`，排除测试模块 |
 | UI 预览隔离 | 显式预览模块之外禁止 `is_preview`、`is_focus_preview`、`is_policy_preview`、`preview_conflict`、`preview_item_failed`，包括受 `preview` feature 门控的代码；自引用测试依赖不得开启 `preview`。模块清单见 07 第 11 节 |
 
@@ -141,7 +142,7 @@ crates/
 - **设置读写边界**：核心接收 `SettingsSetRequest`，经 `settings_patch` 转为仅含持久字段的 `SettingsPatch` 交给 `Store::update_settings`；自控部分使用 `SelfregSettingsPatch`。设置读取携带系统默认值与准入时读取的自启状态，执行时由 `persistence/settings.rs` 的 `SettingsReadInputs::into_context` 加入热键状态，生成数据层的 `SettingsReadContext`。自启与界面通知端口定义在 `persistence/ports.rs`，`AutostartFailure` 在核心的 `persistence/diagnostics.rs` 分类并映射协议错误。`Workers::start` 接收 `SettingsPorts`，返回已配置设置读取、自启、通知与完成唤醒的完整端口。
 - **查询预算**：`quartz-core/src/query_limits.rs` 根据 `quartz_protocol::MAX_FRAME_LEN` 构造 `QUERY_LIMITS: QueryLimits`，预留 256 字节响应信封，并传入响应正文与文档引用的字节预算。`quartz-data/src/budget.rs` 按传入预算测量 JSON 字节数并裁剪响应，查询结果使用 `quartz-schema` 数据类型。
 - **数据错误边界**：`quartz-data/src/error.rs` 定义 `DataError` 与 `DataErrorKind`；核心在 `persistence/data_error.rs` 将数据错误与查询错误映射为 `ProtocolError`。
-- **平台注入与条件编译**：`quartz-core`、`quartz-data` 的平台无关模块直接编译；`quartz-ui` 的 `app`、`launch` 与 Windows 错误适配仅在 Windows 编译，模型、格式化、布局等模块在 Windows 或测试构建中编译，公共依赖集中在常规 `[dependencies]`。核心使用的 Win32 调用实现在 `quartz/src/platform/windows/`。bin 装配 `PlatformPorts`，注入区域设置、密钥生成与保护、应用图标提取、自启及浏览器注册等端口；`quartz-core` 不依赖 Windows API crate。
+- **平台注入与条件编译**：`quartz-core`、`quartz-data` 的平台无关模块直接编译；`quartz-ui` 的 `app`、`launch` 与 Windows 错误适配仅在 Windows 编译，模型、格式化、布局等模块在 Windows 或测试构建中编译，公共依赖集中在常规 `[dependencies]`。核心使用的 Win32 调用实现在 `quartz/src/platform/windows/`。bin 装配 `PlatformPorts`，注入区域设置、密钥生成与保护、应用图标提取、自启及浏览器注册等端口；`quartz-core` 不依赖 Windows API crate。平台生产代码通过 `quartz-types`、`quartz-domain` 和 `quartz-core` 的契约传递值；会话编号使用 `quartz-types::WindowsSessionId`，通知证据使用 `quartz-domain::selfreg::notice::Observation`，由存储层读取并经核心传给平台。
 - **类型边界**：`ApplicationId`、`WindowInstanceId`、`ClockSegmentId`、`CategoryId`、`CategoryUuid` 统一定义在 `quartz-types`，由领域层与数据结构层按需重导出；序列化仍使用原有整数或字符串。采集、浏览器、规则动作、标注、事实种类、`GapReason` 与 `ExtractionStatus` 等叶子枚举也在 `quartz-types`；需持久化的共享整数枚举由数据层的 `SqlCode<T>` / `SqlOptionalCode<T>` 适配。复合领域结构与线协议结构分别定义，以显式 `From` / `TryFrom` 或字段转换连接。`quartz-protocol/src/op.rs` 的 `operations!` 宏统一生成 `Op`、操作名、操作族与完整角色列表；`client_request.rs` 的 `requests!` 宏统一生成全部 `CoreRequest` 实现，绑定请求、操作、响应与 `INVALIDATES_DAY`；服务端用 `respond::<R: CoreRequest>` 编码响应。跨层转换不经 JSON 编解码往返。
 - **IPC 解码与路由**：`ipc/session/decode.rs` 在握手后检查操作与角色，通过穷尽的 `Op` 匹配分派到各请求族的解码函数，一次解码为写入、读取、查询、自控或控制命令。`session/body.rs` 处理设置字段授权，并将 `UiOpenRequest` 的可选 toast 转为激活命令；连接层提交命令并等待类型化回复。详见 04 第 5 节。
 - **自控服务与聚合**：`Services.summary` 与 `Services.selfreg` 均为必需服务；自控端口独立于写端口，`SelfregPort` 的读写均返回类型化响应；订阅注册表取得类型化快照，经 outbox 的 `watch` 合并推送。`focus.evidence` 在核心汇总裁决证据，`selfreg.page` 返回同一已提交版本的页面快照，续页与帧预算见 04 第 6.4 节。

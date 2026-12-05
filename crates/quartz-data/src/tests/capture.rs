@@ -7,6 +7,7 @@ use crate::store::{
 };
 use diesel::prelude::*;
 use quartz_domain::capture::*;
+use quartz_types::WindowsSessionId;
 
 #[test]
 fn execute_errors_identify_unknown_keys_and_integer_values() {

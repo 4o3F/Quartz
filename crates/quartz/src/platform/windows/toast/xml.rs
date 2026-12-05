@@ -1,5 +1,5 @@
 use super::activation::{Action, Activation};
-use quartz_data::store::selfreg::notice::Observation;
+use quartz_domain::selfreg::notice::Observation;
 use quartz_i18n::{Language, MessageArgument, MessageKey, duration::DurationFormatter};
 use std::time::Duration;
 

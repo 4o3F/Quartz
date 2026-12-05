@@ -20,7 +20,7 @@ pub use browser::{BrowserAudible, BrowserFocus, BrowserKind, BrowserWindowState}
 pub use capture::{
     AvailabilityEndReason, AvailabilityReason, CaptureLevel, ClockEndReason, GapReason,
     IdleException, IntervalEndReason, NoForegroundReason, PrivacyMode, RunEndReason,
-    TimedPolicyKind, TitleStatus,
+    TimedPolicyKind, TitleStatus, WindowsSessionId,
 };
 pub use category::{CategoryId, CategoryUuid};
 pub use chain::ChainId;

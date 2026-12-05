@@ -2,12 +2,13 @@ use super::*;
 use crate::store::{ReadOnlyStore, Store};
 use crate::{
     data_directory::DataDirectory,
-    store::capture::{CaptureKeys, RunMetadata, WindowsSessionId},
+    store::capture::{CaptureKeys, RunMetadata},
 };
 use quartz_domain::capture::{
     self as capture, AvailabilityEndReason, AvailabilityReason, CaptureWrite, ClockEndReason,
     OpenAvailability, RowId, RunEndReason, RunId, SegmentId, StopReason,
 };
+use quartz_types::WindowsSessionId;
 
 #[test]
 fn decoding_rejects_missing_ids_and_ambiguous_endpoints() {

@@ -1786,7 +1786,7 @@ impl RuntimePortsFixture {
         let ports = super::PlatformPorts {
             wake: Arc::new(|| {}),
             clock: clock.clone(),
-            session_id: quartz_data::store::capture::WindowsSessionId::new(7),
+            session_id: quartz_types::WindowsSessionId::new(7),
             proposed_device_id: "test-device-guid".into(),
             instance_id: quartz_schema::InstanceId("test-instance-guid".into()),
             foreground: Box::new(move || {

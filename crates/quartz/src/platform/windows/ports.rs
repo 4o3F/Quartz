@@ -5,7 +5,7 @@ use super::{
     locale, sources, tray,
 };
 use quartz_core::core::app::{CallPlatformPortError, CorePipe, PipePorts, PlatformPorts};
-use quartz_data::store::capture::WindowsSessionId;
+use quartz_types::WindowsSessionId;
 use snafu::ResultExt;
 use std::{
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},

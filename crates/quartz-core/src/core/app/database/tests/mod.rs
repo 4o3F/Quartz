@@ -15,12 +15,10 @@ use crossbeam_channel::{Receiver, bounded};
 use quartz_data::{
     DataDirectory,
     rules::registry::RegistryShell,
-    store::{
-        Store,
-        capture::{RunMetadata, WindowsSessionId},
-    },
+    store::{Store, capture::RunMetadata},
 };
 use quartz_domain::capture::{MonoInstant, Timestamp, UtcInstant};
+use quartz_types::WindowsSessionId;
 use std::{sync::Arc, time::Instant};
 
 mod categories;

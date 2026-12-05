@@ -6,7 +6,7 @@ use quartz_data::{
     DataDirectory,
     store::{
         self, ReadOnlyStore, Store,
-        capture::{CaptureKeys, RunMetadata, WindowsSessionId},
+        capture::{CaptureKeys, RunMetadata},
     },
 };
 use quartz_domain::capture::limits::UTC_DAY_MS;
@@ -18,6 +18,7 @@ use quartz_domain::capture::{
     SegmentId, SessionKey, StopReason, TimeRange, Timestamp, Title, WindowHandle, WindowId,
     WindowInstance,
 };
+use quartz_types::WindowsSessionId;
 use snafu::{ResultExt, Snafu};
 use std::{
     io::{self, Write},

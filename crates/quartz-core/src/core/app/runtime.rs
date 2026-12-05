@@ -17,10 +17,7 @@ use crate::core::{
 use crate::logging::DataDirectoryLogExt;
 use quartz_data::{
     DataDirectory,
-    store::{
-        self, Store,
-        capture::{RunMetadata, WindowsSessionId},
-    },
+    store::{self, Store, capture::RunMetadata},
 };
 use quartz_domain::capture::RunEndReason;
 use quartz_schema::{
@@ -28,6 +25,7 @@ use quartz_schema::{
     startup_error::{CoreError, CoreErrorCode},
     state::{LocaleSettings, UiLanguage},
 };
+use quartz_types::WindowsSessionId;
 use std::{error::Error, sync::Arc, time::Duration};
 
 pub type CallPlatformPortError = Box<dyn Error + Send + Sync>;

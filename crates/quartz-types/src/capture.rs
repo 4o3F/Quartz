@@ -4,6 +4,18 @@ use num_enum::{IntoPrimitive, TryFromPrimitive};
 use serde::{Deserialize, Serialize};
 use strum::{IntoStaticStr, VariantArray};
 
+/// Windows session identity supplied by the platform shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowsSessionId(u32);
+impl WindowsSessionId {
+    pub fn new(value: u32) -> Self {
+        Self(value)
+    }
+    pub fn get(self) -> u32 {
+        self.0
+    }
+}
+
 /// run end reason.
 #[derive(
     Debug,

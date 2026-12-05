@@ -9,21 +9,9 @@ use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
 use diesel::{NullableExpressionMethods, SqliteConnection};
 use quartz_domain::selfreg::{
     ctdp::PendingViolation,
+    notice::Observation,
     signal::{Evidence, Observation as ExternalObservation, SignalSource},
 };
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Observation {
-    Domain {
-        host: String,
-        start_utc_ms: i64,
-        end_utc_ms: i64,
-    },
-    External {
-        name: String,
-        interrupted: bool,
-    },
-}
 
 impl SelfregTx<'_> {
     /// Reads the bounded, redaction-aware evidence used by notifications.

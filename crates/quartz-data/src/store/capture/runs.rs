@@ -22,7 +22,7 @@ impl Capture<'_> {
         let row = CaptureRunsRow {
             id: Some(Self::run_id(run)?.get()),
             device_id: self.metadata.device_id.clone(),
-            win_session_id: i64::from(self.metadata.win_session_id.0),
+            win_session_id: i64::from(self.metadata.win_session_id.get()),
             app_version: self.metadata.app_version.clone(),
             started_utc_ms: utc,
             confirmed_utc_ms: Some(utc),

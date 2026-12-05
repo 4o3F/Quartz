@@ -849,3 +849,80 @@ Deno.test("G5 rejects data transport dependencies and source references", () => 
     [],
   );
 });
+
+Deno.test("G8 rejects platform storage paths and grouped imports with source locations", () => {
+  const path = "crates/quartz/src/platform/windows/ports.rs";
+  for (
+    const reference of [
+      "use quartz_data::store::capture::WindowsSessionId;",
+      "use ::quartz_data :: store as storage;",
+      "use quartz_data::{DataDirectory, store::Store};",
+      "use quartz_data::{store::{self as storage, capture::RunMetadata}};",
+      "use {quartz_data::{store::Store}};",
+      "fn open() { quartz_data::store::Store::open(); }",
+    ]
+  ) {
+    equal(
+      sourceViolations([{
+        path,
+        content:
+          `#[cfg(test)] mod tests { use quartz_data::store::Store; }\n${reference}`,
+      }]),
+      [
+        `${path}:2: platform production code must not reference quartz_data::store (G8; use contract types)`,
+      ],
+    );
+  }
+});
+
+Deno.test("G8 permits platform contracts, comments, literals and other storage consumers", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz/src/platform/windows/ports.rs",
+      content: `use quartz_data::{DataDirectory, ResolveDataDirectoryError};
+use quartz_data::rules::read;
+use quartz_types::WindowsSessionId;
+use quartz_domain::selfreg::notice::Observation;
+// use quartz_data::store::Store;
+/* use quartz_data::{store}; */
+const PATH: &str = r#"quartz_data::store::Store"#;
+use quartz_data::storefront::Value;
+use other_quartz_data::store::Store;`,
+    }, {
+      path: "crates/quartz/src/dump.rs",
+      content: "use quartz_data::store::ReadOnlyStore;",
+    }, {
+      path: "crates/quartz-core/src/persistence/ports.rs",
+      content: "use quartz_data::store::Store;",
+    }]),
+    [],
+  );
+});
+
+Deno.test("G8 ignores inline tests, test files, test support and cfg(test) child modules", () => {
+  const prefix = "crates/quartz/src/platform/windows/";
+  equal(
+    sourceViolations([
+      {
+        path: `${prefix}mod.rs`,
+        content: `#[cfg(test)] mod fixtures;
+#[cfg(test)] fn fixture() { quartz_data::store::Store::open(); }
+#[cfg(test)] mod inline { use quartz_data::store::Store; }`,
+      },
+      ...[
+        "tests.rs",
+        "tests/nested.rs",
+        "toast/xml_test.rs",
+        "toast/xml_tests.rs",
+        "test_support.rs",
+        "test_support/child.rs",
+        "fixtures/mod.rs",
+        "fixtures/child.rs",
+      ].map((name) => ({
+        path: `${prefix}${name}`,
+        content: "use quartz_data::store::Store;",
+      })),
+    ]),
+    [],
+  );
+});

@@ -1040,11 +1040,9 @@ fn core_runtime_with_fake_ports_flushes_shutdown_over_test_pipe() {
         foreground::{ForegroundResolve, Resolution, Snapshot},
         sources::{ClockReader, ReadClockError},
     };
-    use quartz_data::store::capture::{
-        WindowsSessionId,
-        test_support::{Inspection, at},
-    };
+    use quartz_data::store::capture::test_support::{Inspection, at};
     use quartz_domain::capture::{CaptureEvent, RunEndReason, SessionStatus, Timestamp};
+    use quartz_types::WindowsSessionId;
 
     struct TestClock;
     impl ClockReader for TestClock {

@@ -313,7 +313,7 @@ mod tests {
     use super::*;
     use quartz_data::store::{
         Store,
-        capture::{CaptureKeys, RunMetadata, WindowsSessionId},
+        capture::{CaptureKeys, RunMetadata},
     };
     use quartz_domain::capture::{
         self as capture, AvailabilityEndReason, AvailabilityReason, CaptureGap, CaptureWrite,
@@ -321,6 +321,7 @@ mod tests {
         NoForegroundReason, OpenAvailability, OpenInterval, RowId, RunEndReason, RunId, SegmentId,
         SessionKey, StopReason, TimeRange, TimedPolicy, TimedState, Timestamp, UtcInstant,
     };
+    use quartz_types::WindowsSessionId;
 
     struct CountingSpool {
         file: io::Cursor<Vec<u8>>,

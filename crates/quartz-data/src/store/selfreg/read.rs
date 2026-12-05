@@ -16,6 +16,7 @@ use diesel::{
 };
 use quartz_domain::selfreg::{
     ctdp,
+    notice::Observation,
     signal::{Evidence, ObjectId, RequestId, SignalSource},
 };
 use std::collections::BTreeMap;
@@ -416,13 +417,13 @@ impl SelfregRead<'_> {
                             p.metadata.context.at.get(),
                         )
                     }
-                    (Evidence::External { observation }, SignalSource::External(id)) => sources
-                        .get(id.as_str())
-                        .map(|name| notice::Observation::External {
+                    (Evidence::External { observation }, SignalSource::External(id)) => {
+                        sources.get(id.as_str()).map(|name| Observation::External {
                             name: name.clone(),
                             interrupted: *observation
                                 == quartz_domain::selfreg::signal::Observation::Absent,
-                        }),
+                        })
+                    }
                     _ => None,
                 }
             };

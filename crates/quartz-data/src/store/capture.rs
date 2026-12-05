@@ -28,16 +28,9 @@ use quartz_domain::{
     capture::{CaptureWrite, RowId, RunId, SegmentId, TimeRange, UtcInstant, WindowId, WriteBatch},
     facts::QueryRange,
 };
+use quartz_types::WindowsSessionId;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Windows session identity supplied by the platform shell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WindowsSessionId(u32);
-impl WindowsSessionId {
-    pub fn new(value: u32) -> Self {
-        Self(value)
-    }
-}
 /// A SQLite primary key, kept distinct from run-local capture identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct DbRowId(i64);
