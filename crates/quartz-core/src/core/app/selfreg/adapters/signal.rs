@@ -27,7 +27,7 @@ pub struct Call {
     pub reply: tokio::sync::oneshot::Sender<Result<Response, quartz_protocol::ProtocolError>>,
 }
 impl SelfregPort {
-    pub fn signal(
+    pub(crate) fn signal(
         &self,
         request: Request,
     ) -> Result<Reply<Response>, quartz_protocol::ProtocolError> {
@@ -38,7 +38,7 @@ impl SelfregPort {
     }
 }
 impl Sources {
-    pub fn execute<C: SecretProvider>(
+    pub(crate) fn execute<C: SecretProvider>(
         &self,
         conn: &mut storage::SelfregDb<'_>,
         registry: &mut external::Registry<C>,

@@ -1,10 +1,11 @@
 use super::{TodayScreen, timeline::TimelineCanvas};
+use crate::request::{DayGeneration, LoadDataError};
 use crate::{
     app::shell::{
         RangeChoice,
         live::{ActionWrites, Indicator, LivePage, LoadPhase},
     },
-    link::{DayGeneration, DayLoad, DayRequest, DayView, Link, LoadDataError},
+    link::{DayLoad, DayRequest, DayView, Link},
     model::{Day, DaySource, DayTimeContext},
 };
 use gpui_kit::Context;
@@ -93,7 +94,7 @@ impl TodayData {
         current_day: &mut Day,
         timeline: &mut TimelineCanvas,
         generation: DayGeneration,
-        result: Result<crate::link::DayData, LoadDataError>,
+        result: Result<crate::request::DayData, LoadDataError>,
     ) -> DayUpdate {
         let Some(live) = &mut self.live else {
             return DayUpdate::Ignored;

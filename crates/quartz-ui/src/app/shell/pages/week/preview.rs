@@ -121,7 +121,9 @@ impl WeekScreen {
             response.buckets.clear();
             Ok(response)
         } else {
-            Err(LoadDataError::from(crate::link::RequestCoreError::Timeout))
+            Err(LoadDataError::from(
+                crate::request::RequestCoreError::Timeout,
+            ))
         };
         let _ = self
             .week

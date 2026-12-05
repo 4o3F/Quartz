@@ -86,12 +86,13 @@ quartz-core
   │    ├─ test_support：SelfregPortBuilder 测试装配
   │    ├─ runtime：命令处理、预览票据与内存派生状态
   │    │    ├─ loading、decision、persistence：加载请求输入、决策与事务写入
+  │    │    ├─ external：外部信号决策与活动任务校验
   │    │    ├─ focus、policy：专注和国策命令准备、预览与评估
   │    │    ├─ schedule、recovery、snapshot：期限派生、回放恢复与事件应用
   │    │    └─ monitor：采集 step 后监视、宽限期与带提交屏障的证据候选
   │    ├─ view：只读请求路由、页面聚合与证据查询
   │    │    └─ projection/{focus,policy,history,summary}：协议视图转换
-  │    └─ adapters：external、signal、toast、tray、hotkeys 外部输入和通知适配
+  │    └─ adapters：external、signal、toast、tray、hotkeys 请求与响应转换、来源和通知适配
   ├─ persistence::selfreg_reads：自控读取请求与响应契约
   ├─ core::app::database：串行调度、事务提交与快照发布，commit 统一分发提交后副作用
   ├─ core::app::coordinator：托盘、热键、限时策略与通知决策、审阅路由、跨日清理

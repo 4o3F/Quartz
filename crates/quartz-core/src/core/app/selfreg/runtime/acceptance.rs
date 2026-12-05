@@ -842,7 +842,8 @@ fn authenticated_external_replay_is_idempotent_and_cannot_confirm_a_judgment() {
     let (signed, receipt) = source.report(&mut h);
     let events = count(&mut h.data.store, "protocol_events");
     let verified = source.verify(&mut h, &signed).expect("repeat signature");
-    let prepared = external::request(verified).expect("request");
+    let prepared =
+        crate::core::app::selfreg::adapters::external::request(verified).expect("request");
     let repeated = h.handle(prepared).expect("idempotent");
     assert_eq!(receipt, repeated.receipt);
     assert!(repeated.publication.is_none());

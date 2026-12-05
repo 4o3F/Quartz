@@ -364,7 +364,8 @@ fn rules_categories(op: RulesCategoriesOp, request: Request) -> Action {
 }
 
 fn selfreg(op: SelfregOp, request: Request) -> Action {
-    use crate::core::app::selfreg::calls::{focus, policy, signal};
+    use crate::core::app::selfreg::adapters::signal;
+    use crate::core::app::selfreg::calls::{focus, policy};
     use crate::ipc::selfreg::IpcCall;
     let id = request.id;
     match op {

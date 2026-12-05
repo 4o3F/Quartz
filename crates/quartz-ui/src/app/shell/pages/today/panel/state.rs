@@ -9,10 +9,10 @@ use crate::{
             live_details::{DetailPhase, DetailUpdate, LivePanel, PanelHeading},
         },
     },
-    link::{DetailData, DetailGeneration, DetailRequest, DetailTarget, LoadDataError, UtcRange},
     model::{
         Day, DetailsSubject, LoadProgress, QueryProgress, RankLabel, unclassified::real_domain,
     },
+    request::{DetailData, DetailGeneration, DetailRequest, DetailTarget, LoadDataError, UtcRange},
 };
 
 #[derive(Debug)]

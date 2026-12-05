@@ -1,8 +1,10 @@
 //! Read-only sidebar queries on the existing pipe runtime.
 #[cfg(windows)]
-use super::{
-    DetailData, DetailGeneration, DetailRequest, DetailTarget, EntityData, EntityKey, Link,
-    LinkEvent, LoadDataError, QueryProgress, RequestCoreError,
+use super::{Link, LinkEvent};
+#[cfg(windows)]
+use crate::request::{
+    DetailData, DetailGeneration, DetailRequest, DetailTarget, EntityData, EntityKey,
+    LoadDataError, QueryProgress, RequestCoreError,
 };
 #[cfg(windows)]
 use quartz_schema::{

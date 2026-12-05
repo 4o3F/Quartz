@@ -99,11 +99,13 @@ impl crate::app::shell::pages::settings::SettingsScreen {
         {
             self.settings.apply_saved(
                 generation,
-                Err(LoadDataError::from(crate::link::RequestCoreError::Call {
-                    source: quartz_pipe::CallCoreError::Protocol {
-                        kind: quartz_protocol::ErrorKind::Internal,
+                Err(LoadDataError::from(
+                    crate::request::RequestCoreError::Call {
+                        source: quartz_pipe::CallCoreError::Protocol {
+                            kind: quartz_protocol::ErrorKind::Internal,
+                        },
                     },
-                })),
+                )),
             );
         }
 

@@ -184,7 +184,7 @@ impl ConnectionSession {
     pub(crate) fn hello_pending(&self) -> bool {
         matches!(self.state, State::HelloPending)
     }
-    pub fn peer(&self, pid: ProcessId) -> Option<ConnectionPeer> {
+    pub(crate) fn peer(&self, pid: ProcessId) -> Option<ConnectionPeer> {
         match &self.state {
             State::Ready(role) => role.peer(pid),
             State::HelloPending | State::Closing => None,
@@ -209,11 +209,11 @@ impl ConnectionSession {
     pub fn close(&mut self) {
         self.state = State::Closing;
     }
-    pub fn fail(&mut self, kind: ErrorKind) -> Action {
+    pub(crate) fn fail(&mut self, kind: ErrorKind) -> Action {
         self.state = State::Closing;
         Action::error(None, kind)
     }
-    pub fn receive(&mut self, envelope: Envelope, status: &CoreStatusResponse) -> Action {
+    pub(crate) fn receive(&mut self, envelope: Envelope, status: &CoreStatusResponse) -> Action {
         let Envelope::Request(request) = envelope else {
             return self.fail(ErrorKind::BadRequest);
         };

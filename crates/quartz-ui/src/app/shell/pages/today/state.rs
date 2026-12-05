@@ -84,11 +84,11 @@ mod tests {
             },
             side_panel::SidePanel,
         },
-        link::{DetailRequest, LoadDataError, UtcRange},
         model::{
             AnnotationEditorEffect, DayTimeContext, DetailsSubject, LoadProgress, MutationActivity,
             PageVisibility, SegmentId,
         },
+        request::{DetailRequest, LoadDataError, UtcRange},
     };
     use quartz_schema as wire;
 
@@ -299,7 +299,7 @@ mod tests {
             content: PanelContent::Live(LivePanel {
                 request: DetailRequest {
                     date: page.day.date(),
-                    target: crate::link::DetailTarget::App(wire::query::ApplicationId(1)),
+                    target: crate::request::DetailTarget::App(wire::query::ApplicationId(1)),
                 },
                 heading: PanelHeading::Intervals,
                 subtitle: None,

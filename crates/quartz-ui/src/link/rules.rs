@@ -1,6 +1,7 @@
 //! Rule-set and category reads and mutations over the existing UI pipe link.
 
-use super::{Link, LoadDataError, QueryProgress};
+use super::Link;
+use crate::request::{LoadDataError, QueryProgress};
 use quartz_schema::{
     categories::{
         CategoriesArchiveRequest, CategoriesCreateRequest, CategoriesListRequest,

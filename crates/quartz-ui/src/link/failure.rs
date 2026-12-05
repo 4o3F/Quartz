@@ -1,7 +1,9 @@
 #[cfg(windows)]
-use super::{RequestCoreError, StartCoreError};
+use super::StartCoreError;
 #[cfg(windows)]
 use crate::failure::{Failure, FailureKind};
+#[cfg(windows)]
+use crate::request::RequestCoreError;
 
 #[cfg(windows)]
 impl Failure {

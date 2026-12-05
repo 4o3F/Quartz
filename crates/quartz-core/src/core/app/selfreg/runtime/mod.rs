@@ -2,6 +2,7 @@
 mod acceptance;
 mod conversion;
 mod decision;
+mod external;
 mod fingerprint;
 pub(crate) mod focus;
 mod loading;
@@ -19,7 +20,7 @@ const REPLAY_VERSION: u32 = 2;
 
 use super::{
     CaptureBarrier, CaptureFactKind, Command, Error, MonitorTaskRef, Outcome, Publication, Receipt,
-    Request, Snapshot, calls, external, toast,
+    Request, Snapshot, calls, toast,
 };
 use decision::finish_rule;
 use persistence::Committed;

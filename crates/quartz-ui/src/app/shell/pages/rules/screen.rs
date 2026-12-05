@@ -14,11 +14,11 @@ use crate::{
         widgets::Widgets,
     },
     format::Msg,
-    link::{LoadDataError, RequestCoreError},
     model::{
         ClassificationRulePrefill, ImportOutcome, LeaveDecision, LeaveTarget, ProgressUpdate,
         RuleEditorEffect, RuleImportEffect, RulesTab, SaveOutcome, VALIDATE_DEBOUNCE_DELAY,
     },
+    request::{LoadDataError, RequestCoreError},
 };
 
 use super::host::RulesEvent;

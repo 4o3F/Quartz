@@ -25,13 +25,13 @@ use crate::{
     },
     format::{Arg, Msg},
     layout::ChartArrangement,
-    link::{LoadDataError, LoadDataErrorCode, RequestCoreError},
     model::{
         DeleteConfirmation, FlatTreeRow, LeaveConfirmation, LeaveTarget, LoadState,
         MutationActivity, NodeEnablement, ResolvedCategory, RuleEntryDetail, RuleSetDetail,
         RuleSetEnablement, RuleTree, RuleTreeNode, RulesEffect, RulesKeyAction, RulesMutation,
         RulesTab, TreeDirection,
     },
+    request::{LoadDataError, LoadDataErrorCode, RequestCoreError},
 };
 
 /// Master width from `docs/design/redesign/src/quartz/shell.tsx::MasterDetailPage`.

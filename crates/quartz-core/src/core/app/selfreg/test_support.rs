@@ -1,22 +1,32 @@
 //! Configurable self-regulation port for IPC and runtime tests.
+#[cfg(test)]
 use super::calls;
-use super::port::{SELFREG_REQUEST_CAPACITY, SelfregAction, SelfregPort, SelfregRequest};
+use super::port::{SELFREG_REQUEST_CAPACITY, SelfregPort};
+#[cfg(test)]
+use super::port::{SelfregAction, SelfregRequest};
 use crate::core::app::CaptureLife;
+#[cfg(test)]
+use crate::core::app::selfreg::adapters::signal;
+#[cfg(test)]
 use quartz_protocol::ProtocolError;
+#[cfg(test)]
 use quartz_schema::selfreg as wire;
 
+#[cfg(test)]
 type Handler<Request, Response> = Box<dyn FnMut(Request) -> Result<Response, ProtocolError> + Send>;
 
 /// Runs the registered handlers on one test worker.
-pub struct SelfregPortBuilder {
+#[cfg(test)]
+pub(crate) struct SelfregPortBuilder {
     read: Handler<calls::ReadRequest, calls::ReadResponse>,
     focus: Option<Handler<calls::focus::WriteRequest, calls::focus::Response>>,
     focus_preview: Option<Handler<wire::FocusPreviewAllowRequest, wire::FocusPreviewAllowResponse>>,
     policy: Option<Handler<calls::policy::WriteRequest, wire::SelfregReceipt>>,
     policy_evaluate: Option<Handler<wire::PolicyEvaluateRequest, wire::PolicyEvaluateResponse>>,
-    external: Option<Handler<calls::signal::Request, calls::signal::Response>>,
+    external: Option<Handler<signal::Request, signal::Response>>,
 }
 
+#[cfg(test)]
 impl std::fmt::Debug for SelfregPortBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SelfregPortBuilder").finish_non_exhaustive()
@@ -36,7 +46,8 @@ impl SelfregPort {
     }
 
     /// Starts a test port configuration with its read handler.
-    pub fn test_builder(
+    #[cfg(test)]
+    pub(crate) fn test_builder(
         read: impl FnMut(calls::ReadRequest) -> Result<calls::ReadResponse, ProtocolError>
         + Send
         + 'static,
@@ -56,6 +67,7 @@ impl SelfregPort {
     }
 }
 
+#[cfg(test)]
 impl SelfregPortBuilder {
     pub fn focus(
         mut self,
@@ -103,9 +115,7 @@ impl SelfregPortBuilder {
 
     pub fn external(
         mut self,
-        handler: impl FnMut(calls::signal::Request) -> Result<calls::signal::Response, ProtocolError>
-        + Send
-        + 'static,
+        handler: impl FnMut(signal::Request) -> Result<signal::Response, ProtocolError> + Send + 'static,
     ) -> Self {
         self.external = Some(Box::new(handler));
         self

@@ -81,7 +81,7 @@ impl SelfRegScreen {
             if let Some(error) = &self.adjudication.state.error {
                 body = body.child(
                     if error.code()
-                        == crate::link::LoadDataErrorCode::Protocol(
+                        == crate::request::LoadDataErrorCode::Protocol(
                             quartz_protocol::ErrorKind::SelfregPreviewStale,
                         )
                     {

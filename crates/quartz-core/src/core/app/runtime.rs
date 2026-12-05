@@ -60,7 +60,7 @@ pub struct PlatformPorts {
     pub locale: Option<LocaleSettings>,
     pub database: super::ports::DatabasePlatformPorts,
     pub icon_extractor: crate::app_icons::IconExtractor,
-    pub autostart: Arc<dyn crate::core::app::ports::AutostartPort>,
+    pub autostart: Arc<dyn crate::core::autostart::AutostartPort>,
     pub browser_hosts: Arc<dyn crate::core::browser_hosts::BrowserHostsPort>,
 }
 

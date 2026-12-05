@@ -55,7 +55,7 @@ pub struct PreviewCall {
     >,
 }
 impl SelfregPort {
-    pub fn focus(
+    pub(crate) fn focus(
         &self,
         request: WriteRequest,
     ) -> Result<Reply<Response>, quartz_protocol::ProtocolError> {
@@ -64,7 +64,7 @@ impl SelfregPort {
             .map_err(|_| error(quartz_protocol::ErrorKind::Busy))?;
         Ok(received)
     }
-    pub fn preview_focus(
+    pub(crate) fn preview_focus(
         &self,
         request: wire::selfreg::FocusPreviewAllowRequest,
     ) -> Result<Reply<wire::selfreg::FocusPreviewAllowResponse>, quartz_protocol::ProtocolError>

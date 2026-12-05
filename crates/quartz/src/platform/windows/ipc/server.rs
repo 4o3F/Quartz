@@ -1094,7 +1094,7 @@ mod tests {
 
     struct TestSlot {
         slot: Slot,
-        _queries: crossbeam_channel::Receiver<quartz_core::test_support::QueryCommand>,
+        _queries: quartz_core::test_support::QueryChannel,
         _database: quartz_core::test_support::TestDatabase,
         _status: StatusPublisher,
     }
@@ -1105,7 +1105,6 @@ mod tests {
         let database = quartz_core::test_support::TestDatabase::start();
         let received = database.versions.clone();
         TestSlot {
-            _queries: channel.receiver,
             _database: database,
             slot: Slot {
                 connections: ConnectedSlots::default(),
@@ -1122,7 +1121,7 @@ mod tests {
                     summary: quartz_core::ports::SummaryTask::channel(std::sync::Arc::new(|| {}))
                         .task,
                     timed: quartz_core::ports::TimedPolicyPort::unavailable(),
-                    queries: channel.port,
+                    queries: channel.port.clone(),
                     writes: quartz_core::test_support::WriteChannel::new().port,
                     versions: received,
                     status: publisher.subscribe(),
@@ -1144,6 +1143,7 @@ mod tests {
                 life: watch::channel(ServerLife::Serving).1,
             },
             _status: publisher,
+            _queries: channel,
         }
     }
     fn runtime() -> tokio::runtime::Runtime {

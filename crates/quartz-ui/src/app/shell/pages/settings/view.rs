@@ -40,7 +40,6 @@ use crate::{
         },
     },
     format::{Arg, Formatter, Msg},
-    link::{LoadDataError, LoadDataErrorCode, RequestCoreError},
     model::{
         BrowserHostDisplayStatus, BrowserHostsLoadState, CompactNotice, CoreStatusLoadState,
         DataInfoLoadState, DataInfoView, DataOperation, DeleteNotice, DeleteRangeConfirm,
@@ -48,6 +47,7 @@ use crate::{
         SettingsEffect, SettingsLoadState, SettingsValues, ValidateDeleteRangeError,
         browser_host_presentation, max_deletable_date,
     },
+    request::{LoadDataError, LoadDataErrorCode, RequestCoreError},
 };
 
 /// Width of dropdown select controls on settings rows in logical pixels.

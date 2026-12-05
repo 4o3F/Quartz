@@ -16,7 +16,7 @@ function equal(actual: unknown, expected: unknown): void {
   }
 }
 
-Deno.test("G11 accepts every facade in production and tests of both consumers", () => {
+Deno.test("G11 accepts facade and item aliases in production and tests", () => {
   for (const crate of ["quartz", "quartz-dev"]) {
     for (const file of ["src/main.rs", "src/tests/mod.rs", "tests/facade.rs"]) {
       for (const facade of coreFacades) {
@@ -24,9 +24,8 @@ Deno.test("G11 accepts every facade in production and tests of both consumers", 
           sourceViolations([{
             path: `crates/${crate}/${file}`,
             content: `use quartz_core::{${facade}::{self as api, Contract}};
-use quartz_core as core_api;
-use core_api::${facade}::Contract as Alias;
-fn run() { quartz_core::${facade}::start(); api::start(); core_api::${facade}::start(); }`,
+use quartz_core::${facade}::Contract as Alias;
+fn run() { quartz_core::${facade}::start(); api::start(); }`,
           }]),
           [],
         );
@@ -61,22 +60,52 @@ Deno.test("G11 rejects internal trees, root items, unknown facades and globs", (
   }
 });
 
-Deno.test("G11 follows crate aliases and grouped imports through aliases", () => {
-  const path = "crates/quartz/src/platform/windows/tests.rs";
+Deno.test("G11 rejects root aliases in every workspace crate and test directory", () => {
   for (
-    const content of [
-      "use quartz_core as engine;\nuse engine::{core::app::CoreRuntime};",
-      "use quartz_core as engine;\nfn run() { engine::persistence::start(); }",
-      "extern crate quartz_core as engine;\nuse engine::core::app::CoreRuntime;",
-      "use quartz_core as engine;\nuse engine::{core as hidden};",
-    ]
+    const crate of Object.keys(dependencyWhitelist).filter((name) =>
+      name !== "quartz-core"
+    )
   ) {
-    equal(sourceViolations([{ path, content }]), [
-      `${path}:2: quartz_core paths must start with a public facade (G11; allowed: ${
-        coreFacades.join(", ")
-      })`,
-    ]);
+    for (const file of ["src/lib.rs", "src/tests.rs", "tests/facade.rs"]) {
+      const path = `crates/${crate}/${file}`;
+      for (
+        const content of [
+          "use quartz_core as engine;",
+          "extern crate quartz_core as engine;",
+          "use quartz_core::{self as engine};",
+          "use {quartz_core::{self as engine, ports::Services}};",
+          "use quartz_core as _;",
+          "mod nested { use quartz_core as ports; }",
+          "use quartz_core::{self as engine}; fn run() { engine::core::start(); }",
+        ]
+      ) {
+        const violations = sourceViolations([{ path, content }]).filter((
+          violation,
+        ) => violation.includes("G11"));
+        equal(violations, [
+          `${path}:1: quartz_core crate aliases are forbidden (G11)`,
+        ]);
+      }
+      const violations = sourceViolations([{
+        path,
+        content: "use quartz_core::core::app::CoreRuntime;",
+      }])
+        .filter((violation) => violation.includes("G11"));
+      equal(violations.length, 1);
+    }
   }
+});
+
+Deno.test("G11 does not resolve unrelated local bindings as crate aliases", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz/src/main.rs",
+      content: `use quartz_core::ports as api;
+fn run() { use local::ports as quartz_core; api::start(); }
+fn other() { use local::engine; engine::core::start(); }`,
+    }]),
+    [],
+  );
 });
 
 Deno.test("G11 ignores comments and literals and leaves core implementation paths alone", () => {
@@ -492,7 +521,8 @@ Deno.test("architecture detects a forbidden use and qualified reference with sou
   equal(
     sourceViolations([{
       path: "crates/quartz-data/src/lib.rs",
-      content: "use quartz_core::App;\nfn value() { quartz_core::run(); }",
+      content:
+        "use quartz_core::runtime::CoreRuntime;\nfn value() { quartz_core::ipc::start_registry(); }",
     }]),
     [
       "crates/quartz-data/src/lib.rs:1: quartz-data references forbidden crate quartz-core",
@@ -527,7 +557,8 @@ Deno.test("architecture also rejects forbidden crate references in tests", () =>
   equal(
     sourceViolations([{
       path: "crates/quartz-data/src/tests.rs",
-      content: "#[cfg(test)] mod tests { use quartz_core::App; }",
+      content:
+        "#[cfg(test)] mod tests { use quartz_core::runtime::CoreRuntime; }",
     }]),
     [
       "crates/quartz-data/src/tests.rs:1: quartz-data references forbidden crate quartz-core",
@@ -570,6 +601,7 @@ use quartz_protocol as wire;`,
 Deno.test("G10 rejects model link paths and grouped imports in production, tests and preview", () => {
   for (
     const path of [
+      "crates/quartz-ui/src/model.rs",
       "crates/quartz-ui/src/model/rules.rs",
       "crates/quartz-ui/src/model/settings/tests.rs",
       "crates/quartz-ui/src/model/day/live/preview.rs",
@@ -595,6 +627,34 @@ Deno.test("G10 rejects model link paths and grouped imports in production, tests
     ) {
       equal(sourceViolations([{ path, content: `\n${reference}` }]), [
         `${path}:2: UI models must not reference link (G10; use shared request values)`,
+      ]);
+    }
+  }
+});
+
+Deno.test("G10 rejects root aliases in model roots, children, tests and previews", () => {
+  for (
+    const path of [
+      "crates/quartz-ui/src/model.rs",
+      "crates/quartz-ui/src/model/day.rs",
+      "crates/quartz-ui/src/model/day/tests.rs",
+      "crates/quartz-ui/src/model/day/preview.rs",
+    ]
+  ) {
+    for (
+      const content of [
+        "use crate as root;",
+        "use super as root;",
+        "use self as root;",
+        "use crate::{self as root};",
+        "use super::{self as root};",
+        "use self::{self as root};",
+        "use super::super as root;",
+        "use {crate as root}; fn call() { root::link::start(); }",
+      ]
+    ) {
+      equal(sourceViolations([{ path, content }]), [
+        `${path}:1: UI models must not alias crate, super or self roots (G10)`,
       ]);
     }
   }

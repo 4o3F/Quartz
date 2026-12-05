@@ -1,4 +1,5 @@
 mod render;
+use crate::request::{LoadDataError, LoadDataErrorCode, RequestCoreError};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -11,7 +12,7 @@ use crate::{
     },
     format::{Arg, Msg},
     layout::PanelPlacement,
-    link::{Link, LoadDataError, LoadDataErrorCode, RequestCoreError},
+    link::Link,
     model::selfreg::settings::{
         SelfregSettingsCard, SourceAction, SourceDialog, binding_label, capture_binding,
     },

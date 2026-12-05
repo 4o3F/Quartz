@@ -1366,7 +1366,7 @@ impl RuntimeFixture {
         use crate::core::sources::ClockReader;
         self.workers
             .sender
-            .observe(crate::core::app::ObservedEvent {
+            .observe(crate::core::foreground::ObservedEvent {
                 at: self.clock.read().expect("clock"),
                 event,
             })

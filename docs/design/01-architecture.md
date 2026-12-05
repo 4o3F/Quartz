@@ -132,7 +132,7 @@ crates/
 | `logging` | 入口日志初始化、日志守卫与启动诊断 |
 | `test_support` | 测试数据库、采集夹具、内存端口、内存 IPC 客户端和测试装配通道；由现有 `test-support` feature 启用 |
 
-公共入口逐项重导出契约。消费方的生产代码和测试只通过这些入口访问 `quartz-core`，由架构守卫强制。
+公共入口逐项重导出消费方需要命名的契约类型，`unnameable_types` 检查公开签名的类型是否可命名。`SelfregPort` 按托盘、热键和通知激活提供类型化提交方法，内部动作与响应枚举保留在 crate 内。消费方的生产代码和测试只通过这些入口访问 `quartz-core`，由架构守卫强制。
 
 `quartz-data` 在根公开 `budget`、`error`、`query`、`rules`、`store` 门面并重导出数据目录类型；`store` 集中重导出存储类型与错误，`schema`、底层行类型与写连接仅在 crate 内可见。调用方直接导入这些契约，crate 根不再通过模块别名桥接其他 crate 的内部路径。
 
@@ -151,8 +151,8 @@ crates/
 | G7 数据层操作名隔离 | 禁止 `quartz-data` 的生产模块包含 `quartz-protocol/src/op.rs` 声明的 IPC 操作名字符串；排除注释和测试模块 |
 | G8 平台存储隔离 | 禁止 `quartz/src/platform/` 的生产模块引用 `quartz_data::store`；排除测试模块、测试文件与 `test_support`，平台使用值类型、领域层或核心导出的契约 |
 | G9 存储写入输入隔离 | `store/settings`、`store/annotations` 和 `store/data/delete_range` 的写入输入使用存储命令或共享值类型；禁止重新引入对应的 schema 写入请求，保留读取响应投影 |
-| G10 界面模型传输隔离 | `quartz-ui/src/model/` 禁止引用 `crate::link` 或通过 `super` 引用 `link`，覆盖测试与预览代码；共享请求值、查询结果和错误类型由 `quartz-ui/src/request.rs` 定义 |
-| G11 核心公共入口 | `quartz` 与 `quartz-dev` 仅通过上述公共入口引用 `quartz-core`；覆盖生产源码、内联测试与独立测试目录，并检查分组导入和 crate 别名 |
+| G10 界面模型传输隔离 | `quartz-ui/src/model.rs` 与 `quartz-ui/src/model/` 禁止引用 `crate::link` 或通过 `super` 引用 `link`，并禁止为 `crate`、`super`、`self` 根路径设置别名；覆盖测试与预览代码；共享请求值、查询结果和错误类型由 `quartz-ui/src/request.rs` 定义 |
+| G11 核心公共入口 | 除 `quartz-core` 自身以外，所有工作区 crate 仅通过上述公共入口引用 `quartz-core`，并禁止为 `quartz_core` 设置 crate 别名；覆盖生产源码、内联测试、独立测试目录和分组导入 |
 | P3 核心隔离 | 禁止 `quartz-core/src/core/` 的生产模块引用 `crate::ipc`，排除测试模块 |
 | UI 预览隔离 | 显式预览模块之外禁止 `is_preview`、`is_focus_preview`、`is_policy_preview`、`preview_conflict`、`preview_item_failed`，包括受 `preview` feature 门控的代码；自引用测试依赖不得开启 `preview`。模块清单见 07 第 11 节 |
 

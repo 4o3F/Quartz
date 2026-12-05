@@ -1,6 +1,7 @@
 //! Settings, local data maintenance, and core status requests over the existing UI pipe link.
 
-use super::{Link, LoadDataError};
+use super::Link;
+use crate::request::LoadDataError;
 use quartz_schema::{
     browser_hosts::{BrowserHostsStatusRequest, BrowserHostsStatusResponse},
     data::{

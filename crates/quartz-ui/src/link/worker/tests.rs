@@ -43,7 +43,7 @@ async fn day_loader_makes_progress_while_the_ui_command_queue_is_full() {
             .expect("fill UI queue");
     }
     let mut worker = Worker::new(receive, send, InitialConnection::AwaitAction);
-    let generation = super::super::DayGeneration::default();
+    let generation = crate::request::DayGeneration::default();
     worker
         .day
         .send_day(

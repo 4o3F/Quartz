@@ -61,7 +61,9 @@ pub enum MainEffect {
         kind: WriteKind,
         request: WriteRequest,
     },
-    SubmitSelfreg(super::SelfregAction),
+    SubmitTray(Box<selfreg_tray::TrayRequest>),
+    SubmitHotkey(Box<super::selfreg::hotkeys::HotkeyRequest>),
+    SubmitHotkeyHint,
     SubmitTimed(super::ports::timed::TimedCommand),
     SubmitReview(toast::Activation),
     PublishCapture {
@@ -317,11 +319,11 @@ impl Coordinator {
                 let Some(uuid) = request_uuid() else {
                     return Vec::new();
                 };
-                return vec![MainEffect::SubmitSelfreg(super::SelfregAction::Tray(
-                    Box::new(selfreg_tray::TrayRequest {
+                return vec![MainEffect::SubmitTray(Box::new(
+                    selfreg_tray::TrayRequest {
                         target,
                         uuid: uuid.into(),
-                    }),
+                    },
                 ))];
             }
             Event::Review(activation) => return vec![MainEffect::SubmitReview(activation)],
@@ -331,16 +333,16 @@ impl Coordinator {
                     return Vec::new();
                 };
                 let request = match chain {
-                    Some(chain) => super::SelfregAction::Hotkey(Box::new(
-                        super::selfreg::hotkeys::HotkeyRequest {
+                    Some(chain) => {
+                        MainEffect::SubmitHotkey(Box::new(super::selfreg::hotkeys::HotkeyRequest {
                             action,
                             chain,
                             uuid: uuid.into(),
-                        },
-                    )),
-                    None => super::SelfregAction::HotkeyHint,
+                        }))
+                    }
+                    None => MainEffect::SubmitHotkeyHint,
                 };
-                return vec![MainEffect::SubmitSelfreg(request)];
+                return vec![request];
             }
             Event::LogicalDay(LogicalDayTransition::Changed) => {
                 return vec![MainEffect::PurgeTitles];
@@ -416,9 +418,7 @@ mod tests {
                 action: quartz_schema::settings::HotkeyAction::Start,
                 chain: Some(chain.clone()),
             });
-            let Some(MainEffect::SubmitSelfreg(super::super::SelfregAction::Hotkey(request))) =
-                effects.first()
-            else {
+            let Some(MainEffect::SubmitHotkey(request)) = effects.first() else {
                 panic!("hotkey effect");
             };
             assert_eq!(request.chain, chain);
@@ -433,9 +433,7 @@ mod tests {
                     chain: None
                 })
                 .as_slice(),
-            [MainEffect::SubmitSelfreg(
-                super::super::SelfregAction::HotkeyHint
-            )]
+            [MainEffect::SubmitHotkeyHint]
         ));
     }
 
@@ -676,7 +674,7 @@ mod tests {
             ..target
         };
         assert!(
-            matches!(coordinator.handle(Event::TrayWrite(target.clone())).as_slice(), [MainEffect::SubmitSelfreg(super::super::SelfregAction::Tray(actual))] if actual.target == target)
+            matches!(coordinator.handle(Event::TrayWrite(target.clone())).as_slice(), [MainEffect::SubmitTray(actual)] if actual.target == target)
         );
         let object = ProtocolObjectId(target.object.into());
         let effects = coordinator.handle(Event::SwitchChain(object.clone()));

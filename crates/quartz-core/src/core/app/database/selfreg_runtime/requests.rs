@@ -4,11 +4,12 @@ use crate::core::app::database::commit::{
     CommitEvent, WriteAdmission, dispatch_commit, flush_before_write,
 };
 use crate::core::app::database::{context::DatabaseContext, error::RunDatabaseLoopError};
+use crate::core::app::selfreg::adapters::signal;
 use app::selfreg::calls;
 
 pub(super) enum ExternalAdmission {
     Execute(Box<app::selfreg::Request>),
-    Reply(Box<calls::signal::Response>),
+    Reply(Box<signal::Response>),
 }
 
 /// Reply data retained while a wire command is admitted and executed.
@@ -18,7 +19,7 @@ pub(super) enum AdmissionContext {
     Internal,
     Focus(Box<calls::focus::WriteCall>),
     Policy(Box<calls::policy::WriteCall>),
-    External(Box<calls::signal::Call>),
+    External(Box<signal::Call>),
     Replied,
 }
 
@@ -148,7 +149,7 @@ impl SelfregRuntime {
                     AdmissionContext::External(call) => {
                         let value = match &response {
                             app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
-                                calls::signal::response(&call.request, receipt)
+                                signal::response(&call.request, receipt)
                             }
                             _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
                         };
@@ -187,7 +188,7 @@ impl SelfregRuntime {
 
     pub(super) fn prepare_external(
         &mut self,
-        request: &calls::signal::Request,
+        request: &signal::Request,
         database: &mut DatabaseContext<'_>,
     ) -> Result<ExternalAdmission, quartz_protocol::ProtocolError> {
         use calls::{error, internal};
@@ -203,7 +204,7 @@ impl SelfregRuntime {
             .as_mut()
             .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?;
         match request {
-            calls::signal::Request::Signal { op, envelope } => {
+            signal::Request::Signal { op, envelope } => {
                 let verified = registry
                     .verify(
                         &mut database.store.selfreg().read(),
@@ -222,7 +223,7 @@ impl SelfregRuntime {
                     .map(|request| ExternalAdmission::Execute(Box::new(request)))
                     .map_err(calls::focus::protocol_error)
             }
-            calls::signal::Request::Sources(request) => {
+            signal::Request::Sources(request) => {
                 if self.selfreg.is_none() {
                     return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
                 }

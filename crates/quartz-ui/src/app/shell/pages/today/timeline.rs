@@ -39,11 +39,11 @@ use crate::{
     },
     format::{Arg, Msg, SourceText},
     layout::{ColumnRange, LABEL_COLUMN_MAX_WIDTH},
-    link::UtcRange,
     model::{
         CategoryId, ClockAnomaly, DetailsSubject, EndpointRole, Lane, MainBlock, Segment,
         StateBlock, StateKind, TimeOfDay, TimeSpan, live_details::domain_label,
     },
+    request::UtcRange,
     timeline_scale::{
         BuildPlotGridError, Interval, PixelPlacement, PlotGrid, RangeSelectGesture, RowTiles,
         ScaleFactor, TICK_LABEL_GAP, Tick, TickBudget, View, ZoomStep,

@@ -16,10 +16,9 @@ mod settings;
 #[cfg(windows)]
 mod week;
 use crate::failure::Failure;
-pub use crate::request::{
-    DayData, DayGeneration, DetailData, DetailGeneration, DetailRequest, DetailTarget, EntityData,
-    EntityKey, LoadDataError, LoadDataErrorCode, LocalFailureCode, QueryProgress, RequestCoreError,
-    UtcRange,
+use crate::request::{
+    DayData, DayGeneration, DetailData, DetailGeneration, DetailRequest, LoadDataError,
+    QueryProgress, RequestCoreError,
 };
 #[cfg(windows)]
 pub(crate) use annotation::AwayAction;

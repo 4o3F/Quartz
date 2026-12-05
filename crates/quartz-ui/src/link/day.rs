@@ -1,7 +1,9 @@
 //! Version-bound day loading on the pipe runtime; GPUI only sends intents and receives results.
 #[cfg(windows)]
-use super::{BRIDGE_CAPACITY, DayData, Link, LinkEvent, RequestCoreError};
-use super::{DayGeneration, LoadDataError, UtcRange};
+use super::{BRIDGE_CAPACITY, Link, LinkEvent};
+#[cfg(windows)]
+use crate::request::{DayData, RequestCoreError};
+use crate::request::{DayGeneration, LoadDataError, UtcRange};
 #[cfg(windows)]
 use quartz_schema::query::{
     QueryDayRequest, QueryPendingAwayRequest, QueryTimelineRequest, QueryVersions, ReferenceRange,

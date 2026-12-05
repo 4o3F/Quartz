@@ -9,7 +9,6 @@ mod scheduler;
 pub(super) mod selfreg_runtime;
 mod user_write;
 
-pub use error::RunDatabaseLoopError;
 pub(super) use scheduler::DatabaseLoop;
 
 #[cfg(test)]

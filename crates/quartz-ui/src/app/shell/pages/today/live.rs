@@ -1,3 +1,4 @@
+use crate::request::{DayGeneration, LoadDataError};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -8,7 +9,7 @@ use crate::{
         },
     },
     format::Msg,
-    link::{DayGeneration, DayLoad, DayView, Link, LoadDataError},
+    link::{DayLoad, DayView, Link},
     model::{Day, DaySource, TimeOfDay},
 };
 use gpui_kit::{
@@ -170,7 +171,7 @@ impl TodayScreen {
     pub(crate) fn day_loaded(
         &mut self,
         generation: DayGeneration,
-        result: Result<crate::link::DayData, LoadDataError>,
+        result: Result<crate::request::DayData, LoadDataError>,
         cx: &mut Context<Self>,
     ) {
         let super::data::DayUpdate::Applied(context) = self.data.day_loaded(

@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::app::SelfregPort;
+use crate::core::app::selfreg::adapters::signal;
 use crate::ipc::{
     ConnectionSession, StatusPublisher,
     session::{Action, AllowedRoles},
@@ -187,21 +188,21 @@ async fn selfreg_typed_replies_preserve_wire_values() {
         ),
         (
             "receipt",
-            PendingCall::External(received(calls::signal::Response::Receipt(
+            PendingCall::External(received(signal::Response::Receipt(
                 serde_json::from_value(fixtures.get("receipt").expect("receipt").clone())
                     .expect("typed fixture"),
             ))),
         ),
         (
             "focus_report",
-            PendingCall::External(received(calls::signal::Response::Report(
+            PendingCall::External(received(signal::Response::Report(
                 serde_json::from_value(fixtures.get("focus_report").expect("focus_report").clone())
                     .expect("typed fixture"),
             ))),
         ),
         (
             "signal_sources_secret",
-            PendingCall::External(received(calls::signal::Response::Secret(
+            PendingCall::External(received(signal::Response::Secret(
                 serde_json::from_value(
                     fixtures
                         .get("signal_sources_secret")
@@ -213,7 +214,7 @@ async fn selfreg_typed_replies_preserve_wire_values() {
         ),
         (
             "signal_sources_secret_replayed",
-            PendingCall::External(received(calls::signal::Response::Secret(
+            PendingCall::External(received(signal::Response::Secret(
                 serde_json::from_value(
                     fixtures
                         .get("signal_sources_secret_replayed")
@@ -225,7 +226,7 @@ async fn selfreg_typed_replies_preserve_wire_values() {
         ),
         (
             "signal_sources_update",
-            PendingCall::External(received(calls::signal::Response::Update(
+            PendingCall::External(received(signal::Response::Update(
                 serde_json::from_value(
                     fixtures
                         .get("signal_sources_update")

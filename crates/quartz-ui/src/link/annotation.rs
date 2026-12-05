@@ -1,7 +1,9 @@
 //! UI quick annotation mappings and typed annotation queries/writes over the pipe link.
-use super::UtcRange;
 #[cfg(windows)]
-use super::{Link, LoadDataError};
+use super::Link;
+#[cfg(windows)]
+use crate::request::LoadDataError;
+use crate::request::UtcRange;
 use quartz_schema::{
     BuiltinCategory,
     annotations::{

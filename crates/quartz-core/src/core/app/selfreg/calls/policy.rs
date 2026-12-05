@@ -55,7 +55,7 @@ pub struct EvaluateCall {
     >,
 }
 impl SelfregPort {
-    pub fn policy(
+    pub(crate) fn policy(
         &self,
         request: WriteRequest,
     ) -> Result<Reply<wire::selfreg::SelfregReceipt>, quartz_protocol::ProtocolError> {
@@ -67,7 +67,7 @@ impl SelfregPort {
         .map_err(|_| error(quartz_protocol::ErrorKind::Busy))?;
         Ok(received)
     }
-    pub fn evaluate_policy(
+    pub(crate) fn evaluate_policy(
         &self,
         request: wire::selfreg::PolicyEvaluateRequest,
     ) -> Result<Reply<wire::selfreg::PolicyEvaluateResponse>, quartz_protocol::ProtocolError> {

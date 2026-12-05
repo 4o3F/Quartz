@@ -1,5 +1,6 @@
 use super::super::session::Action;
-use crate::core::app::selfreg::calls::{ReadResponse, Reply, focus, signal};
+use crate::core::app::selfreg::adapters::signal;
+use crate::core::app::selfreg::calls::{ReadResponse, Reply, focus};
 use quartz_protocol::{ErrorKind, ProtocolError, RequestId, Response};
 use quartz_schema::selfreg as wire;
 

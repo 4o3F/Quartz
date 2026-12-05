@@ -33,13 +33,13 @@ use crate::{
     },
     format::{Arg, Msg},
     layout::ChartArrangement,
-    link::{LoadDataError, LoadDataErrorCode},
     model::{
         EditorLoadState, LeaveConfirmation, LeaveDecision, LeaveTarget, MutationActivity,
         PreviewState, ProgressUpdate, QueryProgress, RuleEditorEffect, RuleEditorMode,
         RuleEditorSession, RulesTab, SaveOutcome, ValidateRuleSetKeyError, ValidationState,
         valid_parents_for_kind,
     },
+    request::{LoadDataError, LoadDataErrorCode},
 };
 
 /// Height of the multi-line monospace TOML editor box in logical pixels.

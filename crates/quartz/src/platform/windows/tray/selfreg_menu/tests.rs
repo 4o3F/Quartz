@@ -2,7 +2,7 @@ use super::*;
 use quartz_core::presentation::indicator;
 use quartz_core::{
     selfreg::{Snapshot, tray::TrayRequest},
-    test_support::SelfregCommand,
+    test_support::prepare_tray,
 };
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::{RequestId, SignalSource, UtcMillis};
@@ -104,15 +104,15 @@ impl Fixture {
             })
             .expect("available action");
         self.uuid += 1;
-        let prepared = TrayRequest {
-            target,
-            uuid: request(self.uuid),
-        }
-        .prepare(&self.snapshot, &context(now))
+        let (command, _) = prepare_tray(
+            TrayRequest {
+                target,
+                uuid: request(self.uuid),
+            },
+            &self.snapshot,
+            &context(now),
+        )
         .expect("prepare");
-        let SelfregCommand::Ctdp(command) = prepared.command else {
-            panic!("ctdp command");
-        };
         let before = self.events.len();
         self.execute(command, now);
         assert!(
@@ -283,13 +283,16 @@ fn commands_have_distinct_ids_and_old_menu_targets_keep_their_expected_version()
         panic!("start target");
     };
     fixture.tray(Action::Start, 0);
-    let prepared = TrayRequest {
-        target: old_target,
-        uuid: request(99),
-    }
-    .prepare(&fixture.snapshot, &context(1))
+    let (_, expected_version) = prepare_tray(
+        TrayRequest {
+            target: old_target,
+            uuid: request(99),
+        },
+        &fixture.snapshot,
+        &context(1),
+    )
     .expect("prepare without changing expected version");
-    assert!(prepared.expected_version < fixture.snapshot.last_event_id);
+    assert!(expected_version < fixture.snapshot.last_event_id);
 }
 
 #[test]

@@ -28,7 +28,11 @@ pub struct TrayRequest {
     pub uuid: RequestId,
 }
 impl TrayRequest {
-    pub fn prepare(self, snapshot: &Snapshot, context: &common::Context) -> Result<Request, Error> {
+    pub(crate) fn prepare(
+        self,
+        snapshot: &Snapshot,
+        context: &common::Context,
+    ) -> Result<Request, Error> {
         let current = snapshot
             .ctdp
             .generation(&self.target.object)

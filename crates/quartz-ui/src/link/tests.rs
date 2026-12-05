@@ -43,6 +43,7 @@ async fn closed_bridge_reports_a_typed_start_error() {
 mod pipe {
     use super::*;
     use crate::failure::{FailureKind, Severity};
+    use crate::request::LoadDataErrorCode;
     use quartz_pipe::{
         CONNECT_TIMEOUT, CORE_START_TIMEOUT, OpenCorePipeError, PipeClient, PipeName,
         RESPONSE_TIMEOUT,

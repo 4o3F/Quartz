@@ -168,12 +168,12 @@ impl Persistence {
             u64::try_from(self.keys.committed_availability(run, last)?).ok()?,
         ))
     }
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(test)]
     pub fn window_count(&self) -> usize {
         self.keys.window_count()
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(test)]
     pub fn segment_count(&self) -> usize {
         self.keys.segment_count()
     }
@@ -230,7 +230,7 @@ impl Persistence {
         }
         Ok(result)
     }
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(test)]
     pub fn flush_due(
         &mut self,
         store: &mut Store,

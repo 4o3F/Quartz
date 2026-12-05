@@ -9,11 +9,11 @@ use crate::{
     },
     format::Msg,
     layout::PanelPlacement,
-    link::{DetailData, DetailGeneration, DetailRequest, DetailTarget, LoadDataError},
     model::{
         CategoryColor, DetailsSubject, LoadProgress, QueryProgress,
         live_details::{CategoryDisplay, LiveDetails},
     },
+    request::{DetailData, DetailGeneration, DetailRequest, DetailTarget, LoadDataError},
 };
 use gpui_kit::{
     Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Stateful,
@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     pub(super) fn late_detail_response_for_previous_subject_is_ignored() {
-        use crate::link::{EntityData, EntityKey};
+        use crate::request::{EntityData, EntityKey};
         use quartz_schema as wire;
         use quartz_schema::query::{DocumentRef, ReferenceRange};
 

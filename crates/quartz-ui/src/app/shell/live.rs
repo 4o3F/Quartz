@@ -1,7 +1,8 @@
 //! Live Today state and intents. All I/O runs through the pipe thread.
+use crate::request::{DayGeneration, LoadDataError};
 use crate::{
     format::{Formatter, Msg},
-    link::{DayGeneration, DayRequest, Link, LoadDataError},
+    link::{DayRequest, Link},
     model::Day,
 };
 use gpui_kit::Task;
@@ -36,9 +37,9 @@ impl LivePage {
     pub(super) fn finish_annotation(
         &mut self,
         day: &Day,
-        range: crate::link::UtcRange,
+        range: crate::request::UtcRange,
         action: crate::link::AwayAction,
-        result: Result<(), crate::link::RequestCoreError>,
+        result: Result<(), crate::request::RequestCoreError>,
     ) {
         let succeeded = result.is_ok();
         self.actions.finish(range, action, result);
@@ -71,7 +72,7 @@ impl LivePage {
         self.load_task = None;
         self.resume_task = None;
     }
-    pub(super) fn finish_resume(&mut self, result: Result<(), crate::link::RequestCoreError>) {
+    pub(super) fn finish_resume(&mut self, result: Result<(), crate::request::RequestCoreError>) {
         match result {
             Ok(()) => self.clear_resume_failure(),
             Err(_) if self.snapshot.recording => self.clear_resume_failure(),
@@ -91,7 +92,7 @@ pub(super) enum WritePhase {
 }
 #[derive(Debug)]
 pub(super) struct SpanWrite {
-    pub(super) range: crate::link::UtcRange,
+    pub(super) range: crate::request::UtcRange,
     pub(super) phase: WritePhase,
 }
 #[derive(Debug, Clone, Copy)]
@@ -126,15 +127,15 @@ pub(super) struct ActionWrites {
     pub(super) failure: Option<ActionFailure>,
 }
 impl ActionWrites {
-    pub(super) fn contains(&self, range: crate::link::UtcRange) -> bool {
+    pub(super) fn contains(&self, range: crate::request::UtcRange) -> bool {
         self.spans.iter().any(|write| write.range == range)
     }
     pub(super) fn begin(
         &mut self,
-        range: crate::link::UtcRange,
-    ) -> Result<(), crate::link::RequestCoreError> {
+        range: crate::request::UtcRange,
+    ) -> Result<(), crate::request::RequestCoreError> {
         if self.contains(range) {
-            return Err(crate::link::RequestCoreError::Busy);
+            return Err(crate::request::RequestCoreError::Busy);
         }
         self.spans.push(SpanWrite {
             range,
@@ -145,9 +146,9 @@ impl ActionWrites {
     }
     pub(super) fn finish(
         &mut self,
-        range: crate::link::UtcRange,
+        range: crate::request::UtcRange,
         action: crate::link::AwayAction,
-        result: Result<(), crate::link::RequestCoreError>,
+        result: Result<(), crate::request::RequestCoreError>,
     ) {
         match result {
             Ok(()) => {
@@ -208,7 +209,8 @@ mod tests {
     }
 
     use super::*;
-    use crate::link::{AwayAction, RequestCoreError, UtcRange};
+    use crate::link::AwayAction;
+    use crate::request::{RequestCoreError, UtcRange};
 
     pub(super) fn page() -> LivePage {
         LivePage {

@@ -14,14 +14,14 @@ mod runtime;
 pub(crate) mod selfreg;
 use selfreg::port::{HotkeyStatus, MonitorPlan, MonitorPublisher, SelfregRequest};
 pub use selfreg::port::{
-    SELFREG_REQUEST_CAPACITY, SelfregAction, SelfregAdmissionError, SelfregIntent, SelfregPort,
-    SelfregPublication, SelfregResponse,
+    SELFREG_REQUEST_CAPACITY, SelfregAdmissionError, SelfregIntent, SelfregPort, SelfregPublication,
 };
+pub(crate) use selfreg::port::{SelfregAction, SelfregResponse};
 #[cfg(test)]
 mod tests;
 mod timed;
 mod workers;
-pub use crate::core::foreground::ObservedEvent;
+use crate::core::foreground::ObservedEvent;
 use crate::persistence::PersistenceState;
 use browser_input::{BrowserCapturePort, BrowserInput, BrowserStreamClosed};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
@@ -54,7 +54,7 @@ pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
 pub(super) const COMMIT_HEADROOM: Duration = Duration::from_millis(100);
 
 #[derive(Debug)]
-pub enum Observation {
+pub(crate) enum Observation {
     Event(ObservedEvent),
     Foreground(crate::core::foreground::Snapshot),
     Browser(BrowserInput),
@@ -163,11 +163,11 @@ pub enum CloseCaptureError {
 pub enum RunWorkerError {
     #[snafu(display("capture worker failed: {source}"))]
     Capture {
-        source: Box<capture_loop::RunCaptureLoopError>,
+        source: Box<dyn std::error::Error + Send + Sync>,
     },
     #[snafu(display("database worker failed: {source}"))]
     Database {
-        source: Box<database::RunDatabaseLoopError>,
+        source: Box<dyn std::error::Error + Send + Sync>,
     },
 }
 
@@ -190,7 +190,7 @@ impl MainPort {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct CaptureLife(Arc<AtomicBool>);
+pub(crate) struct CaptureLife(Arc<AtomicBool>);
 impl CaptureLife {
     pub fn stop(&self) {
         self.0.store(true, Ordering::Release);
@@ -202,11 +202,11 @@ impl CaptureLife {
 #[derive(Debug, Clone)]
 pub struct CaptureSender {
     #[cfg(any(test, feature = "test-support"))]
-    pub life: CaptureLife,
+    pub(crate) life: CaptureLife,
     #[cfg(not(any(test, feature = "test-support")))]
     life: CaptureLife,
     #[cfg(any(test, feature = "test-support"))]
-    pub sender: Sender<Observation>,
+    pub(crate) sender: Sender<Observation>,
     #[cfg(not(any(test, feature = "test-support")))]
     sender: Sender<Observation>,
     #[cfg(any(test, feature = "test-support"))]

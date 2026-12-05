@@ -73,7 +73,7 @@ impl std::fmt::Debug for BrowserCapturePort {
 
 impl BrowserCapturePort {
     /// Creates a port backed by capture-queue admission closures.
-    pub fn new(
+    pub(crate) fn new(
         state: impl Fn(
             BrowserStreamRowId,
             BrowserStreamKey,
@@ -91,7 +91,7 @@ impl BrowserCapturePort {
     }
 
     /// Enqueues a validated `browser.state` snapshot into the capture queue.
-    pub fn send_state(
+    pub(crate) fn send_state(
         &self,
         stream_id: BrowserStreamRowId,
         key: BrowserStreamKey,

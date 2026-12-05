@@ -1,8 +1,5 @@
 pub mod focus;
 pub mod policy;
-pub use super::adapters::signal;
-#[cfg(test)]
-pub(crate) use super::view::projection as view;
 pub(crate) use super::view::{ReadRoute, evidence, execute, read_snapshot};
 
 use crate::core::app::SelfregPort;
@@ -21,7 +18,7 @@ pub fn bad(_: impl std::fmt::Debug) -> quartz_protocol::ProtocolError {
     error(quartz_protocol::ErrorKind::BadRequest)
 }
 impl SelfregPort {
-    pub fn read(
+    pub(crate) fn read(
         &self,
         request: ReadRequest,
     ) -> Result<Reply<ReadResponse>, quartz_protocol::ProtocolError> {

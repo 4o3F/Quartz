@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    link::{LoadDataError, RequestCoreError},
     model::{PageVisibility, ProgressUpdate, QueryProgress},
+    request::{LoadDataError, RequestCoreError},
 };
 use jiff::civil::date;
 

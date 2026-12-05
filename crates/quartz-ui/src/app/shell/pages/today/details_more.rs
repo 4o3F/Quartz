@@ -7,8 +7,8 @@ use crate::{
         widgets::{ButtonContent, ButtonStyle, ControlState, Widgets},
     },
     format::{Arg, Msg},
-    link::LoadDataError,
     model::rule_editor::PrefilledCondition,
+    request::LoadDataError,
 };
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,

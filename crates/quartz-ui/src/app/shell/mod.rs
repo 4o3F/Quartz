@@ -45,8 +45,8 @@ use crate::{
 /// Query generations retained across window destruction to reject late replies from older windows.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct QueryGenerations {
-    pub day: crate::link::DayGeneration,
-    pub details: crate::link::DetailGeneration,
+    pub day: crate::request::DayGeneration,
+    pub details: crate::request::DetailGeneration,
 }
 impl QueryGenerations {
     pub(crate) fn next(self) -> Self {
@@ -186,10 +186,9 @@ impl OpenDetails {
                 details.interval.as_ref().map(|interval| interval.span)
             }
             PanelContent::Live(panel) => match &panel.request.target {
-                crate::link::DetailTarget::Segment { range, .. } => day.span_for_utc(*range),
-                crate::link::DetailTarget::App(_) | crate::link::DetailTarget::Document { .. } => {
-                    None
-                }
+                crate::request::DetailTarget::Segment { range, .. } => day.span_for_utc(*range),
+                crate::request::DetailTarget::App(_)
+                | crate::request::DetailTarget::Document { .. } => None,
             },
         }
     }

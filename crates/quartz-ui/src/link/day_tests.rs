@@ -1,5 +1,6 @@
 // In-process pipe tests; no application windows or production endpoints.
 use super::*;
+use crate::request::{DayData, DayGeneration, LoadDataErrorCode, LocalFailureCode, UtcRange};
 use quartz_schema::query::{ApplicationId, ApplicationRank, ApplicationRef, DayMetrics, HourStack, PendingAway, QueryDayResponse, QueryPendingAwayResponse, QueryTimelineRequest, QueryTimelineResponse, QueryVersions, TimelineDetail};
 use std::num::NonZeroU32;
 

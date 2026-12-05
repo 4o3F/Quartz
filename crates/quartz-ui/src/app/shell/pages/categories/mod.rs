@@ -15,6 +15,7 @@ use gpui_kit::{
 use quartz_protocol::ErrorKind;
 use quartz_schema::Uuid;
 
+use crate::request::{LoadDataError, LoadDataErrorCode, RequestCoreError};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -27,7 +28,7 @@ use crate::{
     },
     format::{Arg, Formatter, Msg},
     layout::ChartArrangement,
-    link::{Link, LoadDataError, LoadDataErrorCode, RequestCoreError},
+    link::Link,
     model::{
         ArchiveConfirmation, ArchivedVisibility, CategoryCatalog, CategoryColor,
         CategoryEditorDraft, CategoryEditorMode, CategoryItem, CategoryMutation, CategoryName,

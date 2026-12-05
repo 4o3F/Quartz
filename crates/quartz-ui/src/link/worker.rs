@@ -11,9 +11,10 @@ use self::requests::{Completion, Pending, Requests, Submission};
 use self::selfreg::SelfregRefresh;
 use super::{
     BRIDGE_CAPACITY, Command, ConnectionState, InitialConnection, LinkEvent, Reply,
-    RequestCoreError, SendUiEventError, StartCoreError, TopicChange,
+    SendUiEventError, StartCoreError, TopicChange,
 };
 use crate::failure::Failure;
+use crate::request::RequestCoreError;
 use quartz_pipe::{AsyncCoreClient, CallCoreError, IncomingFrame, RESPONSE_TIMEOUT};
 use quartz_protocol::{
     ControlBody, JsonValue, Op, Response, ResponseOutcome, client_request::CoreRequest,

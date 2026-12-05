@@ -45,4 +45,4 @@ pub fn start_registry(services: &Services) -> registry::RegistryHandle {
 pub use client::print_status;
 pub use connection::{Connection, ConnectionTimeouts};
 pub use outbox::OutboxHandle;
-pub use registry::{RegistryHandle, UiPeer};
+pub use registry::{QueueRegistryError, RegistryHandle, UiPeer};

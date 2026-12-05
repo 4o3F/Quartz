@@ -27,11 +27,11 @@ use crate::{
         },
     },
     format::{Arg, Msg},
-    link::{LoadDataError, RequestCoreError},
     model::{
         ProgressUpdate, Share, WEEK_DAY_COUNT, WeekData, WeekDay, WeekDayKind, WeekEffect,
         WeekLoadState,
     },
+    request::{LoadDataError, RequestCoreError},
 };
 
 /// Plot height of the 7-day stacked category column chart in logical pixels.

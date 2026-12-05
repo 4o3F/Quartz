@@ -1,7 +1,8 @@
 use super::days::DayIntent;
 use super::requests::Completion;
 use super::{Client, FrameStatus, HiddenNotice, Worker};
-use crate::link::{Command, LinkEvent, RequestCoreError, TopicChange};
+use crate::link::{Command, LinkEvent, TopicChange};
+use crate::request::RequestCoreError;
 use quartz_pipe::CallCoreError;
 use quartz_protocol::{JsonValue, Op, client_request::CoreRequest};
 use quartz_schema::{

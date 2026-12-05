@@ -9,7 +9,7 @@ use tokio::sync::oneshot;
 /// Limits queued queries independently of the capture write queue (01 §6).
 pub(crate) const QUERY_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug)]
-pub enum QueryCommand {
+pub(crate) enum QueryCommand {
     Selfreg {
         request: crate::persistence::selfreg_reads::ReadRequest,
         reply:
@@ -25,7 +25,7 @@ pub enum QueryCommand {
 
 /// Work that can be started by the resumable query runner.
 #[derive(Debug)]
-pub enum QueryWork {
+pub(crate) enum QueryWork {
     Preview {
         request: quartz_data::query::preview::PreviewRequest,
         reply: oneshot::Sender<Result<QueryResponse, ProtocolError>>,
@@ -58,7 +58,7 @@ pub struct QueryPort {
 #[derive(Debug)]
 pub struct QueryChannel {
     pub port: QueryPort,
-    pub receiver: Receiver<QueryCommand>,
+    pub(crate) receiver: Receiver<QueryCommand>,
 }
 impl QueryChannel {
     pub fn new() -> Self {
@@ -101,7 +101,7 @@ impl std::fmt::Debug for QueryPort {
 }
 impl QueryPort {
     /// Supplies platform values for settings reads without adding a platform dependency.
-    pub fn with_settings_reader(
+    pub(crate) fn with_settings_reader(
         mut self,
         read: impl Fn() -> Result<SettingsReadInputs, ProtocolError> + Send + Sync + 'static,
     ) -> Self {
@@ -109,7 +109,7 @@ impl QueryPort {
         self
     }
 
-    pub fn submit_selfreg(
+    pub(crate) fn submit_selfreg(
         &self,
         request: crate::persistence::selfreg_reads::ReadRequest,
     ) -> Result<

@@ -34,6 +34,7 @@ pub struct FakeBrowserHostRegistry {
 }
 
 impl FakeBrowserHostRegistry {
+    #[cfg(test)]
     pub fn set_entry(&self, browser: BrowserKind, entry: RegistryHostEntry) {
         let mut state = self.state.lock().expect("fake host registry lock");
         if entry == RegistryHostEntry::Absent {
@@ -43,6 +44,7 @@ impl FakeBrowserHostRegistry {
         }
     }
 
+    #[cfg(test)]
     pub fn entry(&self, browser: BrowserKind) -> RegistryHostEntry {
         self.state
             .lock()
@@ -53,6 +55,7 @@ impl FakeBrowserHostRegistry {
             .unwrap_or(RegistryHostEntry::Absent)
     }
 
+    #[cfg(test)]
     pub fn set_browser_fault(&self, browser: BrowserKind, fault: FakeBrowserHostRegistryFault) {
         let mut state = self.state.lock().expect("fake host registry lock");
         if fault == FakeBrowserHostRegistryFault::None {
@@ -62,6 +65,7 @@ impl FakeBrowserHostRegistry {
         }
     }
 
+    #[cfg(test)]
     pub fn write_count(&self) -> usize {
         self.state
             .lock()
@@ -137,6 +141,7 @@ impl FakeBrowserHostFs {
             .insert(path.into(), contents.into());
     }
 
+    #[cfg(test)]
     pub fn remove_file(&self, path: &Path) {
         self.state
             .lock()
@@ -145,6 +150,7 @@ impl FakeBrowserHostFs {
             .remove(path);
     }
 
+    #[cfg(test)]
     pub fn mark_unreadable(&self, path: impl Into<PathBuf>) {
         self.state
             .lock()
@@ -153,6 +159,7 @@ impl FakeBrowserHostFs {
             .insert(path.into());
     }
 
+    #[cfg(test)]
     pub fn read_file(&self, path: &Path) -> Option<String> {
         self.state
             .lock()
@@ -170,6 +177,7 @@ impl FakeBrowserHostFs {
             .contains_key(path)
     }
 
+    #[cfg(test)]
     pub fn write_count(&self) -> usize {
         self.state.lock().expect("fake host fs lock").write_count
     }
@@ -213,6 +221,7 @@ pub struct FakeBrowserHosts {
     pub registry: FakeBrowserHostRegistry,
     pub fs: FakeBrowserHostFs,
     pub manifests_dir: PathBuf,
+    #[cfg(test)]
     host_exe: Arc<Mutex<PathBuf>>,
 }
 
@@ -252,14 +261,17 @@ impl FakeBrowserHosts {
             registry,
             fs,
             manifests_dir,
+            #[cfg(test)]
             host_exe,
         }
     }
 
+    #[cfg(test)]
     pub fn set_host_exe(&self, path: impl Into<PathBuf>) {
         *self.host_exe.lock().expect("host exe lock") = path.into();
     }
 
+    #[cfg(test)]
     pub fn host_exe(&self) -> PathBuf {
         self.host_exe.lock().expect("host exe lock").clone()
     }

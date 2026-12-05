@@ -24,12 +24,12 @@ use crate::{
         widgets::{ButtonContent, RampExt as _, Segment, SkeletonTone, Widgets},
     },
     format::{Arg, Msg},
-    link::{LoadDataError, RequestCoreError},
     model::{
         LoadState, ProgressUpdate, RulesTab, UNCLASSIFIED_DEBOUNCE_DELAY, UnclassifiedEffect,
         UnclassifiedEntityKind, UnclassifiedList, UnclassifiedRow, ValidateUnclassifiedSearchError,
         unclassified_last_seven_days,
     },
+    request::{LoadDataError, RequestCoreError},
 };
 
 /// Static skeleton row count while loading the unclassified queue.

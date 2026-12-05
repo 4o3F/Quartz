@@ -7,8 +7,8 @@ use num_traits::ToPrimitive as _;
 use snafu::Snafu;
 
 use crate::{
-    link::UtcRange,
     model::{SECONDS_PER_MINUTE, TimeOfDay, TimeSpan},
+    request::UtcRange,
 };
 
 /// Margin around the activity range of the default view (07 section 4.1).

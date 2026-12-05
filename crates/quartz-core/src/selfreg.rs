@@ -2,9 +2,10 @@
 
 pub use crate::core::app::selfreg::Snapshot;
 pub use crate::core::app::{
-    SELFREG_REQUEST_CAPACITY, SelfregAction, SelfregAdmissionError, SelfregIntent, SelfregPort,
-    SelfregPublication, SelfregResponse,
+    SELFREG_REQUEST_CAPACITY, SelfregAdmissionError, SelfregIntent, SelfregPort, SelfregPublication,
 };
+
+pub use crate::core::app::selfreg::hotkeys::HotkeyRequest;
 
 pub mod toast;
 

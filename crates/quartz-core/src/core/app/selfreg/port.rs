@@ -160,25 +160,31 @@ impl MonitorPublisher {
 }
 
 #[derive(Debug)]
-pub enum SelfregAction {
+pub(crate) enum SelfregAction {
     Tray(Box<selfreg::tray::TrayRequest>),
     Toast(Box<selfreg::toast::Call>),
     Focus(Box<selfreg::calls::focus::WriteCall>),
     FocusPreview(Box<selfreg::calls::focus::PreviewCall>),
     Policy(Box<selfreg::calls::policy::WriteCall>),
     PolicyEvaluate(Box<selfreg::calls::policy::EvaluateCall>),
-    External(Box<selfreg::calls::signal::Call>),
+    External(Box<selfreg::adapters::signal::Call>),
     Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
     HotkeyHint,
     Execute(Box<selfreg::Request>),
+    #[cfg_attr(not(test), expect(dead_code, reason = "constructed by runtime tests"))]
     SetEnabled(quartz_data::store::selfreg::Enablement),
+    #[cfg_attr(not(test), expect(dead_code, reason = "constructed by runtime tests"))]
     OpenReview,
     Monitor(Box<selfreg::MonitorCandidate>),
 }
 #[derive(Debug)]
-pub enum SelfregResponse {
+pub(crate) enum SelfregResponse {
     Handled,
     Receipt(selfreg::Receipt),
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "state values are inspected by runtime tests")
+    )]
     State {
         mode: quartz_data::store::selfreg::Enablement,
         version: i64,
@@ -241,6 +247,33 @@ impl std::fmt::Debug for SelfregPort {
     }
 }
 impl SelfregPort {
+    pub fn submit_tray(
+        &self,
+        request: selfreg::tray::TrayRequest,
+    ) -> Result<(), SelfregAdmissionError> {
+        self.submit(SelfregAction::Tray(Box::new(request)))
+            .map(|_| ())
+    }
+    pub fn submit_hotkey(
+        &self,
+        request: selfreg::hotkeys::HotkeyRequest,
+    ) -> Result<(), SelfregAdmissionError> {
+        self.submit(SelfregAction::Hotkey(Box::new(request)))
+            .map(|_| ())
+    }
+    pub fn submit_hotkey_hint(&self) -> Result<(), SelfregAdmissionError> {
+        self.submit(SelfregAction::HotkeyHint).map(|_| ())
+    }
+    pub fn activate_toast(
+        &self,
+        activation: selfreg::toast::Activation,
+    ) -> Result<(), SelfregAdmissionError> {
+        self.submit(SelfregAction::Toast(Box::new(selfreg::toast::Call {
+            activation,
+            reply: None,
+        })))
+        .map(|_| ())
+    }
     pub fn record_hotkeys(&self, status: Vec<quartz_schema::settings::HotkeyRegistration>) {
         let mut previous = self
             .hotkey_status
@@ -255,7 +288,7 @@ impl SelfregPort {
     pub fn changes(&self) -> tokio::sync::watch::Receiver<()> {
         self.updates.subscribe()
     }
-    pub fn submit(
+    pub(crate) fn submit(
         &self,
         action: SelfregAction,
     ) -> Result<Receiver<Result<SelfregResponse, selfreg::Error>>, SelfregAdmissionError> {

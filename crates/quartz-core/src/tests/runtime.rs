@@ -2,8 +2,9 @@
 
 use crate::core::app::CONTROL_CAPACITY;
 pub(crate) use crate::core::app::{
-    CallPlatformPortError, CaptureSender, CorePipe, CoreRuntime, Observation, ObservedEvent,
-    PlatformPorts, RuntimeExit, SHUTDOWN_TIMEOUT, StartCoreError,
+    CallPlatformPortError, CaptureSender, CorePipe, CoreRuntime, Observation, PlatformPorts,
+    RuntimeExit, SHUTDOWN_TIMEOUT, StartCoreError,
 };
+use crate::core::foreground::ObservedEvent;
 
 mod tests;

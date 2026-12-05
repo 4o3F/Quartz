@@ -742,9 +742,19 @@ impl CoreProcess {
                 MainEffect::SubmitWrite { kind, request } => {
                     self.submit_write(kind, request, runtime)
                 }
-                MainEffect::SubmitSelfreg(request) => {
-                    if let Err(error) = runtime.selfreg().submit(request) {
+                MainEffect::SubmitTray(request) => {
+                    if let Err(error) = runtime.selfreg().submit_tray(*request) {
                         tracing::warn!(%error, "tray selfreg request was not admitted");
+                    }
+                }
+                MainEffect::SubmitHotkey(request) => {
+                    if let Err(error) = runtime.selfreg().submit_hotkey(*request) {
+                        tracing::warn!(%error, "hotkey selfreg request was not admitted");
+                    }
+                }
+                MainEffect::SubmitHotkeyHint => {
+                    if let Err(error) = runtime.selfreg().submit_hotkey_hint() {
+                        tracing::warn!(%error, "hotkey hint was not admitted");
                     }
                 }
                 MainEffect::SubmitReview(activation) => {

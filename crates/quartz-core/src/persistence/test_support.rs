@@ -14,7 +14,7 @@ use std::{collections::BTreeSet, sync::Arc};
 pub struct CaptureFixture {
     pub _directory: tempfile::TempDir,
     pub store: Store,
-    pub shell: Persistence,
+    pub(crate) shell: Persistence,
     pub core: CaptureCore,
     pub rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
 }

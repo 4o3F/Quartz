@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::link::{BRIDGE_CAPACITY, ProgressObserver, Reply, RequestCoreError, TopicChange};
+use crate::link::{BRIDGE_CAPACITY, ProgressObserver, Reply, TopicChange};
+use crate::request::RequestCoreError;
 use quartz_protocol::{JsonValue, MAX_IN_FLIGHT_REQUESTS, Op, RequestId};
 use quartz_schema::topic::Topic;
 use tokio::{sync::oneshot, time::Instant};
@@ -26,7 +27,7 @@ pub(super) enum Completion {
         reply: Reply,
     },
     DaySubscribed {
-        generation: crate::link::DayGeneration,
+        generation: crate::request::DayGeneration,
     },
     ReconcileDays,
     SelfregRefresh {

@@ -1,5 +1,7 @@
 //! Core runtime, persistence coordination, IPC, and platform-independent UI state.
 
+#![warn(unnameable_types)]
+
 mod app_icons;
 pub(crate) mod core;
 pub mod ipc;

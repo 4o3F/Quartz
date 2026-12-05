@@ -90,7 +90,7 @@ pub(crate) fn policy(
 pub(crate) fn signal(
     op: Op,
     body: serde_json::Value,
-) -> Result<crate::core::app::selfreg::calls::signal::Request, ProtocolError> {
+) -> Result<crate::core::app::selfreg::adapters::signal::Request, ProtocolError> {
     match selfreg(op, body)? {
         super::super::selfreg::IpcCall::External(request) => Ok(request),
         _ => Err(ProtocolError::new(ErrorKind::UnknownOp)),

@@ -6,11 +6,11 @@ use crate::{
         widgets::{ButtonContent, MenuItem, RampExt as _, Widgets},
     },
     format::{Arg, Formatter, Msg, categories::CategoryFormat as _},
-    link::UtcRange,
     model::{
         Day, LoadState, MainBlock, MutationActivity, SegmentId, TimeSpan,
         unclassified::{prefill_for_domain, real_domain},
     },
+    request::UtcRange,
 };
 use gpui_kit::{
     AnyElement, Context, Entity, InteractiveElement as _, IntoElement as _, KeyDownEvent,

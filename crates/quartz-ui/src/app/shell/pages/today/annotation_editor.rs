@@ -27,7 +27,6 @@ use crate::{
         },
     },
     format::{Arg, Msg},
-    link::{LoadDataError, UtcRange},
     model::{
         AnnotationCategoryDisplay, AnnotationDraft, AnnotationEditorEffect, AnnotationEditorMode,
         AnnotationList, AnnotationWriteNotice, CategoryCatalog, DayTimeContext, DeleteConfirmState,
@@ -36,6 +35,7 @@ use crate::{
         ValidateAnnotationTimeError, annotation_editor::AnnotationsGeneration,
         categories::CategoryArchiveState, format_note_excerpt, resolve_annotation_category,
     },
+    request::{LoadDataError, UtcRange},
 };
 
 /// Static skeleton row count while loading saved annotations.

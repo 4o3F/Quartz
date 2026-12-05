@@ -347,7 +347,7 @@ impl TodayScreen {
 
     pub(in crate::app::shell) fn open_create_annotation_range(
         &mut self,
-        range: crate::link::UtcRange,
+        range: crate::request::UtcRange,
         category: Option<wire::Uuid>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -366,7 +366,7 @@ impl TodayScreen {
 
     pub(in crate::app::shell) fn quick_classify_range(
         &mut self,
-        range: crate::link::UtcRange,
+        range: crate::request::UtcRange,
         category: wire::Uuid,
         cx: &mut Context<Self>,
     ) {

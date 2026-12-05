@@ -135,6 +135,7 @@ pub mod test_support {
     }
 
     impl FakeRunKey {
+        #[cfg(test)]
         pub fn with_value(value: Option<String>) -> Self {
             Self {
                 state: Arc::new(Mutex::new(FakeState {
@@ -144,14 +145,17 @@ pub mod test_support {
             }
         }
 
+        #[cfg(test)]
         pub fn set_raw(&self, value: Option<String>) {
             self.state.lock().expect("fake registry lock").value = value;
         }
 
+        #[cfg(test)]
         pub fn raw(&self) -> Option<String> {
             self.state.lock().expect("fake registry lock").value.clone()
         }
 
+        #[cfg(test)]
         pub fn set_fault(&self, fault: FakeRegistryFault) {
             self.state.lock().expect("fake registry lock").fault = fault;
         }

@@ -1,4 +1,5 @@
-use crate::link::{DayGeneration, Link, LinkEvent, RequestCoreError};
+use crate::link::{Link, LinkEvent};
+use crate::request::{DayGeneration, RequestCoreError};
 use quartz_pipe::CallCoreError;
 use quartz_protocol::{JsonValue, Op, client_request::CoreRequest};
 use quartz_schema::{
@@ -17,7 +18,7 @@ enum QueryVisibility {
 #[derive(Clone)]
 pub(super) struct DayIntent {
     pub(super) request: crate::link::DayRequest,
-    pub(super) generation: crate::link::DayGeneration,
+    pub(super) generation: crate::request::DayGeneration,
     pub(super) mode: crate::link::DayLoad,
 }
 

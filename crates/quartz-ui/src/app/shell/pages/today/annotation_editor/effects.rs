@@ -1,8 +1,8 @@
 use super::AnnotationPanel;
 use crate::{
     app::shell::pages::today::TodayScreen,
-    link::{LoadDataError, RequestCoreError},
     model::AnnotationEditorEffect,
+    request::{LoadDataError, RequestCoreError},
 };
 use gpui_kit::Context;
 use quartz_schema as wire;

@@ -8,8 +8,8 @@ use crate::{
         },
         widgets::Widgets,
     },
-    link::{DayGeneration, DetailGeneration, DetailRequest},
     model::QueryProgress,
+    request::{DayGeneration, DetailGeneration, DetailRequest},
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
@@ -27,7 +27,7 @@ pub(in crate::app::shell) enum TodayPanelAction {
         window: Option<gpui_kit::AnyWindowHandle>,
     },
     CreateRange {
-        range: crate::link::UtcRange,
+        range: crate::request::UtcRange,
         category: Option<quartz_schema::Uuid>,
         window: gpui_kit::AnyWindowHandle,
     },
@@ -198,7 +198,7 @@ impl AppShell {
     pub(crate) fn day_loaded(
         &mut self,
         generation: DayGeneration,
-        result: Result<crate::link::DayData, crate::link::LoadDataError>,
+        result: Result<crate::request::DayData, crate::request::LoadDataError>,
         cx: &mut Context<Self>,
     ) {
         self.today_page()
@@ -221,7 +221,7 @@ impl AppShell {
     pub(crate) fn detail_loaded(
         &mut self,
         generation: DetailGeneration,
-        result: Result<crate::link::DetailData, crate::link::LoadDataError>,
+        result: Result<crate::request::DetailData, crate::request::LoadDataError>,
         cx: &mut Context<Self>,
     ) {
         self.today_page()

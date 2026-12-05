@@ -1,9 +1,9 @@
 use super::{Client, FrameStatus, Worker};
 use crate::failure::Failure;
 use crate::link::{
-    Command, ConnectionState, InitialConnection, LinkEvent, RequestCoreError, SendUiEventError,
-    StartCoreError,
+    Command, ConnectionState, InitialConnection, LinkEvent, SendUiEventError, StartCoreError,
 };
+use crate::request::RequestCoreError;
 use quartz_pipe::{CallCoreError, PipeClient};
 use quartz_protocol::{HelloRole, JsonValue};
 use quartz_schema::{UiHello, topic::Subscribe};

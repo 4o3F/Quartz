@@ -325,6 +325,7 @@ function location(path: string, code: string, offset: number): string {
 function usePaths(
   tree: string,
   bindings?: Map<string, string[]>,
+  aliases?: string[][],
 ): string[][] {
   const tokens = tree.match(/\w+|::|[{},*]/g) ?? [];
   let cursor = 0;
@@ -348,9 +349,12 @@ function usePaths(
       }
       if (token === "as") {
         alias = tokens[cursor++];
+        aliases?.push([...path]);
         break;
       }
-      if (token !== "::" && token !== "self") path.push(token);
+      if (token !== "::" && (token !== "self" || path.length === 0)) {
+        path.push(token);
+      }
     }
     const binding = alias ?? path.at(-1);
     if (binding && binding !== "*" && binding !== "_") {
@@ -391,45 +395,50 @@ function moduleRemappingViolations(path: string, code: string): string[] {
 }
 
 function coreFacadeViolations(path: string, code: string): string[] {
-  if (!/^crates\/(?:quartz|quartz-dev)\//.test(path)) return [];
-  const bindings = new Map<string, string[]>();
-  const imports = [...code.matchAll(/\buse\s+([^;]+);/g)].map((match) => ({
-    offset: match.index,
-    end: match.index + match[0].length,
-    paths: usePaths(match[1], bindings),
-  }));
+  const crate = /^crates\/([^/]+)\//.exec(path)?.[1];
+  if (!crate || crate === "quartz-core") return [];
+  const offsets = new Set<number>();
+  const aliasOffsets = new Set<number>();
+  const imports = [...code.matchAll(/\buse\s+([^;]+);/g)].map((match) => {
+    const aliases: string[][] = [];
+    const paths = usePaths(match[1], undefined, aliases);
+    if (
+      aliases.some((parts) => parts.length === 1 && parts[0] === "quartz_core")
+    ) {
+      aliasOffsets.add(match.index);
+    }
+    if (paths.some(forbidden)) offsets.add(match.index);
+    return { offset: match.index, end: match.index + match[0].length };
+  });
   for (
-    const match of code.matchAll(/\bextern\s+crate\s+quartz_core\s+as\s+(\w+)/g)
+    const match of code.matchAll(/\bextern\s+crate\s+quartz_core\s+as\s+\w+/g)
   ) {
-    bindings.set(match[1], ["quartz_core"]);
+    aliasOffsets.add(match.index);
   }
   function forbidden(parts: string[]): boolean {
-    const visited = new Set<string>();
-    while (parts[0] !== "quartz_core" && bindings.has(parts[0])) {
-      if (visited.has(parts[0])) return false;
-      visited.add(parts[0]);
-      parts = [...bindings.get(parts[0])!, ...parts.slice(1)];
-    }
     return parts[0] === "quartz_core" && parts.length > 1 &&
       !coreFacades.some((facade) => facade === parts[1]);
   }
-  const offsets = imports.filter((entry) => entry.paths.some(forbidden))
-    .map((entry) => entry.offset);
-  const references = /\b\w+(?:\s*::\s*\w+)+/g;
-  for (const match of code.matchAll(references)) {
+  for (const match of code.matchAll(/\bquartz_core(?:\s*::\s*\w+)+/g)) {
     if (
       imports.some((entry) =>
         entry.offset <= match.index && match.index < entry.end
       )
     ) continue;
-    if (forbidden(match[0].split(/\s*::\s*/))) offsets.push(match.index);
+    if (forbidden(match[0].split(/\s*::\s*/))) offsets.add(match.index);
   }
-  return [...new Set(offsets)].sort((a, b) => a - b).map((offset) =>
-    `${
-      location(path, code, offset)
-    }: quartz_core paths must start with a public facade (G11; allowed: ${
-      coreFacades.join(", ")
-    })`
+  return [...new Set([...offsets, ...aliasOffsets])].sort((a, b) => a - b).map((
+    offset,
+  ) =>
+    aliasOffsets.has(offset)
+      ? `${
+        location(path, code, offset)
+      }: quartz_core crate aliases are forbidden (G11)`
+      : `${
+        location(path, code, offset)
+      }: quartz_core paths must start with a public facade (G11; allowed: ${
+        coreFacades.join(", ")
+      })`
   );
 }
 
@@ -484,23 +493,40 @@ function persistenceLayerViolations(path: string, code: string): string[] {
 }
 
 function modelLinkViolations(path: string, code: string): string[] {
-  if (!path.startsWith("crates/quartz-ui/src/model/")) return [];
+  if (!/^crates\/quartz-ui\/src\/model(?:\.rs$|\/)/.test(path)) return [];
   const references = /\b(?:crate\s*::\s*|(?:super\s*::\s*)+)link\b/g;
-  const offsets = [...code.matchAll(references)].map((match) => match.index);
+  const offsets = new Set(
+    [...code.matchAll(references)].map((match) => match.index),
+  );
+  const aliasOffsets = new Set<number>();
   for (const match of code.matchAll(/\buse\s+([^;]+);/g)) {
+    const aliases: string[][] = [];
+    const paths = usePaths(match[1], undefined, aliases);
+    if (
+      aliases.some((parts) =>
+        (parts.length === 1 && ["crate", "self"].includes(parts[0])) ||
+        (parts.length > 0 && parts.every((part) => part === "super"))
+      )
+    ) aliasOffsets.add(match.index);
     if (match[0].match(references)) continue;
     if (
-      usePaths(match[1]).some((parts) => {
+      paths.some((parts) => {
         let index = parts[0] === "crate" ? 1 : 0;
         while (parts[index] === "super") index++;
         return index > 0 && parts[index] === "link";
       })
-    ) offsets.push(match.index);
+    ) offsets.add(match.index);
   }
-  return offsets.sort((a, b) => a - b).map((offset) =>
-    `${
-      location(path, code, offset)
-    }: UI models must not reference link (G10; use shared request values)`
+  return [...new Set([...offsets, ...aliasOffsets])].sort((a, b) => a - b).map((
+    offset,
+  ) =>
+    aliasOffsets.has(offset)
+      ? `${
+        location(path, code, offset)
+      }: UI models must not alias crate, super or self roots (G10)`
+      : `${
+        location(path, code, offset)
+      }: UI models must not reference link (G10; use shared request values)`
   );
 }
 
@@ -824,12 +850,10 @@ export async function readRustSources(root: string): Promise<RustSource[]> {
   for await (const entry of Deno.readDir(join(root, "crates"))) {
     if (entry.isDirectory) {
       await visit(`crates/${entry.name}/src`);
-      if (entry.name === "quartz" || entry.name === "quartz-dev") {
-        try {
-          await visit(`crates/${entry.name}/tests`);
-        } catch (error) {
-          if (!(error instanceof Deno.errors.NotFound)) throw error;
-        }
+      try {
+        await visit(`crates/${entry.name}/tests`);
+      } catch (error) {
+        if (!(error instanceof Deno.errors.NotFound)) throw error;
       }
     }
   }

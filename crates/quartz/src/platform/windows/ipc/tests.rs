@@ -1074,7 +1074,7 @@ fn core_runtime_with_fake_ports_flushes_shutdown_over_test_pipe() {
             locale: None,
             database: quartz_core::ports::DatabasePlatformPorts::for_test(),
             icon_extractor: Box::new(|_, _| None),
-            autostart: quartz_core::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe").0,
+            autostart: quartz_core::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe"),
             browser_hosts: quartz_core::test_support::in_memory_browser_hosts(),
         },
     )

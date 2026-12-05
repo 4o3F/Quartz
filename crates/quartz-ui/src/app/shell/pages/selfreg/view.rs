@@ -9,10 +9,11 @@ use crate::format::Arg;
 pub(in crate::app::shell) use crate::model::selfreg::policies::Evaluation;
 pub(in crate::app::shell) use crate::model::selfreg::policies::PolicyPanel;
 use crate::model::selfreg::policies::{self, PolicyWrite, logical_day};
+use crate::request::LoadDataError;
 use crate::{
     app::shell::{Page, pages::selfreg::SelfRegScreen},
     format::Msg,
-    link::{Link, LoadDataError},
+    link::Link,
     model::selfreg::chains::{
         self, Effect, FocusAction, FocusWrite, PageConnection, focus_available, object_id,
         reservation_activity,
@@ -545,12 +546,12 @@ impl SelfRegScreen {
                                 })
                                 .await?;
                             if next.version != response.version {
-                                return Err(crate::link::LoadDataError::Stale);
+                                return Err(crate::request::LoadDataError::Stale);
                             }
                             response.suggestions.extend(next.suggestions);
                             response.next = next.next;
                         }
-                        Ok::<_, crate::link::LoadDataError>(response)
+                        Ok::<_, crate::request::LoadDataError>(response)
                     }
                     .await;
                     let _ = this.update(cx, |this, cx| {
@@ -628,7 +629,7 @@ impl SelfRegScreen {
                     let detail = crate::model::RuleSetDetail::from_protocol(response);
                     choices.extend(policies::rule_choices(&detail, formatter));
                 }
-                Ok::<_, crate::link::LoadDataError>(choices)
+                Ok::<_, crate::request::LoadDataError>(choices)
             }.await;
             let _ = this.update(cx, |this, cx| {
                 if this.selfreg.instance() != &instance || !matches!(this.selfreg_view.forms.form(), Some(Form::Policy(form)) if form.id == object) {

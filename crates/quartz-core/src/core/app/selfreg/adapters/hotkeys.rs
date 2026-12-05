@@ -12,7 +12,11 @@ pub struct HotkeyRequest {
     pub uuid: RequestId,
 }
 impl HotkeyRequest {
-    pub fn prepare(self, snapshot: &Snapshot, context: &common::Context) -> Result<Request, Error> {
+    pub(crate) fn prepare(
+        self,
+        snapshot: &Snapshot,
+        context: &common::Context,
+    ) -> Result<Request, Error> {
         let chain = ObjectId::from(self.chain.0);
         let target = snapshot.ctdp.chains().get(&chain).ok_or(Error::Focus {
             kind: quartz_protocol::ErrorKind::BadRequest,

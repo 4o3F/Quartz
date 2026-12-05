@@ -8,18 +8,19 @@ pub use crate::core::app::ports::status::{
 pub use crate::core::app::ports::summary::{SummaryChannel, SummaryPort, SummaryTask};
 pub use crate::core::app::ports::timed::{TimedCommand, TimedDeadline};
 pub use crate::core::app::ports::{
-    AccessAutostartError, AutostartPort, ConnectionId, DatabasePlatformPorts, LocaleSource,
-    LogicalDay, QueueUiError, Services, TimedPolicyPort, UiCommand, UiCommandChannel, UiCommands,
-    UiPort,
+    ConnectionId, DatabasePlatformPorts, LocaleSource, LogicalDay, QueueUiError, Services,
+    TimedPolicyPort, UiCommand, UiCommandChannel, UiCommands, UiPort,
 };
 pub use crate::core::app::{
     CallPlatformPortError, CaptureSender, CloseCaptureError, CorePipe, ObserveCaptureError,
     PipePorts, PlatformPorts, ShutdownPort,
 };
-pub use crate::core::autostart::{RunKeyAutostart, RunKeyRegistry};
+pub use crate::core::autostart::{
+    AccessAutostartError, AutostartPort, RunKeyAutostart, RunKeyRegistry,
+};
 pub use crate::core::browser_hosts::{
-    BrowserHostRegistry, BrowserHostsPort, ManageBrowserHostsError, NativeHostManager,
-    RegistryHostEntry, StdBrowserHostFs,
+    BrowserHostFs, BrowserHostRegistry, BrowserHostsPort, BrowserHostsStatusFuture, FilePresence,
+    ManageBrowserHostsError, NativeHostManager, RegistryHostEntry, StdBrowserHostFs,
 };
 pub use crate::ipc::browser::BrowserCapturePort;
 pub use crate::persistence::dispatch::WritePort;

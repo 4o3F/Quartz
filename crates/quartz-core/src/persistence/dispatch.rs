@@ -101,7 +101,8 @@ impl WriteRequest {
         }
     }
 
-    pub fn execute(
+    #[cfg(test)]
+    pub(crate) fn execute(
         self,
         store: &mut Store,
         now: UtcInstant,
@@ -379,7 +380,7 @@ pub struct WritePort {
 #[derive(Debug)]
 pub struct WriteChannel {
     pub port: WritePort,
-    pub receiver: Receiver<WriteCommand>,
+    pub(crate) receiver: Receiver<WriteCommand>,
     pub title_purge_queued: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 impl Default for WriteChannel {

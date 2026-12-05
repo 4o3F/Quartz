@@ -4,7 +4,6 @@ pub(crate) mod status;
 pub(crate) mod summary;
 pub(crate) mod timed;
 
-pub use crate::core::autostart::{AccessAutostartError, AutostartPort};
 pub use crate::persistence::ports::{ConnectionId, QueueUiError, UiCommand, UiPort};
 pub use logical_day::LogicalDay;
 pub use platform::{DatabasePlatformPorts, LocaleSource};

@@ -24,12 +24,12 @@ use crate::{
     },
     format::{Arg, Msg},
     layout::ChartArrangement,
-    link::{LoadDataError, LoadDataErrorCode},
     model::{
         ExtractImportKeyError, ImportAction, ImportOutcome, ImportTarget, MutationActivity,
         PreviewState, ProgressUpdate, RuleImport, RuleImportEffect, RuleImportSession, RuleTree,
         StaleNotice,
     },
+    request::{LoadDataError, LoadDataErrorCode},
 };
 
 /// Owns the paste buffer, its input entity and the pending validation timer.

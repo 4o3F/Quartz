@@ -2,6 +2,7 @@
 use crate::format::categories::CategoryFormat;
 use crate::format::today::TodayFormat;
 use super::*;
+use crate::request::{DetailData, DetailGeneration, DetailRequest, DetailTarget, LoadDataErrorCode, UtcRange};
 use crate::{
     format::{Formatter, Msg},
     model::live_details::LiveDetails,

@@ -1,8 +1,5 @@
 pub(super) use quartz_core::selfreg::toast::{Action, Activation};
-use quartz_core::selfreg::{
-    SelfregAction, SelfregPort,
-    toast::{Call, ForwardRequest},
-};
+use quartz_core::selfreg::{SelfregPort, toast::ForwardRequest};
 use std::{
     ffi::c_void,
     sync::Arc,
@@ -175,12 +172,9 @@ impl Server {
     }
     pub(super) fn core(port: SelfregPort) -> Result<Self> {
         Self::start(Arc::new(move |activation| {
-            port.submit(SelfregAction::Toast(Box::new(Call {
-                activation,
-                reply: None,
-            })))
-            .map(|_| ())
-            .map_err(|_| Error::from_hresult(ERROR_BUSY.to_hresult()))
+            port.activate_toast(activation)
+                .map(|_| ())
+                .map_err(|_| Error::from_hresult(ERROR_BUSY.to_hresult()))
         }))
     }
 }

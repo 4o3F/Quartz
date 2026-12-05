@@ -1,4 +1,5 @@
-use super::{Link, LoadDataError};
+use super::Link;
+use crate::request::LoadDataError;
 use quartz_schema as wire;
 
 pub(super) fn decode_snapshot(

@@ -1,5 +1,6 @@
 use super::{PendingCall, ReadRequest};
-use crate::core::app::selfreg::calls::{focus, policy, signal};
+use crate::core::app::selfreg::adapters::signal;
+use crate::core::app::selfreg::calls::{focus, policy};
 use crate::core::app::{SelfregPort, selfreg::toast::Activation};
 use quartz_protocol::ProtocolError;
 

@@ -51,7 +51,7 @@ impl RulesScreen {
                     let _ = self.state.rules.apply_tree_loaded(
                         generation,
                         Err(LoadDataError::from(
-                            crate::link::RequestCoreError::Disconnected,
+                            crate::request::RequestCoreError::Disconnected,
                         )),
                     );
                 }

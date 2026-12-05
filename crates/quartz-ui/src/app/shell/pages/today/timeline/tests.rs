@@ -106,7 +106,7 @@ pub(in crate::app::shell::pages::today) fn live_day_for_test(
     day_start: i64,
     day_end: i64,
 ) -> crate::model::Day {
-    let data = crate::link::DayData {
+    let data = crate::request::DayData {
         date: "2026-11-21".parse().expect("date"),
         bounds: UtcRange {
             start: day_start,

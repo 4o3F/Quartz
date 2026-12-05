@@ -1,6 +1,8 @@
 use super::*;
 use crate::{
-    core::app::selfreg::calls::{focus::protocol_error, signal::Request as ExternalRequest},
+    core::app::selfreg::{
+        adapters::signal::Request as ExternalRequest, calls::focus::protocol_error,
+    },
     selfreg_external::{self as external, crypto::SecretKey},
 };
 use quartz_data::store::selfreg::test_support::SelfregTestSupport;
@@ -37,7 +39,7 @@ impl Harness {
     fn receive(
         &mut self,
         request: ExternalRequest,
-    ) -> Result<crate::core::app::selfreg::calls::signal::Response, quartz_protocol::ProtocolError>
+    ) -> Result<crate::core::app::selfreg::adapters::signal::Response, quartz_protocol::ProtocolError>
     {
         match &request {
             ExternalRequest::Sources(source) => {
@@ -76,7 +78,7 @@ impl Harness {
                         &context,
                     )
                     .map_err(protocol_error)?;
-                crate::core::app::selfreg::calls::signal::response(&request, &result.receipt)
+                crate::core::app::selfreg::adapters::signal::response(&request, &result.receipt)
             }
         }
     }
