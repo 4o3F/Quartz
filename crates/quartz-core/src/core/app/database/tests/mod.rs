@@ -24,6 +24,7 @@ use quartz_domain::capture::{MonoInstant, Timestamp, UtcInstant};
 use std::{sync::Arc, time::Instant};
 
 mod categories;
+mod commit;
 mod data_ops;
 mod rules;
 mod scheduling;

@@ -1,0 +1,273 @@
+use super::Fixture;
+use crate::{
+    core::app::{
+        MainCommand,
+        database::commit::{CommitEvent, dispatch_commit},
+    },
+    persistence::dispatch::{
+        PreparedSettings, TestCommit, WriteChange, WriteCommand, WriteCommit, WriteEffects,
+        WriteRequest, WriteResponse,
+    },
+};
+use quartz_data::store::selfreg::{Enablement, test_support::SelfregTestSupport};
+use quartz_protocol::ErrorKind;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
+
+fn enable(fixture: &mut Fixture) {
+    fixture
+        .database
+        .store
+        .set_selfreg_enabled(Enablement::Enabled)
+        .expect("enable");
+    fixture.database.sync_selfreg().expect("load selfreg");
+    fixture._commands.try_iter().for_each(drop);
+    fixture
+        .database
+        .publish_versions()
+        .expect("initial versions");
+    fixture._commands.try_iter().for_each(drop);
+}
+
+#[test]
+fn settings_notification_precedes_sync_and_failure_skips_hotkeys() {
+    for notification_succeeds in [false, true] {
+        let mut fixture = Fixture::new();
+        let notified = Arc::new(AtomicBool::new(false));
+        let publications = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&notified);
+        let counted = Arc::clone(&publications);
+        let commands = fixture._commands.clone();
+        fixture.database.main.wake = Arc::new(move || {
+            assert!(
+                observed.load(Ordering::SeqCst),
+                "settings notification precedes sync"
+            );
+            assert!(matches!(commands.try_recv(), Ok(MainCommand::Selfreg(_))));
+            counted.fetch_add(1, Ordering::SeqCst);
+        });
+        let (reply, received) = tokio::sync::oneshot::channel();
+        fixture
+            .database
+            .write_command(WriteCommand {
+                completion: None,
+                request: WriteRequest::SettingsSet(
+                    serde_json::from_value(serde_json::json!({"selfreg":{"enabled":true}}))
+                        .expect("settings update"),
+                ),
+                settings: Some(PreparedSettings {
+                    system: quartz_schema::settings::EffectiveUiSettings {
+                        resident: Default::default(),
+                        prewarm: Default::default(),
+                        ui_language: quartz_schema::state::UiLanguage::English,
+                        locale: None,
+                    },
+                    notify: Arc::new(move |_| {
+                        notified.store(true, Ordering::SeqCst);
+                        if notification_succeeds {
+                            Ok(())
+                        } else {
+                            Err(crate::core::app::ports::QueueUiError)
+                        }
+                    }),
+                    autostart: Default::default(),
+                }),
+                reply,
+            })
+            .expect("dispatch settings");
+        let result = received.blocking_recv().expect("reply");
+        if notification_succeeds {
+            result.expect("successful settings notification");
+        } else {
+            assert_eq!(
+                result.expect_err("notification failure").kind,
+                ErrorKind::Internal
+            );
+        }
+        assert_eq!(
+            publications.load(Ordering::SeqCst),
+            if notification_succeeds { 2 } else { 1 }
+        );
+        assert_eq!(fixture.database.selfreg.sync_calls, 1);
+    }
+}
+
+#[test]
+fn version_phase_refreshes_monitoring_only_for_pending_metadata() {
+    let mut fixture = Fixture::new();
+    enable(&mut fixture);
+    fixture
+        .database
+        .publish_versions()
+        .expect("unchanged versions");
+    assert!(fixture._commands.is_empty());
+    let now = fixture.database.now().expect("clock");
+    WriteRequest::BumpMetadata {
+        outcome: TestCommit::Commit,
+    }
+    .execute(
+        &mut fixture.database.store,
+        now.utc,
+        None,
+        &mut fixture.database.registry,
+    )
+    .expect("metadata write");
+    fixture
+        .database
+        .publish_versions()
+        .expect("changed versions");
+    assert!(matches!(
+        fixture._commands.try_recv(),
+        Ok(MainCommand::Selfreg(_))
+    ));
+    fixture
+        .database
+        .publish_versions()
+        .expect("consumed versions");
+    assert!(fixture._commands.is_empty());
+}
+
+#[test]
+fn rules_refresh_monitoring_before_capture_notification() {
+    for metadata_pending in [false, true] {
+        let mut fixture = Fixture::new();
+        enable(&mut fixture);
+        if metadata_pending {
+            fixture
+                .database
+                .store
+                .test_metadata_write(TestCommit::Commit)
+                .expect("pending metadata");
+        }
+        let feedback = fixture._feedback.clone();
+        let commands = fixture._commands.clone();
+        let publications = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&publications);
+        fixture.database.main.wake = Arc::new(move || {
+            assert!(
+                feedback.is_empty(),
+                "monitoring refresh precedes rules feedback"
+            );
+            assert!(matches!(commands.try_recv(), Ok(MainCommand::Selfreg(_))));
+            counted.fetch_add(1, Ordering::SeqCst);
+        });
+        fixture
+        .ipc(
+            quartz_protocol::Op::RulesTextImport,
+            serde_json::json!({"key":"user.commit","base_version":0,"text":Fixture::rule_text("user.commit", "classification", "builtin.classification")}),
+        )
+        .expect("rules write");
+        assert_eq!(
+            publications.load(Ordering::SeqCst),
+            if metadata_pending { 2 } else { 1 }
+        );
+        fixture.take_rule_publication();
+    }
+}
+
+#[test]
+fn deletion_rebuild_failure_becomes_write_error_before_versions_publish() {
+    let mut fixture = Fixture::new();
+    enable(&mut fixture);
+    let now = fixture.database.now().expect("clock");
+    WriteRequest::BumpMetadata {
+        outcome: TestCommit::Commit,
+    }
+    .execute(
+        &mut fixture.database.store,
+        now.utc,
+        None,
+        &mut fixture.database.registry,
+    )
+    .expect("pending metadata");
+    fixture
+        .database
+        .store
+        .selfreg()
+        .test_execute("DROP TABLE protocol_events")
+        .expect("break replay storage");
+    let previous_limit = std::time::Duration::from_secs(2);
+    fixture.database.store.limit_write_wait(previous_limit);
+    let mut result = Ok(WriteResponse::Accepted(quartz_schema::status::AcceptedBody));
+    let (selfreg, mut database) = fixture.database.selfreg_parts();
+    dispatch_commit(
+        CommitEvent::UserWrite {
+            commit: WriteCommit {
+                effects: WriteEffects::RewriteFacts,
+                change: WriteChange::DataDeleted,
+            },
+            result: &mut result,
+            settings: None,
+        },
+        selfreg,
+        &mut database,
+    )
+    .expect("rebuild error is returned to the writer");
+    assert_eq!(
+        result.expect_err("rebuild failed").kind,
+        ErrorKind::Internal
+    );
+    assert!(
+        fixture.database.store.has_committed_metadata(),
+        "version publication has not consumed metadata"
+    );
+    assert!(
+        fixture._commands.is_empty(),
+        "failed rebuild publishes no preview or monitoring state"
+    );
+    assert_eq!(
+        fixture.database.store.limit_write_wait(previous_limit),
+        previous_limit
+    );
+}
+
+#[test]
+fn deletion_rebuild_publication_precedes_version_publication() {
+    let mut fixture = Fixture::new();
+    enable(&mut fixture);
+    fixture.database.clock = Arc::new(super::TestClock(quartz_domain::capture::Timestamp {
+        utc: quartz_domain::capture::UtcInstant::try_from(3 * 86_400_000 + 12 * 3_600_000)
+            .expect("historical deletion clock"),
+        mono: quartz_domain::capture::MonoInstant::from_millis(0),
+    }));
+    fixture
+        .ipc(
+            quartz_protocol::Op::AnnotationsCreate,
+            serde_json::json!({"entities":[{
+                "uuid":"00000000-0000-4000-8000-000000000321",
+                "kind":"note",
+                "start_utc_ms":82_800_000,
+                "end_utc_ms":90_000_000,
+                "label":"boundary note"
+            }]}),
+        )
+        .expect("create data in the deletion range");
+    fixture._commands.try_iter().for_each(drop);
+    fixture.subscribe_category_day();
+    let updates = fixture._versions.updates.clone();
+    let observed_updates = updates.clone();
+    let commands = fixture._commands.clone();
+    let publications = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&publications);
+    fixture.database.main.wake = Arc::new(move || {
+        assert!(matches!(commands.try_recv(), Ok(MainCommand::Selfreg(_))));
+        counted.fetch_add(1, Ordering::SeqCst);
+        assert!(
+            !observed_updates.has_changed().expect("version publisher"),
+            "rebuild publishes before versions"
+        );
+    });
+    fixture
+        .ipc(
+            quartz_protocol::Op::DataDeleteRange,
+            serde_json::json!({"start_date":"1970-01-01","end_date":"1970-01-03"}),
+        )
+        .expect("delete historical range");
+    assert_eq!(publications.load(Ordering::SeqCst), 1);
+    assert!(
+        updates.has_changed().expect("version publisher"),
+        "date versions publish after the rebuild"
+    );
+}

@@ -8,7 +8,7 @@ use crate::{
     core::app::{Feedback, MainCommand, ports::UiCommand},
     persistence::{
         PersistenceResult, PersistenceState,
-        dispatch::{PreparedSettings, WriteCommit, WriteEffects, WriteResponse},
+        dispatch::{PreparedSettings, WriteChange, WriteCommit, WriteEffects, WriteResponse},
     },
 };
 
@@ -30,11 +30,11 @@ pub(super) fn dispatch_commit(
     match event {
         CommitEvent::VersionsChanged => {
             if database.publish_versions()? {
-                selfreg.refresh_monitoring(database)?;
+                selfreg.after_version_publication(database)?;
             }
         }
         CommitEvent::CaptureCommitted(result) => {
-            let advanced = selfreg.on_capture_committed(&result.feedback);
+            let progress = selfreg.before_capture_publication(&result.feedback);
             CaptureCommitCoordinator::trace_commit_latency(database.clock.as_ref(), result);
             dispatch_commit(CommitEvent::VersionsChanged, selfreg, database)?;
             if let Some(error) = result.failure() {
@@ -49,37 +49,25 @@ pub(super) fn dispatch_commit(
                     .send(Feedback::Events(std::mem::take(&mut result.feedback)))
                     .map_err(|_| RunDatabaseLoopError::Feedback)?;
             }
-            if advanced {
-                selfreg.release_monitors(database)?;
-            }
+            selfreg.after_capture_feedback(progress, database)?;
         }
         CommitEvent::UserWrite {
             commit,
             result,
             settings,
         } => {
-            // Deletion rebuilds selfreg before any version or preview publication.
-            if commit.rebuild_selfreg {
-                let rebuilt = database
-                    .with_write_wait(crate::core::app::COMMIT_HEADROOM, |database| {
-                        selfreg.on_data_deleted(database)
-                    });
-                if let Err(error) = rebuilt {
-                    *result = Err(error);
-                    return Ok(());
-                }
-            }
-            if matches!(commit.effects, WriteEffects::RewriteFacts) {
-                selfreg.invalidate_focus_previews();
+            if let Err(error) = selfreg.before_write_publication(commit, database) {
+                *result = Err(error);
+                return Ok(());
             }
             if !matches!(commit.effects, WriteEffects::None) {
                 dispatch_commit(CommitEvent::VersionsChanged, selfreg, database)?;
             }
-            if commit.rules_changed {
-                selfreg.refresh_monitoring(database)?;
+            selfreg.after_write_publication(commit, database)?;
+            if matches!(commit.change, WriteChange::RulesChanged) {
                 database.rules_changed()?;
             }
-            if commit.settings_changed
+            if matches!(commit.change, WriteChange::SettingsChanged { .. })
                 && let Ok(WriteResponse::Settings(response)) = result
                 && let Some(ports) = settings
                 && let Err(error) = (ports.notify)(UiCommand::SettingsChanged(response.effective))
@@ -89,12 +77,7 @@ pub(super) fn dispatch_commit(
                     quartz_protocol::ErrorKind::Internal,
                 ));
             }
-            if commit.settings_changed {
-                selfreg.sync_selfreg(database)?;
-                if commit.hotkeys_changed && result.is_ok() {
-                    selfreg.on_hotkeys_changed(database)?;
-                }
-            }
+            selfreg.after_write_notification(commit, result, database)?;
         }
     }
     Ok(())

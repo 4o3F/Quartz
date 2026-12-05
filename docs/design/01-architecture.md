@@ -159,7 +159,7 @@ crates/
 | `quartz-core::core::app::capture_loop` | `CaptureLoop` 推进采集与写入；`browser` 适配已校验的浏览器输入；`schedule::CaptureSchedule` 持有自控监视器与采集/协议截止时间，发布最近定时目标。读取时钟失败使用 `ReadClock` 错误变体 |
 | `quartz-core::core::{foreground, sources}` | 前台事件过滤、系统采样时间转换与会话/空闲处理端口 |
 | `quartz-core::persistence` | 数据库子系统下层：采集写入合批、失败缓冲、过载反馈、写入执行与查询端口；端口契约、自控读契约与 `WriteWaitGuard` 定义在此，不引用 `core::app` |
-| `quartz-core::core::app::database` | 数据库线程调度与应用协调；`commit.rs` 统一分发提交后的副作用 |
+| `quartz-core::core::app::database` | 数据库线程调度与应用协调；`commit.rs` 驱动提交阶段，`SelfregRuntime` 决定各阶段的自控反应 |
 | `quartz-data::store` | schema 迁移、事务存储、只读连接、版本与备份恢复 |
 | `quartz-data::store::data` | `info`、`backup`、`compact`、`retention`、`files` 分别处理概况、备份、压缩、标题清理与文件操作；`delete_range` 按前台、可用状态、网页、缺口和标注拆分裁剪，共用 `clipping` |
 | `quartz-data::rules::registry` | 规则注册表外壳：单写者事务执行与不可变快照发布（第 6.2 节） |
@@ -240,7 +240,7 @@ RegistryCommand ─▶ RuleRegistry::decide（纯校验、OCC、编译）─▶ 
 
 ### 6.3 数据库提交与查询调度
 
-`database/commit.rs` 的 `CommitEvent` 区分 `CaptureCommitted`、`VersionsChanged` 和 `UserWrite`，由数据库循环在同一线程同步分发。`persistence/dispatch.rs` 集中定义每种用户写入的前置条件、执行、提交后效果描述与响应，`user_write.rs` 通过 `DatabaseContext` 调用；`context.rs`、`capture_commit.rs` 与 `maintenance.rs` 协调存储与维护。`WriteWaitGuard` 临时限制写锁等待并在释放时恢复。`SelfregRuntime` 的提交后协调集中在循环与分发器。
+`database/commit.rs` 的 `CommitEvent` 区分 `CaptureCommitted`、`VersionsChanged` 和 `UserWrite`，由数据库循环在同一线程同步分发。`persistence/dispatch.rs` 集中定义每种用户写入的前置条件、执行、提交变更事实与响应，`user_write.rs` 通过 `DatabaseContext` 调用；`context.rs`、`capture_commit.rs` 与 `maintenance.rs` 协调存储与维护。`WriteWaitGuard` 临时限制写锁等待并在释放时恢复。`WriteCommit` 描述数据删除、事实改写、规则和设置变更；`commit.rs` 驱动发布前、版本发布后、写入发布后和通知后等阶段，负责版本、主线程消息、采集反馈和设置通知。`SelfregRuntime` 在 `selfreg_runtime/commit.rs` 将提交事实和阶段映射为重建、预览作废、监视刷新、自控同步、热键更新及监视候选释放。
 
 - 采集提交先推进自控提交屏障，再发布版本并按元数据变化刷新监视计划，随后发送持久化状态与采集反馈，最后释放已满足屏障的监视候选。
 - 用户写入提交后，范围删除先重建自控状态；按写入类型作废预览、发布版本、刷新规则监视与通知采集、发送设置通知并同步自控及热键，完成后发送回复与完成回调。用户写入与自控写入共用 `flush_before_write`，逐个提交采集前缀并在事务间检查关闭状态。

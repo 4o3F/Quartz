@@ -228,7 +228,7 @@ impl SelfregRuntime {
         Ok(())
     }
 
-    pub(in crate::core::app::database) fn refresh_monitoring(
+    pub(super) fn refresh_monitoring(
         &mut self,
         database: &mut DatabaseContext<'_>,
     ) -> Result<(), RunDatabaseLoopError> {
@@ -292,7 +292,7 @@ impl SelfregRuntime {
         Ok(())
     }
 
-    pub(in crate::core::app::database) fn release_monitors(
+    pub(super) fn release_monitors(
         &mut self,
         database: &mut DatabaseContext<'_>,
     ) -> Result<(), RunDatabaseLoopError> {
@@ -303,7 +303,7 @@ impl SelfregRuntime {
         Ok(())
     }
 
-    pub(in crate::core::app::database) fn on_hotkeys_changed(
+    pub(super) fn on_hotkeys_changed(
         &mut self,
         database: &mut DatabaseContext<'_>,
     ) -> Result<(), RunDatabaseLoopError> {
@@ -331,7 +331,7 @@ impl SelfregRuntime {
         Ok(())
     }
 
-    pub(in crate::core::app::database) fn on_capture_committed(
+    pub(super) fn on_capture_committed(
         &mut self,
         feedback: &[quartz_domain::capture::CaptureEvent],
     ) -> bool {
@@ -344,7 +344,7 @@ impl SelfregRuntime {
         self.capture_committed.sequence > previous
     }
 
-    pub(in crate::core::app::database) fn on_data_deleted(
+    pub(super) fn on_data_deleted(
         &mut self,
         database: &mut DatabaseContext<'_>,
     ) -> Result<(), quartz_protocol::ProtocolError> {

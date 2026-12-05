@@ -189,109 +189,166 @@ mod monitors {
             ctdp,
             signal::{Evidence, FactId, Signal, SignalKind, SignalSource, UtcMillis},
         };
-        let mut fixture = Fixture::new();
-        let db = &mut fixture.database;
-        db.store
-            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
-            .expect("enable");
-        db.sync_selfreg().expect("load");
-        let object: quartz_domain::selfreg::signal::ObjectId =
-            "00000000-0000-0000-0000-000000000001"
+        for feedback_succeeds in [false, true] {
+            let mut fixture = Fixture::new();
+            let db = &mut fixture.database;
+            db.store
+                .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
+                .expect("enable");
+            db.sync_selfreg().expect("load");
+            let object: quartz_domain::selfreg::signal::ObjectId =
+                "00000000-0000-0000-0000-000000000001"
+                    .parse()
+                    .expect("object");
+            let actions = [
+                ctdp::UserAction::CreateChain(ctdp::ChainDefinition {
+                    version: 1,
+                    id: object.clone(),
+                    name: "Desk".to_owned(),
+                    marker: "Desk".to_owned(),
+                    task: ctdp::TaskSpec::Open,
+                    observability: ctdp::Observability::OnComputer,
+                    default_unit_type: None,
+                    hierarchy: None,
+                    monitor: Default::default(),
+                }),
+                ctdp::UserAction::Start {
+                    object: object.clone(),
+                    goal: None,
+                    unit_type: None,
+                },
+            ];
+            for (index, action) in actions.into_iter().enumerate() {
+                let uuid = format!("00000000-0000-0000-0000-{:012x}", index + 10)
+                    .parse::<quartz_domain::selfreg::signal::RequestId>()
+                    .expect("request");
+                db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+                    uuid: uuid.clone(),
+                    expected_version: index as i64,
+                    command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+                        request_uuid: uuid,
+                        action,
+                    })),
+                })))
+                .expect("protocol command");
+            }
+            let request_uuid = "00000000-0000-0000-0000-000000000020"
                 .parse()
-                .expect("object");
-        let actions = [
-            ctdp::UserAction::CreateChain(ctdp::ChainDefinition {
-                version: 1,
-                id: object.clone(),
-                name: "Desk".to_owned(),
-                marker: "Desk".to_owned(),
-                task: ctdp::TaskSpec::Open,
-                observability: ctdp::Observability::OnComputer,
-                default_unit_type: None,
-                hierarchy: None,
-                monitor: Default::default(),
-            }),
-            ctdp::UserAction::Start {
-                object: object.clone(),
-                goal: None,
-                unit_type: None,
-            },
-        ];
-        for (index, action) in actions.into_iter().enumerate() {
-            let uuid = format!("00000000-0000-0000-0000-{:012x}", index + 10)
-                .parse::<quartz_domain::selfreg::signal::RequestId>()
                 .expect("request");
-            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
-                uuid: uuid.clone(),
-                expected_version: index as i64,
-                command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
-                    request_uuid: uuid,
-                    action,
-                })),
-            })))
-            .expect("protocol command");
-        }
-        let request_uuid = "00000000-0000-0000-0000-000000000020"
-            .parse()
-            .expect("request");
-        let candidate = selfreg::MonitorCandidate {
-            kind: selfreg::CaptureFactKind::Interval,
-            task: None,
-            committed_ids: None,
-            barrier: selfreg::CaptureBarrier {
-                run: RunId::new(1),
-                sequence: 2,
-            },
-            first: RowId::from_persisted(7),
-            last: RowId::from_persisted(7),
-            expected_version: 2,
-            signal: Signal {
-                source: SignalSource::Monitor,
-                kind: SignalKind::ReportSuspected,
-                object: Some(object.clone()),
-                at: UtcMillis::new(0),
-                request_uuid,
-                evidence: Evidence::None,
-            },
-        };
-        let (reply, response) = bounded(1);
-        db.selfreg_command(SelfregRequest {
-            action: SelfregAction::Monitor(Box::new(candidate)),
-            reply: reply.into(),
-        })
-        .expect("defer");
-        assert_eq!(db.selfreg.deferred_monitors.len(), 1);
-        assert!(matches!(
-            response.try_recv(),
-            Err(crossbeam_channel::TryRecvError::Empty)
-        ));
-        db.store.selfreg().test_execute(
+            let candidate = selfreg::MonitorCandidate {
+                kind: selfreg::CaptureFactKind::Interval,
+                task: None,
+                committed_ids: None,
+                barrier: selfreg::CaptureBarrier {
+                    run: RunId::new(1),
+                    sequence: 1,
+                },
+                first: RowId::from_persisted(7),
+                last: RowId::from_persisted(7),
+                expected_version: 2,
+                signal: Signal {
+                    source: SignalSource::Monitor,
+                    kind: SignalKind::ReportSuspected,
+                    object: Some(object.clone()),
+                    at: UtcMillis::new(0),
+                    request_uuid,
+                    evidence: Evidence::None,
+                },
+            };
+            let (reply, response) = bounded(1);
+            db.selfreg_command(SelfregRequest {
+                action: SelfregAction::Monitor(Box::new(candidate)),
+                reply: reply.into(),
+            })
+            .expect("defer");
+            assert_eq!(db.selfreg.deferred_monitors.len(), 1);
+            assert!(matches!(
+                response.try_recv(),
+                Err(crossbeam_channel::TryRecvError::Empty)
+            ));
+            db.store.selfreg().test_execute(
             "INSERT INTO capture_runs(id,device_id,win_session_id,app_version,started_utc_ms,confirmed_utc_ms) VALUES(1,'test',7,'test',0,0);
              INSERT INTO clock_segments(id,run_id,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(1,1,0,0,0,0);
              INSERT INTO intervals(id,run_id,sequence,clock_segment_id,kind,no_foreground_reason,title_status,capture_level,session_key,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(41,1,7,1,2,1,2,1,7,0,0,0,0);"
         ).expect("committed evidence");
-        db.selfreg.capture_committed.sequence = 1;
-        db.release_monitors().expect("still below barrier");
-        assert_eq!(db.selfreg.deferred_monitors.len(), 1);
-        assert!(response.try_recv().is_err());
-        db.selfreg.capture_committed.sequence = 2;
-        db.release_monitors().expect("release");
-        response.try_recv().expect("reply").expect("reported");
-        assert!(db.selfreg.deferred_monitors.is_empty());
-        let snapshot = db
-            .selfreg
-            .selfreg
-            .as_ref()
-            .expect("service")
-            .snapshot()
-            .expect("snapshot");
-        assert_eq!(
-            snapshot.ctdp.pending(&object).expect("pending")[0].evidence,
-            Evidence::FactRange {
-                first: FactId::new(41),
-                last: FactId::new(41)
+            db.selfreg.capture_committed.sequence = 0;
+            db.release_monitors().expect("still below barrier");
+            assert_eq!(db.selfreg.deferred_monitors.len(), 1);
+            assert!(response.try_recv().is_err());
+            use crate::{
+                core::app::{
+                    MainCommand,
+                    database::{
+                        commit::{CommitEvent, dispatch_commit},
+                        error::RunDatabaseLoopError,
+                    },
+                },
+                persistence::{FlushProgress, PersistenceOutcome, PersistenceResult},
+            };
+            use quartz_domain::capture::{CaptureCore, CaptureEvent};
+            let (feedback, received_feedback) = bounded(8);
+            db.capture.feedback = feedback;
+            let commands = fixture._commands.clone();
+            commands.try_iter().for_each(drop);
+            let observed_feedback = feedback_succeeds.then(|| received_feedback.clone());
+            db.main.wake = Arc::new(move || {
+                if let Ok(MainCommand::Selfreg(publication)) = commands.try_recv()
+                    && publication.pending_count > 0
+                {
+                    assert!(
+                        !observed_feedback
+                            .as_ref()
+                            .expect("feedback receiver")
+                            .is_empty(),
+                        "capture feedback precedes monitor release"
+                    );
+                }
+            });
+            let started =
+                CaptureCore::start(RunId::new(1), db.now().expect("clock")).expect("capture");
+            let mut result = PersistenceResult {
+                feedback: vec![CaptureEvent::Committed(
+                    started.step.batch.expect("startup batch"),
+                )],
+                effects: Vec::new(),
+                outcome: PersistenceOutcome::Ready,
+                progress: FlushProgress::Committed { commands: 1 },
+                checkpoints: Vec::new(),
+            };
+            if !feedback_succeeds {
+                drop(received_feedback);
             }
-        );
+            let (selfreg, mut database) = db.selfreg_parts();
+            let dispatched = dispatch_commit(
+                CommitEvent::CaptureCommitted(&mut result),
+                selfreg,
+                &mut database,
+            );
+            if !feedback_succeeds {
+                assert!(matches!(dispatched, Err(RunDatabaseLoopError::Feedback)));
+                assert_eq!(db.selfreg.capture_committed.sequence, 1);
+                assert_eq!(db.selfreg.deferred_monitors.len(), 1);
+                assert!(response.is_empty());
+                continue;
+            }
+            dispatched.expect("capture publication");
+            response.try_recv().expect("reply").expect("reported");
+            assert!(db.selfreg.deferred_monitors.is_empty());
+            let snapshot = db
+                .selfreg
+                .selfreg
+                .as_ref()
+                .expect("service")
+                .snapshot()
+                .expect("snapshot");
+            assert_eq!(
+                snapshot.ctdp.pending(&object).expect("pending")[0].evidence,
+                Evidence::FactRange {
+                    first: FactId::new(41),
+                    last: FactId::new(41)
+                }
+            );
+        }
     }
 
     #[test]

@@ -1,4 +1,5 @@
 mod actions;
+mod commit;
 mod requests;
 mod state;
 #[cfg(test)]
@@ -48,7 +49,7 @@ impl SelfregRuntime {
             selfreg_updates,
         }
     }
-    pub(in crate::core::app) fn invalidate_focus_previews(&mut self) {
+    fn invalidate_focus_previews(&mut self) {
         if let Some(service) = &mut self.selfreg {
             service.invalidate_focus_previews();
         }

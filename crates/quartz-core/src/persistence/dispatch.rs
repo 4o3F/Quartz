@@ -27,7 +27,7 @@ pub enum WriteResponse {
     BrowserStreamRegistered(quartz_data::store::BrowserStreamRowId),
     Accepted(quartz_schema::status::AcceptedBody),
 }
-/// Post-commit work selected before the request is consumed.
+/// Version and stored-fact changes selected before the request is consumed.
 #[derive(Clone, Copy)]
 pub(crate) enum WriteEffects {
     None,
@@ -66,25 +66,35 @@ pub(crate) struct CommittedWrite {
     pub(crate) commit: WriteCommit,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct WriteCommit {
     pub(crate) effects: WriteEffects,
-    pub(crate) settings_changed: bool,
-    pub(crate) hotkeys_changed: bool,
-    pub(crate) rebuild_selfreg: bool,
-    pub(crate) rules_changed: bool,
+    pub(crate) change: WriteChange,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum WriteChange {
+    Other,
+    DataDeleted,
+    RulesChanged,
+    SettingsChanged { hotkeys_changed: bool },
 }
 
 impl WriteRequest {
     fn commit(&self) -> WriteCommit {
+        let change = match self {
+            Self::Data(DataRequest::DeleteRange(_) | DataRequest::DeleteSubject(_)) => {
+                WriteChange::DataDeleted
+            }
+            Self::Rules(_) => WriteChange::RulesChanged,
+            Self::SettingsSet(update) => WriteChange::SettingsChanged {
+                hotkeys_changed: update.selfreg.is_some(),
+            },
+            _ => WriteChange::Other,
+        };
         WriteCommit {
             effects: WriteEffects::for_request(self),
-            settings_changed: matches!(self, WriteRequest::SettingsSet(_)),
-            rebuild_selfreg: matches!(
-                self,
-                WriteRequest::Data(DataRequest::DeleteRange(_) | DataRequest::DeleteSubject(_))
-            ),
-            rules_changed: matches!(self, WriteRequest::Rules(_)),
-            hotkeys_changed: matches!(self, WriteRequest::SettingsSet(update) if update.selfreg.is_some()),
+            change,
         }
     }
 
