@@ -1,4 +1,4 @@
-use super::{Command, Error, Request, Snapshot};
+use super::super::{Command, Error, Request, Snapshot};
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp,

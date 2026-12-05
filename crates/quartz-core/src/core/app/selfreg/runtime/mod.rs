@@ -1,42 +1,30 @@
 #[cfg(test)]
 mod acceptance;
-pub(crate) mod calls;
-pub(crate) mod external;
-mod fingerprint;
-pub(crate) mod focus;
-pub mod hotkeys;
-pub(crate) mod monitor;
-pub(crate) mod policy;
-pub(in crate::core::app) mod port;
-mod recovery;
-#[cfg(any(test, feature = "test-support"))]
-mod test_support;
-#[cfg(any(test, feature = "test-support"))]
-pub use test_support::SelfregPortBuilder;
-pub mod toast;
-pub mod tray;
-
-pub(crate) const REPLAY_VERSION: u32 = 2;
-
-mod command;
 mod conversion;
 mod decision;
-mod error;
+mod fingerprint;
+pub(crate) mod focus;
 mod loading;
+pub(crate) mod monitor;
 mod persistence;
+pub(crate) mod policy;
+mod recovery;
 mod schedule;
 mod snapshot;
 
-pub use command::{
-    CaptureBarrier, CaptureFactKind, Command, MonitorCandidate, MonitorTaskRef, Request,
-};
-pub use error::Error;
-pub use snapshot::Snapshot;
+#[cfg(test)]
+use super::{MonitorCandidate, tray};
 
+const REPLAY_VERSION: u32 = 2;
+
+use super::{
+    CaptureBarrier, CaptureFactKind, Command, Error, MonitorTaskRef, Outcome, Publication, Receipt,
+    Request, Snapshot, calls, external, toast,
+};
 use decision::finish_rule;
 use persistence::Committed;
 use quartz_data::{
-    rules::registry::{RegistryResult, RegistryShell},
+    rules::registry::RegistryShell,
     store::selfreg::{self as storage, Event},
 };
 use quartz_domain::{
@@ -48,28 +36,8 @@ use quartz_domain::{
     },
 };
 use quartz_schema::selfreg::ChainId;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Receipt {
-    pub request_uuid: RequestId,
-    pub event_ids: Vec<i64>,
-    pub state_version: i64,
-}
-
-#[derive(Debug)]
-pub struct Publication {
-    pub reset_notices: Vec<toast::ResetNotice>,
-    pub snapshot: Arc<Snapshot>,
-    pub rules: Option<RegistryResult>,
-}
-#[derive(Debug)]
-pub struct Outcome {
-    pub receipt: Receipt,
-    pub publication: Option<Publication>,
-}
 
 #[derive(Debug)]
 pub struct Selfreg {

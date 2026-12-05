@@ -1,5 +1,6 @@
-use super::{Error, Event, Request, Snapshot};
+use super::super::{Command, Error, Request, Snapshot};
 use crate::selfreg_external::VerifiedSignal;
+use quartz_data::store::selfreg::Event;
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp, rsip,
@@ -23,7 +24,7 @@ pub fn request(verified: VerifiedSignal) -> Result<Request, Error> {
             .0
             .try_into()
             .map_err(|_| rejected())?,
-        command: super::Command::External(Box::new(verified)),
+        command: Command::External(Box::new(verified)),
     })
 }
 fn evidence(value: &wire::selfreg::ExternalObservation) -> Evidence {
@@ -43,12 +44,12 @@ fn evidence(value: &wire::selfreg::ExternalObservation) -> Evidence {
         },
     }
 }
-pub(super) struct Decision {
+pub(in crate::core::app::selfreg) struct Decision {
     pub events: Vec<Event>,
     pub publish: bool,
 }
 
-pub(super) fn decide(
+pub(in crate::core::app::selfreg) fn decide(
     current: &Snapshot,
     payload: &wire::selfreg::ExternalSignal,
     source: SignalSource,
@@ -117,7 +118,8 @@ pub(super) fn decide(
             target,
             ..
         } => {
-            super::focus::active(current, target).map_err(|_| rejected())?;
+            crate::core::app::selfreg::runtime::focus::active(current, target)
+                .map_err(|_| rejected())?;
             (object, at, evidence, SignalKind::ReportSuspected)
         }
         wire::selfreg::ExternalSignal::PolicyEvidence {

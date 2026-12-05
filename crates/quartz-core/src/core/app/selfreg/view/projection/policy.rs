@@ -75,7 +75,7 @@ pub fn policy(
             .transpose()?,
     })
 }
-pub(in crate::core::app::selfreg::calls) fn result(
+pub(in crate::core::app::selfreg::view) fn result(
     value: rsip::SettlementResult,
 ) -> wire::selfreg::PolicyCheckResult {
     match value {
@@ -84,7 +84,7 @@ pub(in crate::core::app::selfreg::calls) fn result(
         rsip::SettlementResult::Pending => wire::selfreg::PolicyCheckResult::Unknown,
     }
 }
-pub(in crate::core::app::selfreg::calls) fn suggestion(
+pub(in crate::core::app::selfreg::view) fn suggestion(
     policy: &rsip::PolicyState,
     value: &rsip::Suggestion,
 ) -> Result<wire::selfreg::PolicySuggestion, quartz_protocol::ProtocolError> {

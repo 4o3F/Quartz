@@ -1,4 +1,4 @@
-use super::{Reply, error, internal};
+use super::super::calls::{self, Reply, error, internal};
 use crate::{
     core::app::{SelfregAction, SelfregPort},
     selfreg_external::{self as external, crypto::SecretProvider},
@@ -123,10 +123,10 @@ pub fn response(
                     .map_err(internal)?,
                 ),
             },
-            receipt: super::receipt(receipt)?,
+            receipt: calls::receipt(receipt)?,
         }));
     }
-    super::receipt(receipt).map(Response::Receipt)
+    calls::receipt(receipt).map(Response::Receipt)
 }
 
 /// Response selected by the external signal or source operation.

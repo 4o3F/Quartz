@@ -1,6 +1,7 @@
 //! Commands and capture evidence admitted by the self-regulation runtime.
-use super::{Error, calls};
+use super::{Error, Snapshot, calls, toast};
 use crate::core::app::deadlines::ProtocolDeadline;
+use quartz_data::rules::registry::RegistryResult;
 use quartz_domain::{
     capture::{RowId, RunId},
     rules::Rule,
@@ -9,6 +10,8 @@ use quartz_domain::{
         signal::{Evidence, RequestId, Signal, SignalKind, SignalSource},
     },
 };
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -117,4 +120,23 @@ pub struct Request {
     pub uuid: RequestId,
     pub expected_version: i64,
     pub command: Command,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Receipt {
+    pub request_uuid: RequestId,
+    pub event_ids: Vec<i64>,
+    pub state_version: i64,
+}
+
+#[derive(Debug)]
+pub struct Publication {
+    pub reset_notices: Vec<toast::ResetNotice>,
+    pub snapshot: Arc<Snapshot>,
+    pub rules: Option<RegistryResult>,
+}
+#[derive(Debug)]
+pub struct Outcome {
+    pub receipt: Receipt,
+    pub publication: Option<Publication>,
 }

@@ -6,7 +6,7 @@ use super::{
 };
 use std::num::NonZeroU64;
 
-pub(in crate::core::app::selfreg::calls) fn chains(
+pub(in crate::core::app::selfreg::view) fn chains(
     store: &mut SelfregRead<'_>,
     snapshot: &Snapshot,
     request: wire::selfreg::FocusChainsRequest,
@@ -217,7 +217,7 @@ fn reservation(
         count: value.count,
     })
 }
-pub(in crate::core::app::selfreg::calls) fn focus_inputs(
+pub(in crate::core::app::selfreg::view) fn focus_inputs(
     store: &mut SelfregRead<'_>,
     snapshot: &Snapshot,
     ids: &[&ObjectId],

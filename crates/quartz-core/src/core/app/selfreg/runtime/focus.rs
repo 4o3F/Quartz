@@ -160,7 +160,7 @@ enum DefinitionOperation {
     Create,
     Update,
 }
-pub(super) fn active(
+pub(in crate::core::app::selfreg) fn active(
     snapshot: &Snapshot,
     target: &wire::selfreg::FocusActivityRef,
 ) -> Result<ObjectId, Error> {
@@ -215,7 +215,7 @@ fn target(
     }
     Ok(target)
 }
-pub(crate) fn machine(
+pub(super) fn machine(
     value: &wire::selfreg::PrecedentMachineRule,
     snapshot: &RuleSnapshot,
     generation: u64,
@@ -297,7 +297,7 @@ struct Ticket {
     ready: Arc<AtomicBool>,
 }
 #[derive(Debug, Default)]
-pub(crate) struct Tickets {
+pub(super) struct Tickets {
     entries: BTreeMap<String, Ticket>,
     sequence: u64,
 }

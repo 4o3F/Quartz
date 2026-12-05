@@ -68,7 +68,7 @@ struct Ticket {
     issued: i64,
 }
 #[derive(Debug, Default)]
-pub(crate) struct Tickets {
+pub(super) struct Tickets {
     entries: BTreeMap<String, Ticket>,
     sequence: u64,
 }

@@ -80,15 +80,18 @@ quartz-schema::selfreg
   └─ 专注、国策、页面快照、历史事件与外部信号的 serde 请求和响应类型
 
 quartz-core
-  ├─ core::app::selfreg：命令处理、纯函数决策与内存派生状态
-  │    ├─ command、error、snapshot：请求、错误与已提交快照
-  │    ├─ loading、decision、persistence：加载请求输入、决策、事务写入与提交后发布
-  │    ├─ schedule、recovery：期限派生与事件回放恢复
-  │    ├─ port：请求准入、类型化读写端口、提交后发布与监视通道
+  ├─ core::app::selfreg：共享契约与模块入口
+  │    ├─ command、error、snapshot：请求、回执、错误与已提交快照
+  │    ├─ port、calls：请求准入、类型化读写端口、提交后发布与监视通道
   │    ├─ test_support：SelfregPortBuilder 测试装配
-  │    ├─ calls：类型化读取、页面快照与证据查询协调
-  │    │    └─ view/{focus,policy,history,summary}：协议视图转换
-  │    └─ monitor：采集 step 后监视、宽限期与带提交屏障的证据候选
+  │    ├─ runtime：命令处理、预览票据与内存派生状态
+  │    │    ├─ loading、decision、persistence：加载请求输入、决策与事务写入
+  │    │    ├─ focus、policy：专注和国策命令准备、预览与评估
+  │    │    ├─ schedule、recovery、snapshot：期限派生、回放恢复与事件应用
+  │    │    └─ monitor：采集 step 后监视、宽限期与带提交屏障的证据候选
+  │    ├─ view：只读请求路由、页面聚合与证据查询
+  │    │    └─ projection/{focus,policy,history,summary}：协议视图转换
+  │    └─ adapters：external、signal、toast、tray、hotkeys 外部输入和通知适配
   ├─ persistence::selfreg_reads：自控读取请求与响应契约
   ├─ core::app::database：串行调度、事务提交与快照发布，commit 统一分发提交后副作用
   ├─ core::app::coordinator：托盘、热键、限时策略与通知决策、审阅路由、跨日清理
@@ -124,7 +127,11 @@ CTDP 的 `state::apply_mut` 先校验事件上下文，再按定义、预约、�
 
 裁决证据由核心的 `focus.evidence` 查询汇总时长、来源与事实缺失状态，再沿用片段详情查询取得应用、标题、文档、分类和域名。UI 接收聚合结果，在 `model/selfreg/adjudication` 中处理裁决与判例范围选择；证据读取与隐私处理集中在核心。
 
-`calls/view.rs` 保留共享的对象、版本与逻辑日转换，`focus`、`policy`、`history`、`summary` 子模块分别组装对应视图。`quartz-schema/src/selfreg/focus.rs` 用 `focus_definition_family!` 从同一字段声明生成请求和 View 类型族；请求在各层拒绝未知字段，View 接受未来新增字段，字段顺序与序列化形式由线协议快照测试固定。
+`view/projection.rs` 保留共享的对象、版本与逻辑日转换，`focus`、`policy`、`history`、`summary` 子模块分别组装对应视图。
+
+`view` 从共享的已提交 `Snapshot` 和只读存储接口获取输入；`Snapshot::apply` 限于 `runtime` 内调用。`mod.rs` 重导出原有入口，`calls::view` 保留协议视图路径。适配器沿用现有快照读取：外部信号检查预约阶段，快捷键选择目标，托盘校验代次，通知检查待裁决事件；外部信号的活动校验通过 `runtime::focus::active` 函数完成。
+
+`quartz-schema/src/selfreg/focus.rs` 用 `focus_definition_family!` 从同一字段声明生成请求和 View 类型族；请求在各层拒绝未知字段，View 接受未来新增字段，字段顺序与序列化形式由线协议快照测试固定。
 
 监视候选随采集提交屏障进入数据库线程，运行内编号转换为已提交事实 ID 后才能写事件与通知。派生缓存仅在内存中，按最后事件序号与回放版本标识，启动时重建。
 

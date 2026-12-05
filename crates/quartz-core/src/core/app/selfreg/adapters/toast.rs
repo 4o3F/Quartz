@@ -1,4 +1,5 @@
-use super::{Error, Request, Selfreg, Snapshot, calls};
+use super::super::{Error, Request, Selfreg, Snapshot, calls};
+use quartz_data::store::selfreg::Event;
 use quartz_domain::selfreg::signal::{ObjectId, RequestId};
 use quartz_schema as wire;
 use serde::{Deserialize, Serialize};
@@ -13,11 +14,14 @@ pub struct ResetNotice {
 }
 
 impl ResetNotice {
-    pub(super) fn from_events(events: &[super::Event], snapshot: &Snapshot) -> Vec<Self> {
+    pub(in crate::core::app::selfreg) fn from_events(
+        events: &[Event],
+        snapshot: &Snapshot,
+    ) -> Vec<Self> {
         events
             .iter()
             .filter_map(|event| {
-                let super::Event::Ctdp(quartz_domain::selfreg::ctdp::Event::ChainReset {
+                let Event::Ctdp(quartz_domain::selfreg::ctdp::Event::ChainReset {
                     metadata,
                     generation,
                     ..
