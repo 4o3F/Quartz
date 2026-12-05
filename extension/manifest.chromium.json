@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Quartz",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Report active browser tab domain and title to local Quartz.",
   "minimum_chrome_version": "120",
   "incognito": "not_allowed",
