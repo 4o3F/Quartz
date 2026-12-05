@@ -18,12 +18,8 @@ impl TodayScreen {
         cx: &mut Context<Self>,
     ) {
         if let Some(range) = self.state.panels.selected_segment_utc_range() {
-            let domain = self
-                .state
-                .panels
-                .selected_classification_domain(&self.state.day)
-                .map(str::to_owned);
-            self.open_classify_menu(range, window.mouse_position(), domain.as_deref(), cx);
+            let rule = self.state.panels.selected_rule_prefill(&self.state.day);
+            self.open_classify_menu(range, window.mouse_position(), rule, cx);
         }
     }
 
@@ -52,8 +48,8 @@ impl TodayScreen {
             TodayMenu::Away { position, .. } => {
                 (*position, vec![Msg::PendingDismiss, Msg::PendingOther])
             }
-            TodayMenu::Website { position, .. } => {
-                (*position, vec![Msg::TimelineClassifyCreateDomainRule])
+            TodayMenu::CreateRule { position, .. } => {
+                (*position, vec![Msg::TimelineClassifyCreateRule])
             }
         };
 
@@ -73,8 +69,9 @@ impl TodayScreen {
                             },
                         ))
                         .children(items.into_iter().enumerate().map(|(i, label)| {
-                            let label = if let TodayMenu::Website { domain, .. } = menu {
-                                shell_formatter.text_with(label, &[Arg::Name.with(domain)])
+                            let label = if let TodayMenu::CreateRule { prefill, .. } = menu {
+                                shell_formatter
+                                    .text_with(label, &[Arg::Name.with(&prefill.rule_label)])
                             } else {
                                 shell_formatter.text(label)
                             };
@@ -151,8 +148,8 @@ impl TodayScreen {
                                                 this.request_delete_related(cx);
                                             }
                                         }
-                                        TodayMenu::Website { domain, .. } => {
-                                            this.create_domain_classification_rule(domain, cx);
+                                        TodayMenu::CreateRule { prefill, .. } => {
+                                            this.create_classification_rule(prefill.clone(), cx);
                                         }
                                     }
                                     cx.notify();

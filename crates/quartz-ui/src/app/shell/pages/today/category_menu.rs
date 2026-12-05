@@ -7,8 +7,8 @@ use crate::{
     },
     format::{Arg, Formatter, Msg, categories::CategoryFormat as _},
     model::{
-        Day, LoadState, MainBlock, MutationActivity, SegmentId, TimeSpan,
-        unclassified::{prefill_for_domain, real_domain},
+        ClassificationRulePrefill, Day, LoadState, MainBlock, MutationActivity, SegmentId,
+        TimeSpan, unclassified::prefill_for_segment,
     },
     request::UtcRange,
 };
@@ -57,15 +57,11 @@ impl TodayScreen {
             .plot_origin_x()
             .unwrap_or(KEYBOARD_MENU_FALLBACK_X)
             + KEYBOARD_MENU_OFFSET_X;
-        let domain = self
-            .state
-            .panels
-            .selected_classification_domain(&self.state.day)
-            .map(str::to_owned);
+        let rule = self.state.panels.selected_rule_prefill(&self.state.day);
         self.open_classify_menu(
             range,
             point(px(anchor_x), px(KEYBOARD_MENU_OFFSET_Y)),
-            domain.as_deref(),
+            rule,
             cx,
         );
         true
@@ -83,8 +79,8 @@ impl TodayScreen {
         let Some(range) = self.state.day.utc_range(segment.span) else {
             return;
         };
-        let domain = segment.domain.clone();
-        self.open_classify_menu(range, position, domain.as_deref(), cx);
+        let rule = prefill_for_segment(segment.domain.as_deref(), self.state.day.app(segment.app));
+        self.open_classify_menu(range, position, rule, cx);
     }
 
     pub(super) fn open_span_classify_menu(
@@ -103,7 +99,7 @@ impl TodayScreen {
         &mut self,
         range: UtcRange,
         position: Point<Pixels>,
-        domain: Option<&str>,
+        rule: Option<ClassificationRulePrefill>,
         cx: &mut Context<Self>,
     ) {
         if !matches!(
@@ -124,18 +120,15 @@ impl TodayScreen {
         self.state.calendar.dismiss();
         self.state
             .timeline
-            .open_classify_menu(range, position, domain);
+            .open_classify_menu(range, position, rule);
         cx.notify();
     }
 
-    pub(super) fn create_domain_classification_rule(
+    pub(super) fn create_classification_rule(
         &mut self,
-        domain: &str,
+        prefill: ClassificationRulePrefill,
         cx: &mut Context<Self>,
     ) {
-        let Some(prefill) = prefill_for_domain(domain) else {
-            return;
-        };
         self.set_page(crate::app::shell::Page::Rules, cx);
         self.open_prefilled_classification_rule_set(prefill, cx);
     }
@@ -153,7 +146,8 @@ const CONTEXT_MENU_MAX_HEIGHT: f32 = 320.;
 pub(in crate::app::shell) struct SegmentContextMenu {
     pub(super) range: UtcRange,
     pub(super) position: Point<Pixels>,
-    pub(super) domain: Option<String>,
+    /// Prefill for the "Create rule for …" item: the segment's website domain or else its app.
+    pub(super) rule: Option<ClassificationRulePrefill>,
 }
 impl std::fmt::Debug for SegmentContextMenu {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -161,7 +155,7 @@ impl std::fmt::Debug for SegmentContextMenu {
             .debug_struct("SegmentContextMenu")
             .field("range", &self.range)
             .field("position", &self.position)
-            .field("domain", &"[redacted]")
+            .field("rule", &"[redacted]")
             .finish()
     }
 }
@@ -170,12 +164,12 @@ impl SegmentContextMenu {
     pub(in crate::app::shell) fn new(
         range: UtcRange,
         position: Point<Pixels>,
-        domain: Option<&str>,
+        rule: Option<ClassificationRulePrefill>,
     ) -> Self {
         Self {
             range,
             position,
-            domain: domain.and_then(real_domain).map(str::to_owned),
+            rule,
         }
     }
 }
@@ -377,21 +371,22 @@ impl SegmentContextMenu {
                             .bg(palette.stroke_divider),
                     )
                     .child(other_row)
-                    .children(menu.domain.as_ref().map(|domain| {
+                    .children(menu.rule.as_ref().map(|prefill| {
                         let label = shell_formatter.text_with(
-                            Msg::TimelineClassifyCreateDomainRule,
-                            &[Arg::Name.with(domain)],
+                            Msg::TimelineClassifyCreateRule,
+                            &[Arg::Name.with(&prefill.rule_label)],
                         );
-                        let domain = domain.clone();
+                        let prefill = prefill.clone();
                         ui.menu_item(
-                            "segment-create-domain-rule",
+                            "segment-create-rule",
                             MenuItem {
                                 label: &label,
                                 ..Default::default()
                             },
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.create_domain_classification_rule(&domain, cx);
+                            this.state.timeline.dismiss_segment_menu();
+                            this.create_classification_rule(prefill.clone(), cx);
                         }))
                     })),
             )

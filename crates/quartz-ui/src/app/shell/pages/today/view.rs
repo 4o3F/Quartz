@@ -31,8 +31,9 @@ use crate::{
 pub(in crate::app::shell) enum TodayMenu {
     View(gpui_kit::Point<Pixels>),
     Details(gpui_kit::Point<Pixels>),
-    Website {
-        domain: String,
+    /// "Create rule for …" for a ranking row's website or app.
+    CreateRule {
+        prefill: crate::model::ClassificationRulePrefill,
         position: gpui_kit::Point<Pixels>,
     },
     Away {
@@ -45,9 +46,9 @@ impl std::fmt::Debug for TodayMenu {
         match self {
             Self::View(position) => formatter.debug_tuple("View").field(position).finish(),
             Self::Details(position) => formatter.debug_tuple("Details").field(position).finish(),
-            Self::Website { position, .. } => formatter
-                .debug_struct("Website")
-                .field("domain", &"[redacted]")
+            Self::CreateRule { position, .. } => formatter
+                .debug_struct("CreateRule")
+                .field("prefill", &"[redacted]")
                 .field("position", position)
                 .finish(),
             Self::Away { range, position } => formatter
@@ -642,16 +643,16 @@ mod tests {
     use super::*;
 
     #[test]
-    pub(super) fn website_menu_debug_redacts_domain_and_preserves_position() {
+    pub(super) fn create_rule_menu_debug_redacts_prefill_and_preserves_position() {
         let domain = "private.example";
         let position = gpui_kit::point(px(20.), px(30.));
-        let menu = TodayMenu::Website {
-            domain: domain.into(),
+        let menu = TodayMenu::CreateRule {
+            prefill: crate::model::unclassified::prefill_for_domain(domain).expect("prefill"),
             position,
         };
         assert_eq!(
             format!("{menu:?}"),
-            format!("Website {{ domain: \"[redacted]\", position: {position:?} }}")
+            format!("CreateRule {{ prefill: \"[redacted]\", position: {position:?} }}")
         );
         for debug in [format!("{menu:#?}"), format!("{:?}", Some(menu))] {
             assert!(!debug.contains(domain));

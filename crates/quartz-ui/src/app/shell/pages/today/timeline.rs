@@ -308,11 +308,11 @@ impl TimelineCanvas {
         &mut self,
         range: UtcRange,
         position: Point<Pixels>,
-        domain: Option<&str>,
+        rule: Option<crate::model::ClassificationRulePrefill>,
     ) {
         self.clear_pointer_hover();
         self.clear_drag();
-        self.segment_menu = Some(SegmentContextMenu::new(range, position, domain));
+        self.segment_menu = Some(SegmentContextMenu::new(range, position, rule));
     }
     pub(super) fn observe_plot_bounds(&mut self, origin: f32, width: f32) {
         self.plot_origin_x = Some(origin);
@@ -1083,4 +1083,4 @@ pub(in crate::app::shell) mod tests;
 #[cfg(test)]
 use super::state::TodayState;
 #[cfg(test)]
-use crate::model::unclassified::prefill_for_domain;
+use crate::model::unclassified::{prefill_for_domain, prefill_for_segment};

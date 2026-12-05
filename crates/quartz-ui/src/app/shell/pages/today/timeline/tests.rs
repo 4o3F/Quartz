@@ -8,7 +8,7 @@ use crate::{
 };
 
 #[test]
-pub(in crate::app::shell::pages::today) fn segment_menu_debug_redacts_domain_and_preserves_range_and_position()
+pub(in crate::app::shell::pages::today) fn segment_menu_debug_redacts_rule_and_preserves_range_and_position()
  {
     let domain = "private.example";
     let range = UtcRange {
@@ -16,11 +16,11 @@ pub(in crate::app::shell::pages::today) fn segment_menu_debug_redacts_domain_and
         end: 200,
     };
     let position = point(px(20.), px(30.));
-    let menu = SegmentContextMenu::new(range, position, Some(domain));
+    let menu = SegmentContextMenu::new(range, position, prefill_for_domain(domain));
     assert_eq!(
         format!("{menu:?}"),
         format!(
-            "SegmentContextMenu {{ range: {range:?}, position: {position:?}, domain: \"[redacted]\" }}"
+            "SegmentContextMenu {{ range: {range:?}, position: {position:?}, rule: \"[redacted]\" }}"
         )
     );
     for debug in [format!("{menu:#?}"), format!("{:?}", Some(menu))] {
@@ -31,23 +31,29 @@ pub(in crate::app::shell::pages::today) fn segment_menu_debug_redacts_domain_and
     }
 }
 
+fn segment_app(name: &str, exe: &str) -> crate::model::AppInfo {
+    crate::model::AppInfo {
+        id: crate::model::fixture::EDITOR,
+        name: name.to_owned(),
+        short_name: name.to_owned(),
+        exe: exe.to_owned(),
+        glyph: crate::model::Glyph::Editor,
+    }
+}
+
 #[test]
-pub(in crate::app::shell::pages::today) fn timeline_classify_menu_keeps_only_real_domains_and_prefills_domain_suffix_rules()
+pub(in crate::app::shell::pages::today) fn segment_rule_prefers_real_domains_and_falls_back_to_the_app()
  {
-    let range = UtcRange {
-        start: 100,
-        end: 200,
+    let browser = segment_app("Firefox", "firefox.exe");
+    let prefill = prefill_for_segment(Some("github.com"), &browser).expect("domain prefill");
+    assert_eq!(prefill.rule_label, "github.com");
+    let [condition] = prefill.conditions.as_slice() else {
+        panic!("one domain condition");
     };
-    let position = point(px(20.), px(30.));
-    let menu = SegmentContextMenu::new(range, position, Some("github.com"));
-    assert_eq!(menu.range, range);
-    assert_eq!(menu.domain.as_deref(), Some("github.com"));
-    let prefill = prefill_for_domain(menu.domain.as_deref().expect("domain")).expect("prefill");
-    assert_eq!(prefill.conditions.len(), 1);
-    let condition = prefill.conditions.first().expect("domain condition");
     assert_eq!(condition.field, "web.domain");
     assert_eq!(condition.op, "domain_suffix");
     assert_eq!(condition.value, "github.com");
+
     for domain in [
         None,
         Some(""),
@@ -55,10 +61,26 @@ pub(in crate::app::shell::pages::today) fn timeline_classify_menu_keeps_only_rea
         Some(quartz_schema::browser::INTERNAL_BROWSER_DOMAIN),
         Some(quartz_schema::browser::LOCAL_FILE_BROWSER_DOMAIN),
     ] {
-        let menu = SegmentContextMenu::new(range, position, domain);
-        assert!(menu.domain.is_none());
-        assert!(domain.and_then(prefill_for_domain).is_none());
+        let prefill = prefill_for_segment(domain, &browser).expect("app prefill");
+        assert_eq!(prefill.rule_label, "Firefox");
+        assert_eq!(prefill.slug_hint, "firefox");
+        let [condition] = prefill.conditions.as_slice() else {
+            panic!("one app condition");
+        };
+        assert_eq!(condition.field, "app.exe_name");
+        assert_eq!(condition.op, "equals");
+        assert_eq!(condition.value, "firefox.exe");
     }
+
+    let unnamed_exe = segment_app("Editor", "");
+    let prefill = prefill_for_segment(None, &unnamed_exe).expect("display-name prefill");
+    let [condition] = prefill.conditions.as_slice() else {
+        panic!("one display-name condition");
+    };
+    assert_eq!(condition.field, "app.display_name");
+    assert_eq!(condition.value, "Editor");
+
+    assert!(prefill_for_segment(None, &segment_app(" ", "")).is_none());
 }
 
 pub(in crate::app::shell) fn today() -> TodayState {

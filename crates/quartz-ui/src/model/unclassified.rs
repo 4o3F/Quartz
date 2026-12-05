@@ -12,7 +12,7 @@ use snafu::Snafu;
 
 use crate::{
     model::{
-        LoadProgress, ProgressUpdate,
+        AppInfo, LoadProgress, ProgressUpdate,
         rule_editor::{ClassificationRulePrefill, PrefilledCondition},
         rules::LoadState,
     },
@@ -194,6 +194,51 @@ pub(crate) fn prefill_for_domain(domain: &str) -> Option<ClassificationRulePrefi
     })
 }
 
+/// Prefills an `app.exe_name` rule, or an `app.display_name` rule when the exe name is hidden.
+pub(crate) fn prefill_for_app(
+    exe_name: Option<&str>,
+    display_name: &str,
+) -> Option<ClassificationRulePrefill> {
+    let visible_exe = exe_name.filter(|name| !name.trim().is_empty());
+    let visible_display = (!display_name.trim().is_empty()).then_some(display_name);
+    if let Some(exe) = visible_exe {
+        let slug_hint = exe
+            .strip_suffix(".exe")
+            .or_else(|| exe.strip_suffix(".EXE"))
+            .unwrap_or(exe)
+            .to_owned();
+        return Some(ClassificationRulePrefill {
+            slug_hint,
+            rule_label: visible_display.unwrap_or(exe).to_owned(),
+            conditions: vec![PrefilledCondition {
+                field: "app.exe_name",
+                op: "equals",
+                value: exe.to_owned(),
+            }],
+        });
+    }
+    let display = visible_display?;
+    Some(ClassificationRulePrefill {
+        slug_hint: display.to_owned(),
+        rule_label: display.to_owned(),
+        conditions: vec![PrefilledCondition {
+            field: "app.display_name",
+            op: "equals",
+            value: display.to_owned(),
+        }],
+    })
+}
+
+/// Prefills a rule for a timeline segment: its real website domain when it has one, else its app.
+pub(crate) fn prefill_for_segment(
+    domain: Option<&str>,
+    app: &AppInfo,
+) -> Option<ClassificationRulePrefill> {
+    domain
+        .and_then(prefill_for_domain)
+        .or_else(|| prefill_for_app(Some(&app.exe), &app.name))
+}
+
 /// Builds a prefilled classification rule template input from a visible [`wire::query::WorkEntity`], or
 /// `None` when every matchable field is hidden or empty.
 #[must_use]
@@ -206,38 +251,7 @@ pub(crate) fn prefill_from_work_entity(
             exe_name,
             display_name,
             ..
-        } => {
-            let visible_exe = exe_name.as_deref().filter(|name| !name.trim().is_empty());
-            let visible_display =
-                (!display_name.trim().is_empty()).then_some(display_name.as_str());
-            if let Some(exe) = visible_exe {
-                let slug_hint = exe
-                    .strip_suffix(".exe")
-                    .or_else(|| exe.strip_suffix(".EXE"))
-                    .unwrap_or(exe)
-                    .to_owned();
-                Some(ClassificationRulePrefill {
-                    slug_hint,
-                    rule_label: visible_display.unwrap_or(exe).to_owned(),
-                    conditions: vec![PrefilledCondition {
-                        field: "app.exe_name",
-                        op: "equals",
-                        value: exe.to_owned(),
-                    }],
-                })
-            } else {
-                let display = visible_display?;
-                Some(ClassificationRulePrefill {
-                    slug_hint: display.to_owned(),
-                    rule_label: display.to_owned(),
-                    conditions: vec![PrefilledCondition {
-                        field: "app.display_name",
-                        op: "equals",
-                        value: display.to_owned(),
-                    }],
-                })
-            }
-        }
+        } => prefill_for_app(exe_name.as_deref(), display_name),
         wire::query::WorkEntity::Document {
             document,
             project,

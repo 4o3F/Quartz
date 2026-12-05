@@ -282,6 +282,20 @@ impl TodayScreen {
             .child(text)
     }
 
+    /// Prefill for a "Create rule for …" menu on a ranking row: real websites and named apps.
+    fn rank_rule_prefill(&self, key: &RankKey) -> Option<crate::model::ClassificationRulePrefill> {
+        match key {
+            RankKey::Domain(_) => key
+                .classification_domain()
+                .and_then(crate::model::unclassified::prefill_for_domain),
+            RankKey::App(app) => {
+                let info = self.state.day.app(*app);
+                crate::model::unclassified::prefill_for_app(Some(&info.exe), &info.name)
+            }
+            RankKey::Document(_) => None,
+        }
+    }
+
     pub(super) fn rank_row(
         &self,
         ui: &Widgets<'_>,
@@ -296,7 +310,7 @@ impl TodayScreen {
         let space = &ui.metrics.space;
         let row_height = ui.metrics.density(Density::Compact).row_height;
         let subject = row.key.details_subject();
-        let domain = row.key.classification_domain().map(str::to_owned);
+        let rule = self.rank_rule_prefill(&row.key);
         let selected =
             subject.is_some() && self.state.panels.details_subject(&self.state.day) == subject;
         let icon = match &row.key {
@@ -387,27 +401,29 @@ impl TodayScreen {
                     },
                 ))
             })
-            .when_some(domain, |row, domain| {
-                let right_click_domain = domain.clone();
-                row.cursor_pointer()
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.state.today_menu = Some(TodayMenu::Website {
-                            domain: domain.clone(),
-                            position: window.mouse_position(),
+            .when_some(rule, |row, rule| {
+                let right_click_rule = rule.clone();
+                // Rows without a details view open the menu on a plain click as well.
+                let open_on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.state.today_menu = Some(TodayMenu::CreateRule {
+                        prefill: rule.clone(),
+                        position: window.mouse_position(),
+                    });
+                    cx.notify();
+                });
+                let open_on_right_click =
+                    cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                        this.state.today_menu = Some(TodayMenu::CreateRule {
+                            prefill: right_click_rule.clone(),
+                            position: event.position,
                         });
+                        cx.stop_propagation();
                         cx.notify();
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
-                            this.state.today_menu = Some(TodayMenu::Website {
-                                domain: right_click_domain.clone(),
-                                position: event.position,
-                            });
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    )
+                    });
+                row.when(subject.is_none(), |row| {
+                    row.cursor_pointer().on_click(open_on_click)
+                })
+                .on_mouse_down(MouseButton::Right, open_on_right_click)
             })
             .child(
                 div()

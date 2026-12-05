@@ -155,8 +155,9 @@ mod tests {
         for menu in [
             TodayMenu::View(position),
             TodayMenu::Details(position),
-            TodayMenu::Website {
-                domain: "example.org".into(),
+            TodayMenu::CreateRule {
+                prefill: crate::model::unclassified::prefill_for_domain("example.org")
+                    .expect("prefill"),
                 position,
             },
         ] {

@@ -165,6 +165,8 @@ details.action.classify:
   zh-CN: "归类为…"
 details.action.privacy:
   zh-CN: "创建隐私规则…"
+details.action.create_rule:
+  zh-CN: "创建分类规则…"
 duration.hm:
   zh-CN: "%{hours} 小时 %{minutes} 分"
 duration.h:
@@ -990,7 +992,7 @@ timeline.classify.title:
   zh-CN: "将这一段归类为"
 timeline.classify.other:
   zh-CN: "其他…"
-timeline.classify.create_domain_rule:
+timeline.classify.create_rule:
   zh-CN: "为 %{name} 创建分类规则…"
 query.progress.days:
   zh-CN: "正在计算 %{done}/%{total} 天"

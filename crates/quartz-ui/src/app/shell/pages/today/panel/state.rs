@@ -10,7 +10,8 @@ use crate::{
         },
     },
     model::{
-        Day, DetailsSubject, LoadProgress, QueryProgress, RankLabel, unclassified::real_domain,
+        Day, DetailsSubject, LoadProgress, QueryProgress, RankLabel,
+        unclassified::{prefill_for_app, prefill_for_segment, real_domain},
     },
     request::{DetailData, DetailGeneration, DetailRequest, DetailTarget, LoadDataError, UtcRange},
 };
@@ -258,14 +259,23 @@ impl TodayPanels {
         self.details.is_some()
     }
 
-    pub(in crate::app::shell::pages::today) fn selected_classification_domain<'a>(
+    /// Prefill for a classification rule matching the selected segment's website or app, or the
+    /// selected app.
+    pub(in crate::app::shell::pages::today) fn selected_rule_prefill(
         &self,
-        day: &'a Day,
-    ) -> Option<&'a str> {
-        let DetailsSubject::Segment(id) = self.details.as_ref()?.subject else {
-            return None;
-        };
-        day.segment(id)?.domain.as_deref().and_then(real_domain)
+        day: &Day,
+    ) -> Option<crate::model::ClassificationRulePrefill> {
+        match self.details.as_ref()?.subject {
+            DetailsSubject::Segment(id) => {
+                let segment = day.segment(id)?;
+                prefill_for_segment(segment.domain.as_deref(), day.app(segment.app))
+            }
+            DetailsSubject::App(app) => {
+                let info = day.app(app);
+                prefill_for_app(Some(&info.exe), &info.name)
+            }
+            DetailsSubject::MainBlock(_) | DetailsSubject::Document(_) => None,
+        }
     }
 
     pub(in crate::app::shell::pages::today) fn selected_segment_utc_range(

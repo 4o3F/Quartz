@@ -165,6 +165,8 @@ details.action.classify:
   en: "Categorize as…"
 details.action.privacy:
   en: "Create privacy rule…"
+details.action.create_rule:
+  en: "Create categorization rule…"
 duration.hm:
   en: "%{hours}h %{minutes}m"
 duration.h:
@@ -990,7 +992,7 @@ timeline.classify.title:
   en: "Categorize this segment as"
 timeline.classify.other:
   en: "Other…"
-timeline.classify.create_domain_rule:
+timeline.classify.create_rule:
   en: "Create rule for %{name}…"
 query.progress.days:
   en: "Calculating day %{done} of %{total}"

@@ -1,5 +1,6 @@
 use super::TodayScreen;
 use crate::app::shell::preview::*;
+use crate::model::unclassified::prefill_for_segment;
 
 impl crate::app::shell::pages::today::TodayScreen {
     /// Computes plot-aligned coordinates for timeline preview overlays once GPUI reports bounds.
@@ -81,10 +82,12 @@ impl crate::app::shell::pages::today::TodayScreen {
                 let menu = SegmentContextMenu::new(
                     range,
                     point(px(menu_x), px(menu_y)),
-                    self.state
-                        .day
-                        .segment(segment)
-                        .and_then(|segment| segment.domain.as_deref()),
+                    self.state.day.segment(segment).and_then(|segment| {
+                        prefill_for_segment(
+                            segment.domain.as_deref(),
+                            self.state.day.app(segment.app),
+                        )
+                    }),
                 );
                 if self.state.timeline.segment_menu() != Some(&menu) {
                     self.state.timeline.preview_segment_menu(menu.clone());
@@ -227,7 +230,7 @@ impl crate::app::shell::pages::today::TodayScreen {
             .preview_segment_menu(SegmentContextMenu::new(
                 range,
                 point(px(CLASSIFY_MENU_FALLBACK_X), px(CLASSIFY_MENU_FALLBACK_Y)),
-                segment.domain.as_deref(),
+                prefill_for_segment(segment.domain.as_deref(), self.state.day.app(segment.app)),
             ));
         PreviewTimelineOverlay::ClassifyMenu {
             span,

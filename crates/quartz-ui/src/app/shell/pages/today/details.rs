@@ -25,6 +25,41 @@ impl TodayScreen {
         cx: &Context<Self>,
     ) -> Div {
         let shell_formatter = self.context.env.read(cx).formatter;
+        // Without a segment range there is nothing to categorize in place, so offer a rule for the
+        // selected app instead.
+        let rule = self
+            .state
+            .panels
+            .selected_segment_utc_range()
+            .is_none()
+            .then(|| self.state.panels.selected_rule_prefill(&self.state.day))
+            .flatten();
+
+        let primary = match rule {
+            Some(prefill) => ui
+                .accent_button(
+                    "details-create-rule",
+                    Density::Standard,
+                    ButtonContent::Label(shell_formatter.text(Msg::DetailsCreateRule)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.create_classification_rule(prefill.clone(), cx);
+                })),
+            None => ui
+                .accent_button(
+                    "details-classify",
+                    Density::Standard,
+                    ButtonContent::Label(shell_formatter.text(Msg::DetailsClassify)),
+                )
+                .child(ui.icon(
+                    IconName::ChevronDown,
+                    Density::Compact,
+                    ui.palette.text_on_accent,
+                ))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.classify_details(window, cx);
+                })),
+        };
 
         div()
             .flex()
@@ -45,21 +80,7 @@ impl TodayScreen {
                 })),
             )
             .child(div().flex_1())
-            .child(
-                ui.accent_button(
-                    "details-classify",
-                    Density::Standard,
-                    ButtonContent::Label(shell_formatter.text(Msg::DetailsClassify)),
-                )
-                .child(ui.icon(
-                    IconName::ChevronDown,
-                    Density::Compact,
-                    ui.palette.text_on_accent,
-                ))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.classify_details(window, cx);
-                })),
-            )
+            .child(primary)
     }
 
     pub(in crate::app::shell) fn section(
