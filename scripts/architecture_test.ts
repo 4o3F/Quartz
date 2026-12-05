@@ -487,6 +487,66 @@ use quartz_protocol as wire;`,
   );
 });
 
+Deno.test("G10 rejects model link paths and grouped imports in production, tests and preview", () => {
+  for (
+    const path of [
+      "crates/quartz-ui/src/model/rules.rs",
+      "crates/quartz-ui/src/model/settings/tests.rs",
+      "crates/quartz-ui/src/model/day/live/preview.rs",
+    ]
+  ) {
+    for (
+      const reference of [
+        "use crate::link::LoadDataError;",
+        "use crate :: link as transport;",
+        "use crate::{link as transport};",
+        "use crate::{link::*};",
+        "use crate::{format::Msg, link::{LoadDataError, UtcRange}};",
+        "pub(crate) use {crate::{link::QueryProgress}};",
+        "use super::link::UtcRange;",
+        "use super::super::link::UtcRange;",
+        "use super :: super :: super :: link as transport;",
+        "use super::{super::{link::{self, DetailTarget}}};",
+        "type Error = crate::link::LoadDataError;",
+        "fn failure() { let _ = super::super::link::RequestCoreError::Busy; }",
+        "#[cfg(test)] mod tests { use crate::link::RequestCoreError; }",
+        '#[cfg(feature = "preview")] use crate::link::*;',
+      ]
+    ) {
+      equal(sourceViolations([{ path, content: `\n${reference}` }]), [
+        `${path}:2: UI models must not reference link (G10; use shared request values)`,
+      ]);
+    }
+  }
+});
+
+Deno.test("G10 allows shared request values, message keys and transport consumers outside model", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-ui/src/model/settings.rs",
+      content: `use crate::{format::Msg, request::{LoadDataError, UtcRange}};
+use crate::request::QueryProgress;
+use super::progress::LoadProgress;
+use crate::link_values::Value;
+use super::linking::Value;
+// use crate::link::LoadDataError;
+/* use super::super::link::UtcRange; */
+const TEXT: &str = "crate::link::RequestCoreError";
+const RAW: &str = r#"super::super::link::QueryProgress"#;`,
+    }, {
+      path: "crates/quartz-ui/src/app/shell/today_screen.rs",
+      content: "use crate::link::{Link, LoadDataError};",
+    }, {
+      path: "crates/quartz-ui/src/link/day.rs",
+      content: "use crate::link::RequestCoreError;",
+    }, {
+      path: "crates/quartz-ui/src/models/settings.rs",
+      content: "use crate::link::LoadDataError;",
+    }]),
+    [],
+  );
+});
+
 Deno.test("architecture rejects direct storage source references in isolated crates", () => {
   for (
     const name of [

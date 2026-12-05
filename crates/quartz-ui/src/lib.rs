@@ -25,6 +25,8 @@ mod model;
 #[cfg(any(windows, test))]
 mod prewarm;
 #[cfg(any(windows, test))]
+pub mod request;
+#[cfg(any(windows, test))]
 mod text_scale;
 #[cfg(any(windows, test))]
 mod timeline_scale;

@@ -1,13 +1,14 @@
 //! Read-only sidebar queries on the existing pipe runtime.
-use super::{DayGeneration, UtcRange};
 #[cfg(windows)]
-use super::{Link, LinkEvent, LoadDataError, QueryProgress, RequestCoreError};
+use super::{
+    DetailData, DetailGeneration, DetailRequest, DetailTarget, EntityData, EntityKey, Link,
+    LinkEvent, LoadDataError, QueryProgress, RequestCoreError,
+};
 #[cfg(windows)]
-use quartz_schema::query::{DetailEntity, QueryEntityDetailRequest, QuerySegmentDetailRequest};
 use quartz_schema::{
     query::{
-        ApplicationId, DocumentRef, EntityClassificationRule, EntityDailyDuration,
-        EntityTitleDuration, ReferenceRange, TimelineSegment, WindowInstanceRef,
+        ApplicationId, DetailEntity, DocumentRef, QueryEntityDetailRequest,
+        QuerySegmentDetailRequest, ReferenceRange,
     },
     topic::LocalDate,
 };
@@ -16,60 +17,6 @@ use std::{collections::BTreeSet, future::Future, pin::Pin};
 #[cfg(windows)]
 use tokio::sync::{mpsc, watch};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub struct DetailGeneration(DayGeneration);
-impl DetailGeneration {
-    pub fn next(self) -> Self {
-        Self(self.0.next())
-    }
-    pub fn accepts(self, incoming: Self) -> bool {
-        self == incoming
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DetailTarget {
-    Segment {
-        range: UtcRange,
-        app: Option<ApplicationId>,
-        window_instance: Option<WindowInstanceRef>,
-    },
-    App(ApplicationId),
-    Document {
-        document_ref: DocumentRef,
-        reference_range: ReferenceRange,
-    },
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DetailRequest {
-    pub date: LocalDate,
-    pub target: DetailTarget,
-}
-impl DetailRequest {
-    pub fn app(&self) -> Option<ApplicationId> {
-        match &self.target {
-            DetailTarget::App(app) | DetailTarget::Segment { app: Some(app), .. } => Some(*app),
-            DetailTarget::Segment { app: None, .. } | DetailTarget::Document { .. } => None,
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EntityKey {
-    App(ApplicationId),
-    Document(DocumentRef),
-}
-#[derive(Debug)]
-pub struct DetailData {
-    pub request: DetailRequest,
-    pub intervals: Vec<TimelineSegment>,
-    pub entities: Vec<EntityData>,
-}
-#[derive(Debug)]
-pub struct EntityData {
-    pub entity: EntityKey,
-    pub daily: Vec<EntityDailyDuration>,
-    pub titles: Vec<EntityTitleDuration>,
-    pub rules: Vec<EntityClassificationRule>,
-}
 #[cfg(windows)]
 impl Link {
     async fn app_entity_details(

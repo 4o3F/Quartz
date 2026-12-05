@@ -4,13 +4,13 @@ mod preview;
 
 use super::{Day, DaySource, Derived};
 use crate::{
-    link::{DayData, UtcRange},
     model::{
         AppId, AppInfo, AwayLabel, Category, CategoryId, ClassificationSource, ClockAnomaly,
         DaySummary, DocumentId, DocumentMeta, Glyph, HourlyBar, MainBlock, RankLabel, RankRow,
         Segment, SegmentId, Share, StateBlock, StateKind, TimeOfDay, TimeSpan,
         summary::CategoryTotal,
     },
+    request::{DayData, UtcRange},
 };
 use jiff::civil::Date;
 use num_traits::ToPrimitive as _;

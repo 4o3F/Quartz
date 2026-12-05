@@ -694,7 +694,7 @@ fn unavailable_connection_reports_an_error_and_allows_submission_retry() {
         assert!(matches!(
             state.error,
             Some(LoadDataError::Request {
-                source: crate::link::RequestCoreError::Disconnected
+                source: crate::request::RequestCoreError::Disconnected
             })
         ));
         assert!(!page.session.busy);

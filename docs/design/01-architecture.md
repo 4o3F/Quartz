@@ -134,6 +134,7 @@ crates/
 | G7 数据层操作名隔离 | 禁止 `quartz-data` 的生产模块包含 `quartz-protocol/src/op.rs` 声明的 IPC 操作名字符串；排除注释和测试模块 |
 | G8 平台存储隔离 | 禁止 `quartz/src/platform/` 的生产模块引用 `quartz_data::store`；排除测试模块、测试文件与 `test_support`，平台使用值类型、领域层或核心导出的契约 |
 | G9 存储写入输入隔离 | `store/settings`、`store/annotations` 和 `store/data/delete_range` 的写入输入使用存储命令或共享值类型；禁止重新引入对应的 schema 写入请求，保留读取响应投影 |
+| G10 界面模型传输隔离 | `quartz-ui/src/model/` 禁止引用 `crate::link` 或通过 `super` 引用 `link`，覆盖测试与预览代码；共享请求值、查询结果和错误类型由 `quartz-ui/src/request.rs` 定义 |
 | P3 核心隔离 | 禁止 `quartz-core/src/core/` 的生产模块引用 `crate::ipc`，排除测试模块 |
 | UI 预览隔离 | 显式预览模块之外禁止 `is_preview`、`is_focus_preview`、`is_policy_preview`、`preview_conflict`、`preview_item_failed`，包括受 `preview` feature 门控的代码；自引用测试依赖不得开启 `preview`。模块清单见 07 第 11 节 |
 

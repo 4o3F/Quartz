@@ -3,7 +3,7 @@
 use quartz_schema as wire;
 
 use super::{RequestState, SettingsEffect, SettingsGeneration};
-use crate::{format::Msg, link::LoadDataError};
+use crate::{format::Msg, request::LoadDataError};
 
 /// A settings failure keeps its technical cause and the message shown beside the control.
 #[derive(Debug)]

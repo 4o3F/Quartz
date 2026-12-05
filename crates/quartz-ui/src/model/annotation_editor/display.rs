@@ -7,11 +7,11 @@ use quartz_schema as wire;
 
 use super::ANNOTATION_NOTE_EXCERPT_SCALARS;
 use crate::{
-    link::{LoadDataError, LoadDataErrorCode, UtcRange},
     model::{
         CategoryColor, CategoryName,
         categories::{CategoryArchiveState, CategoryCatalog, CategoryOrigin},
     },
+    request::{LoadDataError, LoadDataErrorCode, UtcRange},
 };
 
 /// Mapped write-error notice shown inline in the annotation editor and for quick-classify writes.

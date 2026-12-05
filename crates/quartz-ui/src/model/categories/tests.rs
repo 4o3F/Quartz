@@ -451,7 +451,7 @@ fn category_not_found_closes_editor_preserves_notice_and_reloads() {
         panic!("expected category update mutation");
     };
 
-    let not_found = LoadDataError::from(crate::link::RequestCoreError::Call {
+    let not_found = LoadDataError::from(crate::request::RequestCoreError::Call {
         source: quartz_pipe::CallCoreError::Protocol {
             kind: ErrorKind::CategoryNotFound,
         },

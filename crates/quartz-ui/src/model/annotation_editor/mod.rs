@@ -10,12 +10,12 @@ use quartz_protocol::ErrorKind;
 use quartz_schema as wire;
 
 use crate::{
-    link::{LoadDataError, LoadDataErrorCode, LocalFailureCode, UtcRange},
     model::{
         PageVisibility,
         categories::{CategoryArchiveState, CategoryCatalog, CategoryOrigin},
         rules::{LoadState, MutationActivity},
     },
+    request::{LoadDataError, LoadDataErrorCode, LocalFailureCode, UtcRange},
 };
 
 /// Maximum Unicode scalar values shown for a note excerpt in the annotations list.

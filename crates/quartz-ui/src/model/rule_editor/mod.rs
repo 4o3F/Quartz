@@ -12,11 +12,11 @@ use quartz_protocol::ErrorKind;
 use quartz_schema::{self as wire, topic::LocalDate};
 
 use crate::{
-    link::{LoadDataError, LoadDataErrorCode},
     model::{
         LoadProgress, ProgressUpdate, QueryProgress,
         rules::{MutationActivity, RuleTree, RulesTab},
     },
+    request::{LoadDataError, LoadDataErrorCode},
 };
 
 /// Delay before firing `rules_text.validate` after the user stops typing.

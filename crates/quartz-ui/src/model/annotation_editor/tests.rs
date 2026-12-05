@@ -1,6 +1,6 @@
 use super::test_support::utc_day_context;
 use super::*;
-use crate::link::RequestCoreError;
+use crate::request::RequestCoreError;
 use quartz_pipe::CallCoreError;
 
 const CAT_DEV_UUID: &str = "11111111-1111-4111-8111-111111111111";

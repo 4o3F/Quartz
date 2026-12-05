@@ -9,7 +9,7 @@ use super::{
     AnnotationEditorEffect, AnnotationWriteNotice, DayTimeContext, EndpointBoundary, EndpointRole,
     FoldChoice, ValidateAnnotationTimeError,
 };
-use crate::link::{LoadDataErrorCode, LocalFailureCode, UtcRange};
+use crate::request::{LoadDataErrorCode, LocalFailureCode, UtcRange};
 
 /// Client-side validation failure for an annotation editor self.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Snafu)]

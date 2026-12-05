@@ -65,7 +65,7 @@ use quartz_schema::{
     },
 };
 
-use crate::link::RequestCoreError;
+use crate::request::RequestCoreError;
 
 fn sample_tree() -> RuleTree {
     let make_node = |key: &str, parent: Option<&str>, source: RuleSetSource| RuleSetNode {

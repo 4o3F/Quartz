@@ -32,7 +32,7 @@ pub(crate) struct SelfregSettingsCard {
     pub values: Option<wire::settings::SelfregSettings>,
     pub loading: bool,
     pub saving: bool,
-    pub error: Option<crate::link::LoadDataError>,
+    pub error: Option<crate::request::LoadDataError>,
     pub conflicted: bool,
     pub capture: Option<wire::settings::HotkeyAction>,
     pub sources: Vec<wire::selfreg::ExternalSource>,

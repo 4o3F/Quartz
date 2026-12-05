@@ -2,7 +2,7 @@
 
 use quartz_schema as wire;
 
-use crate::{format::Msg, link::LoadDataError};
+use crate::{format::Msg, request::LoadDataError};
 #[cfg(feature = "preview")]
 mod preview;
 

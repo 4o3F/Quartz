@@ -1,6 +1,6 @@
 //! Typed sidebar content mapped from single-response detail queries.
 use super::{CategoryColor, CategoryName, LoadProgress, QueryProgress, RankLabel};
-use crate::link::{
+use crate::request::{
     DetailData, DetailGeneration, DetailRequest, EntityKey, LoadDataError, UtcRange,
 };
 use quartz_schema::{self as wire, query::ClassificationRuleId};
@@ -187,14 +187,14 @@ impl LiveDetails {
     }
     pub(crate) fn from_protocol(data: DetailData) -> Result<Self, MapDetailsError> {
         let expected_entity = match &data.request.target {
-            crate::link::DetailTarget::App(app)
-            | crate::link::DetailTarget::Segment { app: Some(app), .. } => {
+            crate::request::DetailTarget::App(app)
+            | crate::request::DetailTarget::Segment { app: Some(app), .. } => {
                 Some(EntityKey::App(*app))
             }
-            crate::link::DetailTarget::Document { document_ref, .. } => {
+            crate::request::DetailTarget::Document { document_ref, .. } => {
                 Some(EntityKey::Document(document_ref.clone()))
             }
-            crate::link::DetailTarget::Segment { app: None, .. } => None,
+            crate::request::DetailTarget::Segment { app: None, .. } => None,
         };
         if let Some(expected) = &expected_entity
             && !data
@@ -219,7 +219,7 @@ impl LiveDetails {
         }
         let mut intervals = Vec::new();
         for interval in data.intervals {
-            if let crate::link::DetailTarget::Segment {
+            if let crate::request::DetailTarget::Segment {
                 range,
                 app,
                 window_instance,
@@ -334,7 +334,7 @@ impl LiveDetails {
 }
 impl super::Day {
     pub(crate) fn detail_request(&self, subject: super::DetailsSubject) -> Option<DetailRequest> {
-        use crate::link::DetailTarget;
+        use crate::request::DetailTarget;
         let target = match subject {
             super::DetailsSubject::App(app) => DetailTarget::App(self.protocol_app(app)?),
             super::DetailsSubject::Segment(id) => {
@@ -372,7 +372,7 @@ mod tests {
     use super::*;
     use crate::{
         format::Formatter,
-        link::{DetailTarget, EntityData},
+        request::{DetailTarget, EntityData},
     };
     use quartz_i18n::Language;
 

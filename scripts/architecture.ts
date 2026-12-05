@@ -427,6 +427,27 @@ function persistenceLayerViolations(path: string, code: string): string[] {
   );
 }
 
+function modelLinkViolations(path: string, code: string): string[] {
+  if (!path.startsWith("crates/quartz-ui/src/model/")) return [];
+  const references = /\b(?:crate\s*::\s*|(?:super\s*::\s*)+)link\b/g;
+  const offsets = [...code.matchAll(references)].map((match) => match.index);
+  for (const match of code.matchAll(/\buse\s+([^;]+);/g)) {
+    if (match[0].match(references)) continue;
+    if (
+      usePaths(match[1]).some((parts) => {
+        let index = parts[0] === "crate" ? 1 : 0;
+        while (parts[index] === "super") index++;
+        return index > 0 && parts[index] === "link";
+      })
+    ) offsets.push(match.index);
+  }
+  return offsets.sort((a, b) => a - b).map((offset) =>
+    `${
+      location(path, code, offset)
+    }: UI models must not reference link (G10; use shared request values)`
+  );
+}
+
 function platformStorageViolations(path: string, code: string): string[] {
   if (!path.startsWith("crates/quartz/src/platform/")) return [];
   if (/(?:^|\/)test_support(?:\/|\.rs$)/.test(path)) return [];
@@ -623,6 +644,7 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
     const literals: RustLiteral[] = [];
     const code = rustCode(source.content, literals);
     violations.push(...moduleRemappingViolations(source.path, code));
+    violations.push(...modelLinkViolations(source.path, code));
     if (crate === "quartz-ui" && !isUiPreviewModule(source.path)) {
       const production = productionCode(code).code;
       for (
@@ -768,7 +790,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G9: persistence layering, data IPC operation literals, platform storage isolation and store write inputs).",
+    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G10: persistence layering, data IPC operation literals, platform storage isolation, store write inputs and UI model transport isolation).",
   );
 }
 

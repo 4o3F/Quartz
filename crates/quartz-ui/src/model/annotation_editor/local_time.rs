@@ -4,7 +4,7 @@ use jiff::tz::AmbiguousOffset;
 use quartz_schema as wire;
 use snafu::Snafu;
 
-use crate::link::UtcRange;
+use crate::request::UtcRange;
 
 /// Default duration in minutes when creating an annotation without a preselected range.
 const DEFAULT_CREATE_DURATION_MINUTES: i64 = 30;

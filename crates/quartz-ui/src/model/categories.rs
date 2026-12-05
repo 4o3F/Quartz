@@ -1,8 +1,8 @@
 //! Category catalog, editor and mutation state without GPUI dependencies.
 use super::rules::{LoadState, MutationActivity, MutationNotice};
 use crate::{
-    link::{LoadDataError, LoadDataErrorCode},
     model::{BuiltinCategory, CategoryColor, CategoryName, PaletteSlot, Tendency},
+    request::{LoadDataError, LoadDataErrorCode},
 };
 use quartz_protocol::ErrorKind;
 use quartz_schema as wire;

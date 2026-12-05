@@ -3,7 +3,7 @@
 use quartz_schema as wire;
 
 use super::{RequestState, SettingsEffect, SettingsGeneration};
-use crate::link::LoadDataError;
+use crate::request::LoadDataError;
 
 /// Maximum number of recent backups listed in the Data group.
 pub(crate) const MAX_VISIBLE_BACKUPS: usize = 5;

@@ -11,12 +11,12 @@ use quartz_schema::{self as wire, topic::LocalDate};
 use snafu::Snafu;
 
 use crate::{
-    link::LoadDataError,
     model::{
         LoadProgress, ProgressUpdate,
         rule_editor::{ClassificationRulePrefill, PrefilledCondition},
         rules::LoadState,
     },
+    request::LoadDataError,
 };
 
 /// Number of logical days queried for the unclassified queue.

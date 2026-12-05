@@ -11,11 +11,11 @@ use quartz_schema::{self as wire, topic::LocalDate};
 use snafu::Snafu;
 
 use crate::{
-    link::LoadDataError,
     model::{
         CategoryCatalog, CategoryColor, CategoryName, LoadProgress, ProgressUpdate, QueryProgress,
         Share, Tendency, live_details::CategoryDisplay,
     },
+    request::LoadDataError,
 };
 
 /// Seven calendar days in a Gregorian week.

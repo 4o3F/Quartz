@@ -12,11 +12,11 @@ use super::{
     validate_new_set_key,
 };
 use crate::{
-    link::{LoadDataError, LoadDataErrorCode},
     model::{
         LoadProgress, ProgressUpdate, QueryProgress,
         rules::{MutationActivity, RuleTree},
     },
+    request::{LoadDataError, LoadDataErrorCode},
 };
 
 /// Active rule-set editor session; redacts rule text in [`fmt::Debug`] so logs never leak rules.

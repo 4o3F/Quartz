@@ -4,7 +4,7 @@ use super::{
     AdjudicatePanel, LadderEvidence, Submission,
     chains::{self, PageConnection, SelfRegPage},
 };
-use crate::{format::Msg, link::LoadDataError};
+use crate::{format::Msg, request::LoadDataError};
 use quartz_schema as wire;
 
 #[derive(Debug, Default)]
@@ -611,7 +611,7 @@ impl Adjudication {
                 .finish_write(
                     page,
                     self.generation,
-                    Err(crate::link::RequestCoreError::Disconnected.into()),
+                    Err(crate::request::RequestCoreError::Disconnected.into()),
                 )
                 .unwrap_or(Effect::None);
         }

@@ -10,12 +10,12 @@ use serde::Deserialize;
 use snafu::Snafu;
 
 use crate::{
-    link::{LoadDataError, LoadDataErrorCode},
     model::{
         LoadProgress, ProgressUpdate, QueryProgress,
         rule_editor::{PreviewState, StaleNotice, ValidationState, preview_last_seven_days},
         rules::{MutationActivity, RuleTree},
     },
+    request::{LoadDataError, LoadDataErrorCode},
 };
 
 /// Reserved prefix for built-in rule sets (`docs/rules/rule-format.md` §1).
@@ -634,7 +634,7 @@ mod tests {
         },
     };
 
-    use crate::link::RequestCoreError;
+    use crate::request::RequestCoreError;
 
     fn sample_tree() -> RuleTree {
         let make_node =

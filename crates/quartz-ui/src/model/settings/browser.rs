@@ -3,7 +3,7 @@
 use quartz_schema as wire;
 
 use super::{RequestState, SettingsEffect, SettingsGeneration};
-use crate::link::LoadDataError;
+use crate::request::LoadDataError;
 
 /// Load state of `browser_hosts.status`.
 #[derive(Debug)]

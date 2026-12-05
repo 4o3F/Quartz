@@ -434,7 +434,7 @@ fn mapped_day_keeps_typed_pending_spans_and_explicit_source_states() {
 }
 #[test]
 fn detail_intents_keep_protocol_app_and_window_instance_filters() {
-    use crate::{link::DetailTarget, model::DetailsSubject};
+    use crate::{model::DetailsSubject, request::DetailTarget};
     let day = Day::from_protocol(data()).expect("live day");
     let segment = day.segments.first().expect("segment");
     let request = day
@@ -496,7 +496,7 @@ fn invalid_palette_is_rejected_on_decode_and_negative_metrics_report_mapping_err
 }
 #[test]
 fn live_day_maps_documents_in_order_with_metadata_truncation_and_details_subject() {
-    use crate::{link::DetailTarget, model::DetailsSubject};
+    use crate::{model::DetailsSubject, request::DetailTarget};
     let mut input = data();
     let ref_first = wire::query::DocumentRef::from_encoded("doc:first".into());
     let ref_second = wire::query::DocumentRef::from_encoded("doc:second".into());

@@ -9,7 +9,7 @@ use std::{
 use quartz_protocol::ErrorKind;
 use quartz_schema as wire;
 
-use crate::link::{LoadDataError, LoadDataErrorCode};
+use crate::request::{LoadDataError, LoadDataErrorCode};
 
 crate::model::generation::define_generation! {
     /// Monotonic generation counter for dropping late rule-set responses.

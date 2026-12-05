@@ -7,7 +7,6 @@ mod annotation;
 mod day;
 mod details;
 mod failure;
-mod progress;
 #[cfg(windows)]
 mod rules;
 #[cfg(windows)]
@@ -17,18 +16,16 @@ mod settings;
 #[cfg(windows)]
 mod week;
 use crate::failure::Failure;
+pub use crate::request::{
+    DayData, DayGeneration, DetailData, DetailGeneration, DetailRequest, DetailTarget, EntityData,
+    EntityKey, LoadDataError, LoadDataErrorCode, LocalFailureCode, QueryProgress, RequestCoreError,
+    UtcRange,
+};
 #[cfg(windows)]
 pub(crate) use annotation::AwayAction;
 #[cfg(windows)]
 pub(crate) use day::REFRESH_INDICATOR_DELAY;
-pub use day::{
-    DayData, DayGeneration, DayLoad, DayRequest, DayView, LoadDataError, LoadDataErrorCode,
-    LocalFailureCode, UtcRange,
-};
-pub use details::{
-    DetailData, DetailGeneration, DetailRequest, DetailTarget, EntityData, EntityKey,
-};
-pub use progress::QueryProgress;
+pub use day::{DayLoad, DayRequest, DayView};
 use quartz_pipe::CallCoreError;
 use quartz_protocol::ControlOp;
 use quartz_protocol::{JsonValue, Op, client_request::CoreRequest};
@@ -119,21 +116,6 @@ impl LinkEvent {
     pub(crate) fn exits_ui(&self) -> bool {
         self.window_action() == WindowAction::Quit
     }
-}
-
-/// A typed failure from a view request.
-#[derive(Debug, Snafu)]
-pub enum RequestCoreError {
-    #[snafu(display("UI pipe thread is unavailable"))]
-    Closed,
-    #[snafu(display("Quartz core is disconnected"))]
-    Disconnected,
-    #[snafu(display("UI request deadline expired"))]
-    Timeout,
-    #[snafu(display("UI request queue is full"))]
-    Busy,
-    #[snafu(display("could not call Quartz core"))]
-    Call { source: CallCoreError },
 }
 
 /// Failure to create the dedicated pipe thread.
@@ -419,7 +401,7 @@ impl Link {
         let body = request
             .body()
             .map_err(|source| CallCoreError::EncodeBody { source })
-            .context(CallSnafu)?;
+            .map_err(|source| RequestCoreError::Call { source })?;
         let (reply, receive) = oneshot::channel();
         self.commands
             .send(Command::Request {
@@ -434,7 +416,7 @@ impl Link {
         let body = receive.await.map_err(|_| RequestCoreError::Closed)??;
         R::response(body)
             .map_err(|source| CallCoreError::DecodeBody { source })
-            .context(CallSnafu)
+            .map_err(|source| RequestCoreError::Call { source })
     }
     /// Registers desired topics; changes while disconnected apply to the next explicit attempt.
     pub async fn subscribe(&self, topics: Vec<Topic>) -> Result<(), RequestCoreError> {

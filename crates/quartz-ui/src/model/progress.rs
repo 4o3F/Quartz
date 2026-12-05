@@ -1,6 +1,6 @@
 //! Shared progress state for multi-day queries that exceed the 250 ms progress threshold.
 
-pub(crate) use crate::link::QueryProgress;
+pub(crate) use crate::request::QueryProgress;
 
 /// Progressive loading state for a multi-day query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
