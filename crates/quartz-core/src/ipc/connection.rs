@@ -13,11 +13,14 @@ use quartz_protocol::{
 };
 use std::{future::Future, io, pin::Pin, time::Duration};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::oneshot;
 use tokio_util::{
     bytes::BytesMut,
     codec::{FramedRead, LengthDelimitedCodec, LengthDelimitedCodecError},
 };
+
+mod pending;
+
+use pending::PendingReply;
 
 /// Bound the final error response and close grace period (04 §2 error-and-close).
 const CLOSE_FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
@@ -53,94 +56,6 @@ impl Drop for PendingRegistration {
             .remove(&self.id);
     }
 }
-enum PendingReply<'connection> {
-    BrowserHosts(crate::core::browser_hosts::BrowserHostsStatusFuture<'connection>),
-    Icon(oneshot::Receiver<quartz_schema::app_icon::AppIconResponse>),
-    Selfreg(super::selfreg::PendingCall),
-    Read(oneshot::Receiver<Result<quartz_data::query::read::ReadResponse, ProtocolError>>),
-    Write(oneshot::Receiver<Result<crate::persistence::dispatch::WriteResponse, ProtocolError>>),
-    Query(oneshot::Receiver<Result<quartz_data::query::QueryResponse, ProtocolError>>),
-    Rules(crate::persistence::query_dispatch::RuleReadReply),
-    Subscribe(oneshot::Receiver<Result<(), super::outbox::QueueFrameError>>),
-    Unsubscribe(oneshot::Receiver<()>),
-}
-impl PendingReply<'_> {
-    async fn receive(
-        self,
-        id: quartz_protocol::RequestId,
-    ) -> io::Result<Option<quartz_protocol::Response>> {
-        let response = match self {
-            Self::BrowserHosts(received) => Some(match received.await {
-                Ok(response) => Action::respond::<
-                    quartz_schema::browser_hosts::BrowserHostsStatusRequest,
-                >(id, response),
-                Err(error) => {
-                    tracing::error!(%error, "could not handle browser_hosts.status request");
-                    Action::error_response(Some(id), ProtocolError::new(ErrorKind::Internal))
-                }
-            }),
-            Self::Icon(received) => {
-                Some(Action::respond::<quartz_schema::app_icon::AppIconRequest>(
-                    id,
-                    received
-                        .await
-                        .unwrap_or(quartz_schema::app_icon::AppIconResponse { png: None }),
-                ))
-            }
-            Self::Selfreg(call) => Some(call.receive(id).await),
-            Self::Read(received) => Some(
-                match received
-                    .await
-                    .map_err(|_| ProtocolError::new(ErrorKind::Internal))
-                    .and_then(|result| result)
-                {
-                    Ok(body) => Action::success_response(id, body),
-                    Err(error) => Action::error_response(Some(id), error),
-                },
-            ),
-            Self::Write(received) => Some(
-                match received
-                    .await
-                    .map_err(|_| ProtocolError::new(ErrorKind::Internal))
-                    .and_then(|result| result)
-                {
-                    Ok(body) => Action::success_response(id, body),
-                    Err(error) => Action::error_response(Some(id), error),
-                },
-            ),
-            Self::Query(received) => Some(
-                match received
-                    .await
-                    .map_err(|_| ProtocolError::new(ErrorKind::Internal))
-                    .and_then(|result| result)
-                {
-                    Ok(body) => Action::success_response(id, body),
-                    Err(error) => Action::error_response(Some(id), error),
-                },
-            ),
-            Self::Rules(received) => Some(match received.receive().await {
-                Ok(body) => Action::success_response(id, body),
-                Err(error) => Action::error_response(Some(id), error),
-            }),
-            Self::Subscribe(received) => {
-                received
-                    .await
-                    .map_err(io::Error::other)?
-                    .map_err(io::Error::other)?;
-                None
-            }
-            Self::Unsubscribe(received) => {
-                received.await.map_err(io::Error::other)?;
-                Some(Action::respond::<quartz_schema::topic::Unsubscribe>(
-                    id,
-                    quartz_schema::topic::SubscribeResponse {},
-                ))
-            }
-        };
-        Ok(response)
-    }
-}
-
 #[derive(Default)]
 struct ProgressClockConfig {
     #[cfg(any(test, feature = "test-support"))]
