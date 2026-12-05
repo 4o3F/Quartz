@@ -12,137 +12,33 @@ macro_rules! decode {
     };
 }
 
-macro_rules! operation_families {
-    ($( $family:ident($ty:ident) { $($op:ident),+ $(,)? } )+) => {
-        enum DecodedOp {
-            $( $family($ty), )+
-            Hello,
-            Unknown,
-        }
-
-        $( enum $ty { $( $op, )+ } )+
-
-        impl From<Op> for DecodedOp {
-            fn from(op: Op) -> Self {
-                match op {
-                    $( $( Op::$op => Self::$family($ty::$op), )+ )+
-                    Op::Hello => Self::Hello,
-                    Op::Unknown => Self::Unknown,
-                }
-            }
-        }
-
-        #[cfg(test)]
-        const ALL_OPS: &[Op] = &[Op::Hello, $( $( Op::$op, )+ )+ Op::Unknown];
-    };
-}
-
-operation_families! {
-    Query(QueryOp) {
-        QueryFacts,
-        QueryDay,
-        QueryTimeline,
-        QueryAnnotations,
-        QueryPendingAway,
-        QuerySegmentDetail,
-        QueryUnclassified,
-        QueryRange,
-        QueryEntityDetail,
-        AnnotationsCreate,
-        AnnotationsUpdate,
-        AnnotationsDelete,
-    }
-    RulesCategories(RulesCategoriesOp) {
-        RuleSetsTree,
-        RuleSetsGet,
-        RulesTextExport,
-        CategoriesList,
-        RulesTextValidate,
-        RulesPreview,
-        RulesTextImport,
-        RuleSetsEdit,
-        RuleSetsSetEnabled,
-        RuleSetsDelete,
-        CategoriesCreate,
-        CategoriesUpdate,
-        CategoriesArchive,
-        CategoriesReorder,
-    }
-    Selfreg(SelfregOp) {
-        SelfregPage,
-        FocusChains,
-        FocusEvidence,
-        FocusGet,
-        FocusHistory,
-        PolicyLibrary,
-        PolicyTree,
-        PolicyHistory,
-        PolicyReview,
-        PolicyPreviewExtinguish,
-        SignalSourcesList,
-        FocusSaveChain,
-        FocusCreate,
-        FocusUpdate,
-        FocusArchive,
-        FocusStart,
-        FocusReserve,
-        FocusImmediate,
-        FocusComplete,
-        FocusAbandon,
-        FocusReport,
-        FocusJudgeFail,
-        FocusJudgeAllow,
-        PolicyCreate,
-        PolicyUpdate,
-        PolicyArchive,
-        PolicyGroupCreate,
-        PolicyGroupRelightMember,
-        PolicyStrengthen,
-        PolicyFreeze,
-        PolicyUnfreeze,
-        PolicyLight,
-        PolicyExtinguish,
-        PolicySettle,
-        FocusPreviewAllow,
-        PolicyEvaluate,
-        SignalSourcesCreate,
-        SignalSourcesUpdate,
-        SignalSourcesRotate,
-        SignalSourcesDelete,
-        SignalStart,
-        SignalReserve,
-        SignalImmediate,
-        SignalReport,
-        SignalPolicyEvidence,
-        SignalHeartbeat,
-    }
-    SettingsTrackingData(SettingsTrackingDataOp) {
-        TrackingPause,
-        TrackingResume,
-        TrackingKeepAlive,
-        PrivacyModeSet,
-        SettingsGet,
-        DataInfo,
-        SettingsSet,
-        DataBackup,
-        DataCompact,
-        DataDeleteSubject,
-        DataDeleteRange,
-    }
-    ControlBrowser(ControlBrowserOp) {
-        AppIcon,
-        CoreStatus,
-        UiHidden,
-        UiOpen,
-        UiFirstFrame,
-        Subscribe,
-        Unsubscribe,
-        BrowserState,
-        BrowserHostsStatus,
-    }
-}
-
 pub(super) fn request(request: Request, role: Role, status: &CoreStatusResponse) -> Action {
+    use crate::{
+        core::app::{
+            ports::timed::TimedDeadline,
+            selfreg::{
+                adapters::signal,
+                calls::{focus, policy},
+            },
+        },
+        ipc::{TimedCommand, UiCommand, selfreg::IpcCall},
+        persistence::{
+            data::DataRequest,
+            dispatch::{AnnotationWrite, WriteRequest},
+        },
+    };
+    use quartz_data::{
+        query::{QueryRequest, read::ReadRequest},
+        rules::{read::ReadRequest as RuleReadRequest, write::RuleMutation},
+        store::CategoryMutation,
+    };
+    use quartz_schema::{
+        browser::BrowserStateRequest,
+        browser_hosts::BrowserHostsStatusRequest,
+        status::{CoreStatusRequest, UiFirstFrameRequest, UiHiddenRequest},
+        timed::PrivacyModeSetRequest,
+        topic::Subscribe,
+    };
     let id = request.id;
     if request.op == Op::Unknown {
         return Action::error(Some(id), ErrorKind::UnknownOp);
@@ -150,145 +46,118 @@ pub(super) fn request(request: Request, role: Role, status: &CoreStatusResponse)
     if role.authorize(request.op).is_err() {
         return Action::error(Some(id), ErrorKind::Forbidden);
     }
-    match DecodedOp::from(request.op) {
-        DecodedOp::Query(op) => query(op, request),
-        DecodedOp::RulesCategories(op) => rules_categories(op, request),
-        DecodedOp::Selfreg(op) => selfreg(op, request),
-        DecodedOp::SettingsTrackingData(op) => settings_tracking_data(op, request, role),
-        DecodedOp::ControlBrowser(op) => control_browser(op, request, role, status),
-        DecodedOp::Hello => Action::error(Some(id), ErrorKind::BadRequest),
-        DecodedOp::Unknown => Action::error(Some(id), ErrorKind::UnknownOp),
-    }
-}
-
-fn query(op: QueryOp, request: Request) -> Action {
-    use crate::persistence::dispatch::{AnnotationWrite, WriteRequest};
-    use quartz_data::query::QueryRequest;
-    let id = request.id;
-    match op {
-        QueryOp::QueryFacts => Action::Query {
+    match request.op {
+        Op::QueryFacts => Action::Query {
             id,
             request: QueryRequest::Facts(decode!(request, quartz_schema::query::QueryFactsRequest)),
         },
-        QueryOp::QueryDay => Action::Query {
+        Op::QueryDay => Action::Query {
             id,
             request: QueryRequest::Day(decode!(request, quartz_schema::query::QueryDayRequest)),
         },
-        QueryOp::QueryTimeline => Action::Query {
+        Op::QueryTimeline => Action::Query {
             id,
             request: QueryRequest::Timeline(decode!(
                 request,
                 quartz_schema::query::QueryTimelineRequest
             )),
         },
-        QueryOp::QueryAnnotations => Action::Query {
+        Op::QueryAnnotations => Action::Query {
             id,
             request: QueryRequest::Annotations(decode!(
                 request,
                 quartz_schema::annotations::QueryAnnotationsRequest
             )),
         },
-        QueryOp::QueryPendingAway => Action::Query {
+        Op::QueryPendingAway => Action::Query {
             id,
             request: QueryRequest::PendingAway(decode!(
                 request,
                 quartz_schema::query::QueryPendingAwayRequest
             )),
         },
-        QueryOp::QuerySegmentDetail => Action::Query {
+        Op::QuerySegmentDetail => Action::Query {
             id,
             request: QueryRequest::SegmentDetail(decode!(
                 request,
                 quartz_schema::query::QuerySegmentDetailRequest
             )),
         },
-        QueryOp::QueryUnclassified => Action::Query {
+        Op::QueryUnclassified => Action::Query {
             id,
             request: QueryRequest::Unclassified(decode!(
                 request,
                 quartz_schema::query::QueryUnclassifiedRequest
             )),
         },
-        QueryOp::QueryRange => Action::Query {
+        Op::QueryRange => Action::Query {
             id,
             request: QueryRequest::Range(decode!(request, quartz_schema::query::QueryRangeRequest)),
         },
-        QueryOp::QueryEntityDetail => Action::Query {
+        Op::QueryEntityDetail => Action::Query {
             id,
             request: QueryRequest::EntityDetail(decode!(
                 request,
                 quartz_schema::query::QueryEntityDetailRequest
             )),
         },
-        QueryOp::AnnotationsCreate => Action::Write {
+        Op::AnnotationsCreate => Action::Write {
             id,
             request: WriteRequest::Annotations(AnnotationWrite::Create(decode!(
                 request,
                 quartz_schema::annotations::AnnotationsCreateRequest
             ))),
         },
-        QueryOp::AnnotationsUpdate => Action::Write {
+        Op::AnnotationsUpdate => Action::Write {
             id,
             request: WriteRequest::Annotations(AnnotationWrite::Update(decode!(
                 request,
                 quartz_schema::annotations::AnnotationsUpdateRequest
             ))),
         },
-        QueryOp::AnnotationsDelete => Action::Write {
+        Op::AnnotationsDelete => Action::Write {
             id,
             request: WriteRequest::Annotations(AnnotationWrite::Delete(decode!(
                 request,
                 quartz_schema::annotations::AnnotationsDeleteRequest
             ))),
         },
-    }
-}
-
-fn rules_categories(op: RulesCategoriesOp, request: Request) -> Action {
-    use crate::persistence::dispatch::WriteRequest;
-    use quartz_data::{
-        query::read::ReadRequest,
-        rules::{read::ReadRequest as RuleReadRequest, write::RuleMutation},
-        store::CategoryMutation,
-    };
-    let id = request.id;
-    match op {
-        RulesCategoriesOp::RuleSetsTree => Action::Rules {
+        Op::RuleSetsTree => Action::Rules {
             id,
             request: RuleReadRequest::Tree(decode!(
                 request,
                 quartz_schema::rules::RuleSetsTreeRequest
             )),
         },
-        RulesCategoriesOp::RuleSetsGet => Action::Rules {
+        Op::RuleSetsGet => Action::Rules {
             id,
             request: RuleReadRequest::Get(decode!(
                 request,
                 quartz_schema::rules::RuleSetsGetRequest
             )),
         },
-        RulesCategoriesOp::RulesTextExport => Action::Rules {
+        Op::RulesTextExport => Action::Rules {
             id,
             request: RuleReadRequest::Export(decode!(
                 request,
                 quartz_schema::rules::RulesTextExportRequest
             )),
         },
-        RulesCategoriesOp::CategoriesList => Action::Read {
+        Op::CategoriesList => Action::Read {
             id,
             request: ReadRequest::Categories(decode!(
                 request,
                 quartz_schema::categories::CategoriesListRequest
             )),
         },
-        RulesCategoriesOp::RulesTextValidate => Action::Read {
+        Op::RulesTextValidate => Action::Read {
             id,
             request: ReadRequest::RuleValidation(decode!(
                 request,
                 quartz_schema::rules::RulesTextValidateRequest
             )),
         },
-        RulesCategoriesOp::RulesPreview => {
+        Op::RulesPreview => {
             let request = decode!(request, quartz_schema::rules::RulesPreviewRequest);
             match request
                 .try_into()
@@ -298,21 +167,21 @@ fn rules_categories(op: RulesCategoriesOp, request: Request) -> Action {
                 Err(error) => Action::Reply(Action::error_response(Some(id), error)),
             }
         }
-        RulesCategoriesOp::RulesTextImport => Action::Write {
+        Op::RulesTextImport => Action::Write {
             id,
             request: WriteRequest::Rules(
                 RuleMutation::Import(decode!(request, quartz_schema::rules::RuleSetsEditRequest))
                     .into(),
             ),
         },
-        RulesCategoriesOp::RuleSetsEdit => Action::Write {
+        Op::RuleSetsEdit => Action::Write {
             id,
             request: WriteRequest::Rules(
                 RuleMutation::Edit(decode!(request, quartz_schema::rules::RuleSetsEditRequest))
                     .into(),
             ),
         },
-        RulesCategoriesOp::RuleSetsSetEnabled => Action::Write {
+        Op::RuleSetsSetEnabled => Action::Write {
             id,
             request: WriteRequest::Rules(
                 RuleMutation::SetEnabled(decode!(
@@ -322,7 +191,7 @@ fn rules_categories(op: RulesCategoriesOp, request: Request) -> Action {
                 .into(),
             ),
         },
-        RulesCategoriesOp::RuleSetsDelete => Action::Write {
+        Op::RuleSetsDelete => Action::Write {
             id,
             request: WriteRequest::Rules(
                 RuleMutation::Delete(decode!(
@@ -332,68 +201,59 @@ fn rules_categories(op: RulesCategoriesOp, request: Request) -> Action {
                 .into(),
             ),
         },
-        RulesCategoriesOp::CategoriesCreate => Action::Write {
+        Op::CategoriesCreate => Action::Write {
             id,
             request: WriteRequest::Categories(CategoryMutation::Create(decode!(
                 request,
                 quartz_schema::categories::CategoriesCreateRequest
             ))),
         },
-        RulesCategoriesOp::CategoriesUpdate => Action::Write {
+        Op::CategoriesUpdate => Action::Write {
             id,
             request: WriteRequest::Categories(CategoryMutation::Update(decode!(
                 request,
                 quartz_schema::categories::CategoriesUpdateRequest
             ))),
         },
-        RulesCategoriesOp::CategoriesArchive => Action::Write {
+        Op::CategoriesArchive => Action::Write {
             id,
             request: WriteRequest::Categories(CategoryMutation::Archive(decode!(
                 request,
                 quartz_schema::categories::CategoriesArchiveRequest
             ))),
         },
-        RulesCategoriesOp::CategoriesReorder => Action::Write {
+        Op::CategoriesReorder => Action::Write {
             id,
             request: WriteRequest::Categories(CategoryMutation::Reorder(decode!(
                 request,
                 quartz_schema::categories::CategoriesReorderRequest
             ))),
         },
-    }
-}
-
-fn selfreg(op: SelfregOp, request: Request) -> Action {
-    use crate::core::app::selfreg::adapters::signal;
-    use crate::core::app::selfreg::calls::{focus, policy};
-    use crate::ipc::selfreg::IpcCall;
-    let id = request.id;
-    match op {
-        SelfregOp::SelfregPage => Action::Selfreg {
+        Op::SelfregPage => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(crate::ipc::selfreg::ReadRequest::Page(
                 decode!(request, quartz_schema::selfreg::SelfregPageRequest),
             ))),
         },
-        SelfregOp::FocusChains => Action::Selfreg {
+        Op::FocusChains => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(crate::ipc::selfreg::ReadRequest::Chains(
                 decode!(request, quartz_schema::selfreg::FocusChainsRequest),
             ))),
         },
-        SelfregOp::FocusEvidence => Action::Selfreg {
+        Op::FocusEvidence => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(crate::ipc::selfreg::ReadRequest::Evidence(
                 decode!(request, quartz_schema::selfreg::FocusEvidenceRequest),
             ))),
         },
-        SelfregOp::FocusGet => Action::Selfreg {
+        Op::FocusGet => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(crate::ipc::selfreg::ReadRequest::Get(
                 decode!(request, quartz_schema::selfreg::FocusGetRequest),
             ))),
         },
-        SelfregOp::FocusHistory => Action::Selfreg {
+        Op::FocusHistory => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(
                 crate::ipc::selfreg::ReadRequest::FocusHistory(decode!(
@@ -402,19 +262,19 @@ fn selfreg(op: SelfregOp, request: Request) -> Action {
                 )),
             )),
         },
-        SelfregOp::PolicyLibrary => Action::Selfreg {
+        Op::PolicyLibrary => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(crate::ipc::selfreg::ReadRequest::Library(
                 decode!(request, quartz_schema::selfreg::PolicyLibraryRequest),
             ))),
         },
-        SelfregOp::PolicyTree => Action::Selfreg {
+        Op::PolicyTree => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(crate::ipc::selfreg::ReadRequest::Tree(
                 decode!(request, quartz_schema::selfreg::PolicyTreeRequest),
             ))),
         },
-        SelfregOp::PolicyHistory => Action::Selfreg {
+        Op::PolicyHistory => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(
                 crate::ipc::selfreg::ReadRequest::PolicyHistory(decode!(
@@ -423,13 +283,13 @@ fn selfreg(op: SelfregOp, request: Request) -> Action {
                 )),
             )),
         },
-        SelfregOp::PolicyReview => Action::Selfreg {
+        Op::PolicyReview => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(crate::ipc::selfreg::ReadRequest::Review(
                 decode!(request, quartz_schema::selfreg::PolicyReviewRequest),
             ))),
         },
-        SelfregOp::PolicyPreviewExtinguish => Action::Selfreg {
+        Op::PolicyPreviewExtinguish => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(crate::ipc::selfreg::ReadRequest::Preview(
                 decode!(
@@ -438,125 +298,125 @@ fn selfreg(op: SelfregOp, request: Request) -> Action {
                 ),
             ))),
         },
-        SelfregOp::SignalSourcesList => Action::Selfreg {
+        Op::SignalSourcesList => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Read(crate::ipc::selfreg::ReadRequest::Sources(
                 decode!(request, quartz_schema::selfreg::SignalSourcesListRequest),
             ))),
         },
-        SelfregOp::FocusSaveChain => Action::Selfreg {
+        Op::FocusSaveChain => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Save(decode!(
                 request,
                 quartz_schema::selfreg::FocusSaveChainRequest
             )))),
         },
-        SelfregOp::FocusCreate => Action::Selfreg {
+        Op::FocusCreate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Create(decode!(
                 request,
                 quartz_schema::selfreg::FocusCreateRequest
             )))),
         },
-        SelfregOp::FocusUpdate => Action::Selfreg {
+        Op::FocusUpdate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Update(decode!(
                 request,
                 quartz_schema::selfreg::FocusUpdateRequest
             )))),
         },
-        SelfregOp::FocusArchive => Action::Selfreg {
+        Op::FocusArchive => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Archive(decode!(
                 request,
                 quartz_schema::selfreg::FocusArchiveRequest
             )))),
         },
-        SelfregOp::FocusStart => Action::Selfreg {
+        Op::FocusStart => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Start(decode!(
                 request,
                 quartz_schema::selfreg::FocusStartRequest
             )))),
         },
-        SelfregOp::FocusReserve => Action::Selfreg {
+        Op::FocusReserve => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Reserve(decode!(
                 request,
                 quartz_schema::selfreg::FocusReserveRequest
             )))),
         },
-        SelfregOp::FocusImmediate => Action::Selfreg {
+        Op::FocusImmediate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Immediate(decode!(
                 request,
                 quartz_schema::selfreg::FocusImmediateRequest
             )))),
         },
-        SelfregOp::FocusComplete => Action::Selfreg {
+        Op::FocusComplete => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Complete(decode!(
                 request,
                 quartz_schema::selfreg::FocusCompleteRequest
             )))),
         },
-        SelfregOp::FocusAbandon => Action::Selfreg {
+        Op::FocusAbandon => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Abandon(decode!(
                 request,
                 quartz_schema::selfreg::FocusAbandonRequest
             )))),
         },
-        SelfregOp::FocusReport => Action::Selfreg {
+        Op::FocusReport => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::Report(decode!(
                 request,
                 quartz_schema::selfreg::FocusReportRequest
             )))),
         },
-        SelfregOp::FocusJudgeFail => Action::Selfreg {
+        Op::FocusJudgeFail => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::JudgeFail(decode!(
                 request,
                 quartz_schema::selfreg::FocusJudgeFailRequest
             )))),
         },
-        SelfregOp::FocusJudgeAllow => Action::Selfreg {
+        Op::FocusJudgeAllow => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Focus(focus::WriteRequest::JudgeAllow(decode!(
                 request,
                 quartz_schema::selfreg::FocusJudgeAllowRequest
             )))),
         },
-        SelfregOp::PolicyCreate => Action::Selfreg {
+        Op::PolicyCreate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::Create(decode!(
                 request,
                 quartz_schema::selfreg::PolicyCreateRequest
             )))),
         },
-        SelfregOp::PolicyUpdate => Action::Selfreg {
+        Op::PolicyUpdate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::Update(decode!(
                 request,
                 quartz_schema::selfreg::PolicyUpdateRequest
             )))),
         },
-        SelfregOp::PolicyArchive => Action::Selfreg {
+        Op::PolicyArchive => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::Archive(decode!(
                 request,
                 quartz_schema::selfreg::PolicyArchiveRequest
             )))),
         },
-        SelfregOp::PolicyGroupCreate => Action::Selfreg {
+        Op::PolicyGroupCreate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::GroupCreate(decode!(
                 request,
                 quartz_schema::selfreg::PolicyGroupCreateRequest
             )))),
         },
-        SelfregOp::PolicyGroupRelightMember => Action::Selfreg {
+        Op::PolicyGroupRelightMember => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::GroupRelightMember(
                 decode!(
@@ -565,63 +425,63 @@ fn selfreg(op: SelfregOp, request: Request) -> Action {
                 ),
             ))),
         },
-        SelfregOp::PolicyStrengthen => Action::Selfreg {
+        Op::PolicyStrengthen => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::Strengthen(decode!(
                 request,
                 quartz_schema::selfreg::PolicyStrengthenRequest
             )))),
         },
-        SelfregOp::PolicyFreeze => Action::Selfreg {
+        Op::PolicyFreeze => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::Freeze(decode!(
                 request,
                 quartz_schema::selfreg::PolicyFreezeRequest
             )))),
         },
-        SelfregOp::PolicyUnfreeze => Action::Selfreg {
+        Op::PolicyUnfreeze => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::Unfreeze(decode!(
                 request,
                 quartz_schema::selfreg::PolicyUnfreezeRequest
             )))),
         },
-        SelfregOp::PolicyLight => Action::Selfreg {
+        Op::PolicyLight => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::Light(decode!(
                 request,
                 quartz_schema::selfreg::PolicyLightRequest
             )))),
         },
-        SelfregOp::PolicyExtinguish => Action::Selfreg {
+        Op::PolicyExtinguish => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::Extinguish(decode!(
                 request,
                 quartz_schema::selfreg::PolicyExtinguishRequest
             )))),
         },
-        SelfregOp::PolicySettle => Action::Selfreg {
+        Op::PolicySettle => Action::Selfreg {
             id,
             call: Box::new(IpcCall::Policy(policy::WriteRequest::Settle(decode!(
                 request,
                 quartz_schema::selfreg::PolicySettleRequest
             )))),
         },
-        SelfregOp::FocusPreviewAllow => Action::Selfreg {
+        Op::FocusPreviewAllow => Action::Selfreg {
             id,
             call: Box::new(IpcCall::FocusPreview(decode!(
                 request,
                 quartz_schema::selfreg::FocusPreviewAllowRequest
             ))),
         },
-        SelfregOp::PolicyEvaluate => Action::Selfreg {
+        Op::PolicyEvaluate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::PolicyEvaluate(decode!(
                 request,
                 quartz_schema::selfreg::PolicyEvaluateRequest
             ))),
         },
-        SelfregOp::SignalSourcesCreate => Action::Selfreg {
+        Op::SignalSourcesCreate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::External(signal::Request::Sources(
                 signal::Sources::Create(decode!(
@@ -630,7 +490,7 @@ fn selfreg(op: SelfregOp, request: Request) -> Action {
                 )),
             ))),
         },
-        SelfregOp::SignalSourcesUpdate => Action::Selfreg {
+        Op::SignalSourcesUpdate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::External(signal::Request::Sources(
                 signal::Sources::Update(decode!(
@@ -639,7 +499,7 @@ fn selfreg(op: SelfregOp, request: Request) -> Action {
                 )),
             ))),
         },
-        SelfregOp::SignalSourcesRotate => Action::Selfreg {
+        Op::SignalSourcesRotate => Action::Selfreg {
             id,
             call: Box::new(IpcCall::External(signal::Request::Sources(
                 signal::Sources::Rotate(decode!(
@@ -648,7 +508,7 @@ fn selfreg(op: SelfregOp, request: Request) -> Action {
                 )),
             ))),
         },
-        SelfregOp::SignalSourcesDelete => Action::Selfreg {
+        Op::SignalSourcesDelete => Action::Selfreg {
             id,
             call: Box::new(IpcCall::External(signal::Request::Sources(
                 signal::Sources::Delete(decode!(
@@ -657,12 +517,12 @@ fn selfreg(op: SelfregOp, request: Request) -> Action {
                 )),
             ))),
         },
-        SelfregOp::SignalStart
-        | SelfregOp::SignalReserve
-        | SelfregOp::SignalImmediate
-        | SelfregOp::SignalReport
-        | SelfregOp::SignalPolicyEvidence
-        | SelfregOp::SignalHeartbeat => {
+        Op::SignalStart
+        | Op::SignalReserve
+        | Op::SignalImmediate
+        | Op::SignalReport
+        | Op::SignalPolicyEvidence
+        | Op::SignalHeartbeat => {
             let envelope = match serde_json::from_value(request.body) {
                 Ok(envelope) => envelope,
                 Err(_) => return Action::error(Some(id), ErrorKind::SignalRejected),
@@ -675,39 +535,28 @@ fn selfreg(op: SelfregOp, request: Request) -> Action {
                 })),
             }
         }
-    }
-}
-
-fn settings_tracking_data(op: SettingsTrackingDataOp, request: Request, role: Role) -> Action {
-    use crate::core::app::ports::timed::TimedDeadline;
-    use crate::ipc::TimedCommand;
-    use crate::persistence::{data::DataRequest, dispatch::WriteRequest};
-    use quartz_data::query::read::ReadRequest;
-    use quartz_schema::timed::PrivacyModeSetRequest;
-    let id = request.id;
-    match op {
-        SettingsTrackingDataOp::TrackingPause => {
+        Op::TrackingPause => {
             let request = decode!(request, quartz_schema::timed::TrackingPauseRequest);
             Action::Timed {
                 id,
                 command: TimedCommand::Pause(TimedDeadline::UtcMillis(request.until_utc_ms)),
             }
         }
-        SettingsTrackingDataOp::TrackingResume => {
+        Op::TrackingResume => {
             let _ = decode!(request, quartz_schema::timed::TrackingResumeRequest);
             Action::Timed {
                 id,
                 command: TimedCommand::Resume,
             }
         }
-        SettingsTrackingDataOp::TrackingKeepAlive => {
+        Op::TrackingKeepAlive => {
             let request = decode!(request, quartz_schema::timed::TrackingKeepAliveRequest);
             Action::Timed {
                 id,
                 command: TimedCommand::KeepTiming(TimedDeadline::UtcMillis(request.until_utc_ms)),
             }
         }
-        SettingsTrackingDataOp::PrivacyModeSet => {
+        Op::PrivacyModeSet => {
             let request = decode!(request, quartz_schema::timed::PrivacyModeSetRequest);
             let command = match request {
                 PrivacyModeSetRequest::Enable { until_utc_ms } => {
@@ -717,21 +566,21 @@ fn settings_tracking_data(op: SettingsTrackingDataOp, request: Request, role: Ro
             };
             Action::Timed { id, command }
         }
-        SettingsTrackingDataOp::SettingsGet => {
+        Op::SettingsGet => {
             let _ = decode!(request, quartz_schema::settings::SettingsGetRequest);
             Action::Read {
                 id,
                 request: ReadRequest::SettingsGet,
             }
         }
-        SettingsTrackingDataOp::DataInfo => {
+        Op::DataInfo => {
             let _ = decode!(request, quartz_schema::data::DataInfoRequest);
             Action::Read {
                 id,
                 request: ReadRequest::DataInfo,
             }
         }
-        SettingsTrackingDataOp::SettingsSet => {
+        Op::SettingsSet => {
             let body = decode!(request, body::SettingsBody);
             match body.request(role) {
                 Ok(request) => Action::Write {
@@ -741,71 +590,53 @@ fn settings_tracking_data(op: SettingsTrackingDataOp, request: Request, role: Ro
                 Err(error) => Action::Reply(Action::error_response(Some(id), error)),
             }
         }
-        SettingsTrackingDataOp::DataBackup => {
+        Op::DataBackup => {
             let _ = decode!(request, quartz_schema::data::DataBackupRequest);
             Action::Write {
                 id,
                 request: WriteRequest::Data(DataRequest::Backup),
             }
         }
-        SettingsTrackingDataOp::DataCompact => {
+        Op::DataCompact => {
             let _ = decode!(request, quartz_schema::data::DataCompactRequest);
             Action::Write {
                 id,
                 request: WriteRequest::Data(DataRequest::Compact),
             }
         }
-        SettingsTrackingDataOp::DataDeleteSubject => Action::Write {
+        Op::DataDeleteSubject => Action::Write {
             id,
             request: WriteRequest::Data(DataRequest::DeleteSubject(decode!(
                 request,
                 quartz_schema::data::DataDeleteSubjectRequest
             ))),
         },
-        SettingsTrackingDataOp::DataDeleteRange => Action::Write {
+        Op::DataDeleteRange => Action::Write {
             id,
             request: WriteRequest::Data(DataRequest::DeleteRange(decode!(
                 request,
                 quartz_schema::data::DataDeleteRangeRequest
             ))),
         },
-    }
-}
-
-fn control_browser(
-    op: ControlBrowserOp,
-    request: Request,
-    role: Role,
-    status: &CoreStatusResponse,
-) -> Action {
-    use crate::ipc::{UiCommand, selfreg::IpcCall};
-    use quartz_schema::{
-        browser::BrowserStateRequest,
-        browser_hosts::BrowserHostsStatusRequest,
-        status::{CoreStatusRequest, UiFirstFrameRequest, UiHiddenRequest},
-        topic::Subscribe,
-    };
-    let id = request.id;
-    match op {
-        ControlBrowserOp::AppIcon => {
+        Op::AppIcon => {
             match serde_json::from_value::<quartz_schema::app_icon::AppIconRequest>(request.body) {
                 Ok(request) if request.app_id.0 > 0 => Action::Icon { id, request },
                 _ => Action::error(Some(id), ErrorKind::BadRequest),
             }
         }
-        ControlBrowserOp::CoreStatus => {
+        Op::CoreStatus => {
             if serde_json::from_value::<CoreStatusRequest>(request.body).is_err() {
                 return Action::error(Some(id), ErrorKind::BadRequest);
             }
             Action::Reply(Action::respond::<CoreStatusRequest>(id, status.clone()))
         }
-        ControlBrowserOp::UiHidden => {
+        Op::UiHidden => {
             if serde_json::from_value::<UiHiddenRequest>(request.body).is_err() {
                 return Action::error(Some(id), ErrorKind::BadRequest);
             }
             Action::Hidden { id }
         }
-        ControlBrowserOp::UiOpen => {
+        Op::UiOpen => {
             let body = decode!(request, body::UiOpenBody);
             match body.command() {
                 Ok(Some(activation)) => Action::Selfreg {
@@ -819,11 +650,11 @@ fn control_browser(
                 Err(error) => Action::Reply(Action::error_response(Some(id), error)),
             }
         }
-        ControlBrowserOp::UiFirstFrame => {
+        Op::UiFirstFrame => {
             let _ = decode!(request, UiFirstFrameRequest);
             Action::FirstFrame { id }
         }
-        ControlBrowserOp::Subscribe => {
+        Op::Subscribe => {
             let Ok(subscription) = serde_json::from_value::<Subscribe>(request.body) else {
                 return Action::error(Some(id), ErrorKind::BadRequest);
             };
@@ -836,7 +667,7 @@ fn control_browser(
             }
             Action::Subscribe { id, subscription }
         }
-        ControlBrowserOp::Unsubscribe => {
+        Op::Unsubscribe => {
             let Ok(subscription) =
                 serde_json::from_value::<quartz_schema::topic::Unsubscribe>(request.body)
             else {
@@ -851,18 +682,20 @@ fn control_browser(
             }
             Action::Unsubscribe { id, subscription }
         }
-        ControlBrowserOp::BrowserState => {
+        Op::BrowserState => {
             let Ok(state) = serde_json::from_value::<BrowserStateRequest>(request.body) else {
                 return Action::error(Some(id), ErrorKind::BadRequest);
             };
             Action::BrowserState { id, state }
         }
-        ControlBrowserOp::BrowserHostsStatus => {
+        Op::BrowserHostsStatus => {
             if serde_json::from_value::<BrowserHostsStatusRequest>(request.body).is_err() {
                 return Action::error(Some(id), ErrorKind::BadRequest);
             }
             Action::BrowserHostsStatus { id }
         }
+        Op::Hello => Action::error(Some(id), ErrorKind::BadRequest),
+        Op::Unknown => Action::error(Some(id), ErrorKind::UnknownOp),
     }
 }
 
@@ -870,13 +703,14 @@ fn control_browser(
 mod tests {
     use super::*;
     use quartz_protocol::{RequestId, Response, ResponseOutcome};
+    use strum::VariantArray;
 
     #[test]
     fn every_operation_preserves_invalid_body_error_kinds() {
         let publisher =
             crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("invalid-decode".into()));
         let status = publisher.subscribe();
-        for &op in ALL_OPS {
+        for &op in Op::VARIANTS {
             for role in [Role::Ui, Role::Cli, Role::Browser, Role::External] {
                 let expected = if op == Op::Unknown {
                     ErrorKind::UnknownOp

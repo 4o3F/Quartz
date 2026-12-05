@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use quartz_domain::capture::Timestamp;
-use quartz_protocol::ProtocolError;
 use quartz_schema::{
     Uuid,
     browser::{BrowserKind, BrowserStateRequest},
@@ -51,7 +50,20 @@ impl BrowserInput {
     }
 }
 
-type SendBrowserStateFn = dyn Fn(BrowserStreamRowId, BrowserStreamKey, BrowserStateRequest) -> Result<(), ProtocolError>
+#[derive(Debug, snafu::Snafu)]
+#[snafu(module)]
+pub(crate) enum AdmitBrowserError {
+    #[snafu(display("browser capture queue is busy"))]
+    Busy,
+    #[snafu(display("browser capture receiver disconnected"))]
+    Disconnected,
+    #[snafu(display("could not read browser state clock"))]
+    ReadClock {
+        source: crate::core::sources::ReadClockError,
+    },
+}
+
+type SendBrowserStateFn = dyn Fn(BrowserStreamRowId, BrowserStreamKey, BrowserStateRequest) -> Result<(), AdmitBrowserError>
     + Send
     + Sync;
 type SendBrowserClosedFn = dyn Fn(BrowserStreamRowId, BrowserStreamKey) + Send + Sync;
@@ -78,7 +90,7 @@ impl BrowserCapturePort {
             BrowserStreamRowId,
             BrowserStreamKey,
             BrowserStateRequest,
-        ) -> Result<(), ProtocolError>
+        ) -> Result<(), AdmitBrowserError>
         + Send
         + Sync
         + 'static,
@@ -96,7 +108,7 @@ impl BrowserCapturePort {
         stream_id: BrowserStreamRowId,
         key: BrowserStreamKey,
         state: BrowserStateRequest,
-    ) -> Result<(), ProtocolError> {
+    ) -> Result<(), AdmitBrowserError> {
         (self.state)(stream_id, key, state)
     }
 

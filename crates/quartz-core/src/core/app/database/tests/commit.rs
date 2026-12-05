@@ -10,7 +10,6 @@ use crate::{
     },
 };
 use quartz_data::store::selfreg::{Enablement, test_support::SelfregTestSupport};
-use quartz_protocol::ErrorKind;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -82,8 +81,9 @@ fn settings_notification_precedes_sync_and_failure_skips_hotkeys() {
             result.expect("successful settings notification");
         } else {
             assert_eq!(
-                result.expect_err("notification failure").kind,
-                ErrorKind::Internal
+                serde_json::to_value(result.expect_err("notification failure"))
+                    .expect("error JSON"),
+                serde_json::json!({"code": "internal"})
             );
         }
         assert_eq!(

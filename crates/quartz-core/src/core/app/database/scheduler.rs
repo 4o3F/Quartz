@@ -15,7 +15,7 @@ use crate::{
     },
     persistence::{
         CheckpointCollection, Persistence, PersistenceOutcome, PersistenceResult, PersistenceState,
-        QueueShutdown,
+        QueueShutdown, dispatch::CompleteWriteError,
     },
 };
 use crossbeam_channel::Receiver;
@@ -166,14 +166,12 @@ impl DatabaseLoop {
                         selfreg,
                         &mut database,
                     )?;
-                    result
+                    result.map_err(CompleteWriteError::into_protocol_error)
                 }
                 Err(error) => Err(error),
             }
         } else {
-            Err(quartz_protocol::ProtocolError::new(
-                quartz_protocol::ErrorKind::Busy,
-            ))
+            Err(CompleteWriteError::Busy.into_protocol_error())
         };
         let succeeded = result.is_ok();
         let _ = command.reply.send(result);

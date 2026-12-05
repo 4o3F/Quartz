@@ -388,7 +388,9 @@ impl Connection {
                                     quartz_schema::status::AcceptedBody,
                                 )
                             }
-                            Err(error) => Action::error_response(Some(id), error),
+                            Err(error) => {
+                                Action::error_response(Some(id), error.into_protocol_error())
+                            }
                         },
                     )
                 }

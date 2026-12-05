@@ -30,6 +30,27 @@ pub enum WriteResponse {
     BrowserStreamRegistered(quartz_data::store::BrowserStreamRowId),
     Accepted(quartz_schema::status::AcceptedBody),
 }
+
+#[derive(Debug, snafu::Snafu)]
+#[snafu(module)]
+pub(crate) enum CompleteWriteError {
+    #[snafu(display("database writer is busy"))]
+    Busy,
+    #[snafu(display("could not notify main thread of committed settings"))]
+    NotifySettings {
+        source: crate::persistence::ports::QueueUiError,
+    },
+}
+
+impl CompleteWriteError {
+    pub(crate) fn into_protocol_error(self) -> ProtocolError {
+        ProtocolError::new(match self {
+            Self::Busy => ErrorKind::Busy,
+            Self::NotifySettings { .. } => ErrorKind::Internal,
+        })
+    }
+}
+
 /// Version and stored-fact changes selected before the request is consumed.
 #[derive(Clone, Copy)]
 pub(crate) enum WriteEffects {
@@ -518,6 +539,27 @@ fn settings_patch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn write_completion_errors_preserve_wire_fields() {
+        for (error, expected) in [
+            (
+                CompleteWriteError::Busy,
+                serde_json::json!({"code": "busy"}),
+            ),
+            (
+                CompleteWriteError::NotifySettings {
+                    source: super::super::ports::QueueUiError,
+                },
+                serde_json::json!({"code": "internal"}),
+            ),
+        ] {
+            assert_eq!(
+                serde_json::to_value(error.into_protocol_error()).expect("write error JSON"),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn rule_write_debug_preserves_operation_context_and_redacts_text() {

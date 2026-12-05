@@ -4,10 +4,11 @@ use crate::{
         COMMIT_HEADROOM,
         database::{context::DatabaseContext, error::RunDatabaseLoopError},
     },
-    persistence::dispatch::{WriteChange, WriteCommit, WriteEffects, WriteResponse},
+    persistence::dispatch::{
+        CompleteWriteError, WriteChange, WriteCommit, WriteEffects, WriteResponse,
+    },
 };
 use quartz_domain::capture::CaptureEvent;
-use quartz_protocol::ProtocolError;
 
 pub(in crate::core::app::database) struct CaptureProgress {
     advanced: bool,
@@ -70,7 +71,7 @@ impl SelfregRuntime {
     pub(in crate::core::app::database) fn after_write_notification(
         &mut self,
         commit: WriteCommit,
-        result: &Result<WriteResponse, ProtocolError>,
+        result: &Result<WriteResponse, CompleteWriteError>,
         database: &mut DatabaseContext<'_>,
     ) {
         if let WriteChange::SettingsChanged { hotkeys_changed } = commit.change {

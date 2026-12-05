@@ -23,7 +23,7 @@ mod timed;
 mod workers;
 use crate::core::foreground::ObservedEvent;
 use crate::persistence::PersistenceState;
-use browser_input::{BrowserCapturePort, BrowserInput, BrowserStreamClosed};
+use browser_input::{AdmitBrowserError, BrowserCapturePort, BrowserInput, BrowserStreamClosed};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use quartz_domain::capture::{CaptureEffect, CaptureEvent, CaptureState, RunEndReason, Timestamp};
 pub use runtime::{
@@ -240,19 +240,15 @@ impl CaptureSender {
                 })
             })
     }
-    fn admit_browser(&self, input: BrowserInput) -> Result<(), quartz_protocol::ProtocolError> {
+    fn admit_browser(&self, input: BrowserInput) -> Result<(), AdmitBrowserError> {
         if self.is_stopped() {
-            return Err(quartz_protocol::ProtocolError::new(
-                quartz_protocol::ErrorKind::Busy,
-            ));
+            return Err(AdmitBrowserError::Busy);
         }
         self.sender
             .try_send(Observation::Browser(input))
-            .map_err(|error| {
-                quartz_protocol::ProtocolError::new(match error {
-                    TrySendError::Full(_) => quartz_protocol::ErrorKind::Busy,
-                    TrySendError::Disconnected(_) => quartz_protocol::ErrorKind::Internal,
-                })
+            .map_err(|error| match error {
+                TrySendError::Full(_) => AdmitBrowserError::Busy,
+                TrySendError::Disconnected(_) => AdmitBrowserError::Disconnected,
             })
     }
     pub fn browser_port(
@@ -266,7 +262,7 @@ impl CaptureSender {
             move |stream_id, key, state| {
                 let at = state_clock.read().map_err(|error| {
                     tracing::warn!(%error, "could not sample browser state clock");
-                    quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)
+                    AdmitBrowserError::ReadClock { source: error }
                 })?;
                 state_sender.admit_browser(BrowserInput::State {
                     stream_id,

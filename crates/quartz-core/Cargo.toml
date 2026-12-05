@@ -34,6 +34,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+strum.workspace = true
 quartz-data = { workspace = true, features = ["test-support"] }
 quartz-domain = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }

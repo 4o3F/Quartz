@@ -14,6 +14,58 @@ impl ClockReader for TestClock {
 }
 
 #[test]
+fn browser_admission_reports_queue_lifecycle_and_clock_failures() {
+    use super::browser_input::BrowserStreamKey;
+    use quartz_data::store::BrowserStreamRowId;
+    use quartz_schema::browser::{BrowserFocus, BrowserKind, BrowserStateRequest};
+
+    struct FailingClock;
+    impl ClockReader for FailingClock {
+        fn read(&self) -> Result<Timestamp, ReadClockError> {
+            Err(ReadClockError::Interrupt {
+                source: Box::new(std::io::Error::other("clock unavailable")),
+            })
+        }
+    }
+
+    let (queue, received) = bounded(1);
+    let sender = CaptureSender {
+        life: Default::default(),
+        sender: queue,
+        overloaded: Arc::new(AtomicBool::new(false)),
+    };
+    let port = sender.browser_port(Arc::new(TestClock(Timestamp {
+        utc: UtcInstant::try_from(0).expect("UTC"),
+        mono: MonoInstant::from_millis(0),
+    })));
+    let key = BrowserStreamKey {
+        browser: BrowserKind::Chrome,
+        profile_instance_id: "00000000-0000-4000-8000-000000000001"
+            .parse()
+            .expect("profile UUID"),
+    };
+    let state = BrowserStateRequest {
+        focused: BrowserFocus::Unfocused,
+        window: None,
+        tab: None,
+    };
+    let send = || port.send_state(BrowserStreamRowId::new(1), key.clone(), state.clone());
+    send().expect("first state admitted");
+    assert!(matches!(send(), Err(AdmitBrowserError::Busy)));
+    assert_eq!(received.len(), 1);
+    assert!(!sender.overloaded.load(Ordering::Acquire));
+    drop(received);
+    assert!(matches!(send(), Err(AdmitBrowserError::Disconnected)));
+    sender.stop();
+    assert!(matches!(send(), Err(AdmitBrowserError::Busy)));
+    let failed = sender.browser_port(Arc::new(FailingClock));
+    assert!(matches!(
+        failed.send_state(BrowserStreamRowId::new(1), key, state),
+        Err(AdmitBrowserError::ReadClock { .. })
+    ));
+}
+
+#[test]
 fn resume_notifications_create_only_one_clock_segment() {
     let at = Timestamp {
         utc: UtcInstant::try_from(0).expect("UTC"),

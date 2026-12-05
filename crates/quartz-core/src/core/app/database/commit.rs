@@ -8,7 +8,10 @@ use crate::{
     core::app::{Feedback, MainCommand, ports::UiCommand},
     persistence::{
         PersistenceResult, PersistenceState,
-        dispatch::{PreparedSettings, WriteChange, WriteCommit, WriteEffects, WriteResponse},
+        dispatch::{
+            CompleteWriteError, PreparedSettings, WriteChange, WriteCommit, WriteEffects,
+            WriteResponse,
+        },
     },
 };
 
@@ -17,7 +20,7 @@ pub(super) enum CommitEvent<'commit> {
     VersionsChanged,
     UserWrite {
         commit: WriteCommit,
-        result: &'commit mut Result<WriteResponse, quartz_protocol::ProtocolError>,
+        result: &'commit mut Result<WriteResponse, CompleteWriteError>,
         settings: Option<&'commit PreparedSettings>,
     },
 }
@@ -71,9 +74,7 @@ pub(super) fn dispatch_commit(
                 && let Err(error) = (ports.notify)(UiCommand::SettingsChanged(response.effective))
             {
                 tracing::error!(%error, "could not notify main thread of committed settings");
-                *result = Err(quartz_protocol::ProtocolError::new(
-                    quartz_protocol::ErrorKind::Internal,
-                ));
+                *result = Err(CompleteWriteError::NotifySettings { source: error });
             }
             selfreg.after_write_notification(commit, result, database);
         }
