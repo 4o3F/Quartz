@@ -1,5 +1,7 @@
 //! State owned by the Settings page, including its input entities and dialogs.
 
+use crate::app::shell::coordination::{ShellSignal, ShellSignalOutcome};
+
 use crate::app::widgets::Widgets;
 use gpui_kit::{
     Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -43,6 +45,37 @@ pub(crate) struct SettingsScreen {
     pub(super) selfreg_inputs: SelfregInputs,
     pub(super) settings_selects: SyncedInput<SettingsSelects>,
     pub(super) settings_calendar: Option<SettingsCalendar>,
+}
+
+impl SettingsScreen {
+    pub(in crate::app::shell) fn on_shell_signal(
+        &mut self,
+        signal: &ShellSignal<'_>,
+        cx: &mut Context<Self>,
+    ) -> ShellSignalOutcome {
+        match signal {
+            ShellSignal::Connected { .. } => self.connect(cx),
+            ShellSignal::StateChanged {
+                snapshot,
+                previous_today,
+            } => {
+                self.observe_recording_snapshot(
+                    snapshot,
+                    *previous_today != snapshot.logical_date,
+                    cx,
+                );
+            }
+            ShellSignal::SelfregSnapshot(snapshot) => {
+                self.observe_selfreg_snapshot(snapshot);
+                cx.notify();
+            }
+            ShellSignal::SelfregInstanceChanged => self.reset_selfreg_instance(cx),
+            ShellSignal::Hiding => self.prepare_hide(cx),
+            ShellSignal::Shown => self.activate(cx),
+            _ => {}
+        }
+        ShellSignalOutcome::None
+    }
 }
 
 impl SettingsScreen {
@@ -271,7 +304,7 @@ impl SettingsScreen {
     pub(in crate::app::shell) fn source_version(&self) -> wire::selfreg::SelfregVersion {
         self.selfreg_settings.source_version
     }
-    pub(in crate::app::shell) fn reset_selfreg_instance(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reset_selfreg_instance(&mut self, cx: &mut Context<Self>) {
         self.reset_selfreg_instance_state();
         cx.notify();
     }
@@ -346,10 +379,10 @@ impl Render for SettingsScreen {
 }
 
 impl SettingsScreen {
-    pub(in crate::app::shell) fn connect(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn connect(&mut self, cx: &mut Context<Self>) {
         self.load_selfreg_settings(cx);
     }
-    pub(in crate::app::shell) fn observe_recording_snapshot(
+    pub(super) fn observe_recording_snapshot(
         &mut self,
         snapshot: &quartz_schema::state::StateSnapshot,
         date_changed: bool,
@@ -365,7 +398,7 @@ impl SettingsScreen {
         }
         cx.notify();
     }
-    pub(in crate::app::shell) fn prepare_hide(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn prepare_hide(&mut self, cx: &mut Context<Self>) {
         self.selfreg_settings.close_dialog();
         self.settings_calendar = None;
         cx.notify();

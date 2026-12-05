@@ -1,5 +1,7 @@
 //! Week page entity, including query state, focus and local rendering.
 
+use crate::app::shell::coordination::{ShellSignal, ShellSignalOutcome};
+
 #[cfg(feature = "preview")]
 use gpui_kit::ScrollHandle;
 
@@ -25,6 +27,25 @@ pub(crate) struct WeekScreen {
     focus: FocusHandle,
     #[cfg(feature = "preview")]
     pub(super) preview_scroll: Option<ScrollHandle>,
+}
+
+impl WeekScreen {
+    pub(in crate::app::shell) fn on_shell_signal(
+        &mut self,
+        signal: &ShellSignal<'_>,
+        cx: &mut Context<Self>,
+    ) -> ShellSignalOutcome {
+        match signal {
+            ShellSignal::DayChanged(date) => self.on_day_changed(*date, cx),
+            ShellSignal::StateChanged { previous_today, .. } => {
+                self.on_snapshot_changed(*previous_today, cx)
+            }
+            ShellSignal::RulesMutated => self.on_rules_mutated(cx),
+            ShellSignal::Shown => self.activate(cx),
+            _ => {}
+        }
+        ShellSignalOutcome::None
+    }
 }
 
 impl WeekScreen {

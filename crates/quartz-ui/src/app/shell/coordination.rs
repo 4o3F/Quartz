@@ -10,13 +10,65 @@ use gpui_kit::Context;
 use quartz_schema::state::StateSnapshot;
 use quartz_schema::{self as wire, topic::LocalDate};
 
+#[derive(Debug)]
+pub(super) enum ShellSignal<'a> {
+    DayChanged(LocalDate),
+    Connected {
+        link: &'a Link,
+        snapshot: &'a StateSnapshot,
+    },
+    StateChanged {
+        snapshot: &'a StateSnapshot,
+        previous_today: LocalDate,
+    },
+    Hiding,
+    Shown,
+    RulesMutated,
+    SelfregSnapshot(&'a wire::selfreg::SelfregSnapshot),
+    SelfregChanged,
+    SelfregConflict,
+    SelfregInstanceChanged,
+    SelfregRefreshed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ShellSignalOutcome {
+    None,
+    SelfregInstanceChanged,
+}
+
 impl AppShell {
+    fn signal_page(
+        &mut self,
+        page: Page,
+        signal: &ShellSignal<'_>,
+        cx: &mut Context<Self>,
+    ) -> ShellSignalOutcome {
+        match page {
+            Page::Today => self
+                .today_page()
+                .update(cx, |page, cx| page.on_shell_signal(signal, cx)),
+            Page::Week => self
+                .week_screen
+                .update(cx, |page, cx| page.on_shell_signal(signal, cx)),
+            Page::Rules => self
+                .rules_page()
+                .update(cx, |page, cx| page.on_shell_signal(signal, cx)),
+            Page::SelfReg => self
+                .selfreg_page()
+                .update(cx, |page, cx| page.on_shell_signal(signal, cx)),
+            Page::Settings => self
+                .settings_screen
+                .update(cx, |page, cx| page.on_shell_signal(signal, cx)),
+        }
+    }
+
     pub(crate) fn day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {
-        self.today_page()
-            .update(cx, |page, cx| page.on_annotations_day_changed(date, cx));
-        self.on_week_day_changed(date, cx);
-        self.rules_page()
-            .update(cx, |page, cx| page.on_day_changed(date, cx));
+        let signal = ShellSignal::DayChanged(date);
+        self.signal_page(Page::Today, &signal, cx);
+        self.refresh_shell_context(cx);
+        self.signal_page(Page::Week, &signal, cx);
+        self.signal_page(Page::Rules, &signal, cx);
         if matches!(self.page(cx), Page::Today | Page::Week) {
             cx.notify();
         }
@@ -33,39 +85,30 @@ impl AppShell {
         if self.selfreg_enabled(cx).is_some() {
             self.set_selfreg_enabled(Some(snapshot.enabled), cx);
         }
-        self.settings_screen.update(cx, |page, cx| {
-            page.observe_selfreg_snapshot(&snapshot);
-            cx.notify();
-        });
+        let signal = ShellSignal::SelfregSnapshot(&snapshot);
+        self.signal_page(Page::Settings, &signal, cx);
         if !snapshot.enabled && self.side_panel(cx) == Some(SidePanel::SignalSourceCreate) {
             self.set_side_panel(None, cx);
         }
-        self.selfreg_page().update(cx, |page, cx| {
-            page.apply_snapshot(snapshot);
-            cx.notify();
-        });
+        self.signal_page(Page::SelfReg, &signal, cx);
         self.on_selfreg_snapshot(cx);
         cx.notify();
     }
 
     pub(crate) fn selfreg_conflict(&mut self, cx: &mut Context<Self>) {
         if self.page(cx) == Page::SelfReg {
-            self.selfreg_page().update(cx, |page, cx| {
-                page.version_conflict();
-                cx.notify();
-            });
+            self.signal_page(Page::SelfReg, &ShellSignal::SelfregConflict, cx);
         }
         self.load_selfreg_data(cx);
         if self.page(cx) == Page::SelfReg {
-            self.open_selfreg_page(cx);
+            self.show_page(Page::SelfReg, cx);
         }
         cx.notify();
     }
 
     pub(in crate::app::shell) fn on_rules_mutated(&mut self, cx: &mut Context<Self>) {
         self.refresh_shell_context(cx);
-        self.rules_page()
-            .update(cx, |page, cx| page.refresh_unclassified_after_rules(cx));
+        self.signal_page(Page::Rules, &ShellSignal::RulesMutated, cx);
         self.on_week_rules_mutated(cx);
     }
     pub(crate) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
@@ -74,18 +117,15 @@ impl AppShell {
             cx.notify();
         });
         self.update_snapshot(snapshot.clone(), cx);
-        self.today_page()
-            .update(cx, |page, cx| page.connect(link, snapshot, cx));
+        let signal = ShellSignal::Connected {
+            link: &link,
+            snapshot: &snapshot,
+        };
+        self.signal_page(Page::Today, &signal, cx);
         self.refresh_shell_context(cx);
-        self.settings_screen.update(cx, |page, cx| {
-            page.connect(cx);
-        });
+        self.signal_page(Page::Settings, &signal, cx);
         match self.page(cx) {
-            Page::Rules => self.open_rules_page(cx),
-            Page::Week => self.open_week_page(cx),
-            Page::Settings => self
-                .settings_screen
-                .update(cx, |page, cx| page.activate(cx)),
+            page @ (Page::Rules | Page::Week | Page::Settings) => self.show_page(page, cx),
             Page::Today | Page::SelfReg => {}
         }
         cx.notify();
@@ -99,26 +139,28 @@ impl AppShell {
     ) {
         self.set_formatter(formatter, cx);
         let previous_today = self.current_logical_today(cx);
-        let new_today = snapshot.logical_date;
-        self.settings_screen.update(cx, |page, cx| {
-            page.observe_recording_snapshot(&snapshot, previous_today != new_today, cx);
-        });
+        let signal = ShellSignal::StateChanged {
+            snapshot: &snapshot,
+            previous_today,
+        };
+        // Settings observes the date transition before the shared snapshot is replaced.
+        self.signal_page(Page::Settings, &signal, cx);
         self.update_snapshot(snapshot.clone(), cx);
-        self.today_page()
-            .update(cx, |page, cx| page.state_changed(snapshot, cx));
-        self.on_week_snapshot_changed(previous_today, cx);
+        self.signal_page(Page::Today, &signal, cx);
+        self.refresh_shell_context(cx);
+        self.signal_page(Page::Week, &signal, cx);
         cx.notify();
     }
 
     pub(crate) fn prepare_hide(&mut self, cx: &mut Context<Self>) {
-        self.close_policy_panel(cx);
-        self.settings_screen.update(cx, |page, cx| {
-            page.prepare_hide(cx);
-        });
-        self.rules_page().update(cx, |page, _| {
-            page.prepare_hide();
-        });
-        self.today_page().update(cx, |page, _| page.prepare_hide());
+        // Clear the policy panel before Settings, Rules and Today drop their pending work.
+        self.signal_page(Page::SelfReg, &ShellSignal::Hiding, cx);
+        if self.side_panel(cx) == Some(SidePanel::PolicySettle) {
+            self.set_side_panel(None, cx);
+        }
+        for page in [Page::Settings, Page::Rules, Page::Today] {
+            self.signal_page(page, &ShellSignal::Hiding, cx);
+        }
         if matches!(
             self.side_panel(cx),
             Some(SidePanel::Details | SidePanel::SignalSourceCreate)
@@ -128,26 +170,29 @@ impl AppShell {
     }
 
     pub(crate) fn on_shown(&mut self, cx: &mut Context<Self>) {
-        match self.page(cx) {
-            Page::Today => self.today_page().update(cx, |page, cx| page.on_shown(cx)),
-            Page::Week => self.open_week_page(cx),
-            Page::Rules => self.open_rules_page(cx),
-            Page::SelfReg => self.open_selfreg_page(cx),
-            Page::Settings => self
-                .settings_screen
-                .update(cx, |page, cx| page.activate(cx)),
-        }
+        self.show_page(self.page(cx), cx);
         cx.notify();
+    }
+
+    fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if matches!(page, Page::Week | Page::Rules | Page::SelfReg) {
+            self.refresh_shell_context(cx);
+        }
+        self.signal_page(page, &ShellSignal::Shown, cx);
+    }
+
+    fn on_week_rules_mutated(&mut self, cx: &mut Context<Self>) {
+        self.refresh_shell_context(cx);
+        self.signal_page(Page::Week, &ShellSignal::RulesMutated, cx);
     }
 
     pub(in crate::app::shell) fn on_selfreg_snapshot(&mut self, cx: &mut Context<Self>) {
         self.refresh_shell_context(cx);
-        let changed = self
-            .selfreg_page()
-            .update(cx, |page, cx| page.reconcile_enabled_state(cx));
+        // Panel cleanup and source reloads run between instance reconciliation and review refresh.
+        let changed = self.signal_page(Page::SelfReg, &ShellSignal::SelfregChanged, cx)
+            == ShellSignalOutcome::SelfregInstanceChanged;
         if changed {
-            self.settings_screen
-                .update(cx, |page, cx| page.reset_selfreg_instance(cx));
+            self.signal_page(Page::Settings, &ShellSignal::SelfregInstanceChanged, cx);
             if matches!(
                 self.side_panel(cx),
                 Some(SidePanel::Adjudication | SidePanel::PolicySettle)
@@ -182,11 +227,7 @@ impl AppShell {
         {
             self.load_selfreg_data(cx);
         }
-        self.selfreg_page().update(cx, |page, cx| {
-            page.finish_review_target();
-            page.refresh_snapshot(cx);
-            cx.notify();
-        });
+        self.signal_page(Page::SelfReg, &ShellSignal::SelfregRefreshed, cx);
     }
 
     pub(super) fn open_adjudication(&mut self, target: Target, cx: &mut Context<Self>) {

@@ -108,14 +108,6 @@ impl AppShell {
         &self.rules_layers.page
     }
 
-    pub(in crate::app::shell) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
-        self.refresh_shell_context(cx);
-        self.rules_page().update(cx, |page, cx| {
-            page.activate(cx);
-            cx.notify();
-        });
-    }
-
     pub(in crate::app::shell) fn ensure_rules_categories(&mut self, cx: &mut Context<Self>) {
         self.refresh_shell_context(cx);
         self.categories

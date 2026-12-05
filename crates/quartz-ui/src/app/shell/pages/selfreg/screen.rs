@@ -52,10 +52,7 @@ impl SelfRegScreen {
         !self.selfreg.busy()
     }
 
-    pub(in crate::app::shell) fn reconcile_enabled_state(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub(super) fn reconcile_enabled_state(&mut self, cx: &mut Context<Self>) -> bool {
         let changed = self.sync_selfreg_instance();
         if !self.selfreg_visible(cx) {
             self.selfreg.disable();
@@ -339,7 +336,7 @@ impl SelfRegScreen {
 }
 
 impl SelfRegScreen {
-    pub(in crate::app::shell) fn refresh_snapshot(&mut self, cx: &mut gpui_kit::Context<Self>) {
+    pub(super) fn refresh_snapshot(&mut self, cx: &mut gpui_kit::Context<Self>) {
         let effect = self
             .selfreg
             .refresh_snapshot(crate::app::shell::pages::selfreg::view::now());
@@ -560,14 +557,11 @@ impl SelfRegScreen {
             old.instance_id == snapshot.instance_id && old.version > snapshot.version
         })
     }
-    pub(in crate::app::shell) fn apply_snapshot(
-        &mut self,
-        snapshot: wire::selfreg::SelfregSnapshot,
-    ) {
+    pub(super) fn apply_snapshot(&mut self, snapshot: wire::selfreg::SelfregSnapshot) {
         self.observe_toast_feedback(snapshot.toast_feedback);
         self.selfreg.apply_snapshot(snapshot);
     }
-    pub(in crate::app::shell) fn version_conflict(&mut self) {
+    pub(super) fn version_conflict(&mut self) {
         self.selfreg.version_conflict();
     }
 }

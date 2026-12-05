@@ -1,5 +1,7 @@
 //! Rules page entity, with its own focus, inputs, tasks and rendering.
 
+use crate::app::shell::coordination::{ShellSignal, ShellSignalOutcome};
+
 #[cfg(feature = "preview")]
 use gpui_kit::ScrollHandle;
 use gpui_kit::{
@@ -32,6 +34,26 @@ pub(crate) struct RulesScreen {
     pub(super) focus: FocusHandle,
     #[cfg(feature = "preview")]
     pub(super) preview_scroll: Option<ScrollHandle>,
+}
+
+impl RulesScreen {
+    pub(in crate::app::shell) fn on_shell_signal(
+        &mut self,
+        signal: &ShellSignal<'_>,
+        cx: &mut Context<Self>,
+    ) -> ShellSignalOutcome {
+        match signal {
+            ShellSignal::DayChanged(date) => self.on_day_changed(*date, cx),
+            ShellSignal::RulesMutated => self.refresh_unclassified_after_rules(cx),
+            ShellSignal::Hiding => self.prepare_hide(),
+            ShellSignal::Shown => {
+                self.activate(cx);
+                cx.notify();
+            }
+            _ => {}
+        }
+        ShellSignalOutcome::None
+    }
 }
 
 impl RulesScreen {
@@ -138,7 +160,7 @@ impl RulesScreen {
         self.open_unclassified_tab(cx);
         cx.notify();
     }
-    pub(in crate::app::shell) fn prepare_hide(&mut self) {
+    pub(super) fn prepare_hide(&mut self) {
         self.state.rule_editor.cancel_validation();
         self.state.rule_import.cancel_validation();
         self.state.unclassified_query_task = None;

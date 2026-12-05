@@ -7,6 +7,8 @@ const KEYBOARD_MENU_OFFSET_X: f32 = 24.;
 /// Vertical anchor when opening the classify menu via keyboard `C`.
 const KEYBOARD_MENU_OFFSET_Y: f32 = 220.;
 
+use crate::app::shell::coordination::{ShellSignal, ShellSignalOutcome};
+
 use super::{
     annotation_editor::generate_annotation_id,
     timeline::{TimelineDragMode, TimelineEffect, TimelineInput},
@@ -64,6 +66,28 @@ pub(crate) struct TodayScreen {
     pub(super) panel_focus: FocusHandle,
     categories: Entity<CategoryStore>,
     pub(super) app_icons: Entity<crate::app::shell::app_icons::AppIcons>,
+}
+
+impl TodayScreen {
+    pub(in crate::app::shell) fn on_shell_signal(
+        &mut self,
+        signal: &ShellSignal<'_>,
+        cx: &mut Context<Self>,
+    ) -> ShellSignalOutcome {
+        match signal {
+            ShellSignal::DayChanged(date) => self.on_annotations_day_changed(*date, cx),
+            ShellSignal::Connected { link, snapshot } => {
+                self.connect((*link).clone(), (*snapshot).clone(), cx)
+            }
+            ShellSignal::StateChanged { snapshot, .. } => {
+                self.state_changed((*snapshot).clone(), cx)
+            }
+            ShellSignal::Hiding => self.prepare_hide(),
+            ShellSignal::Shown => self.on_shown(cx),
+            _ => {}
+        }
+        ShellSignalOutcome::None
+    }
 }
 
 impl TodayScreen {
@@ -599,11 +623,7 @@ impl TodayScreen {
         self.run_annotation_editor_effect(effect, cx);
     }
 
-    pub(in crate::app::shell) fn on_annotations_day_changed(
-        &mut self,
-        date: LocalDate,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn on_annotations_day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {
         let effect = self
             .state
             .annotations

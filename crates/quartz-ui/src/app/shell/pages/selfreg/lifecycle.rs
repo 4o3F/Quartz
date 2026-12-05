@@ -1,8 +1,51 @@
-//! SelfReg navigation guards and shell-level Escape priority.
+//! SelfReg shell signals, navigation guards and shell-level Escape priority.
+use super::SelfRegScreen;
+use crate::app::shell::coordination::{ShellSignal, ShellSignalOutcome};
+use gpui_kit::Context;
+
 use crate::app::shell::{
     Page,
     page_lifecycle::{LeaveDecision, LeaveOutcome},
 };
+
+impl SelfRegScreen {
+    pub(in crate::app::shell) fn on_shell_signal(
+        &mut self,
+        signal: &ShellSignal<'_>,
+        cx: &mut Context<Self>,
+    ) -> ShellSignalOutcome {
+        match signal {
+            ShellSignal::SelfregSnapshot(snapshot) => {
+                self.apply_snapshot((*snapshot).clone());
+                cx.notify();
+            }
+            ShellSignal::SelfregChanged => {
+                if self.reconcile_enabled_state(cx) {
+                    return ShellSignalOutcome::SelfregInstanceChanged;
+                }
+            }
+            ShellSignal::SelfregConflict => {
+                self.version_conflict();
+                cx.notify();
+            }
+            ShellSignal::SelfregRefreshed => {
+                self.finish_review_target();
+                self.refresh_snapshot(cx);
+                cx.notify();
+            }
+            ShellSignal::Hiding => {
+                self.close_policy_state();
+                cx.notify();
+            }
+            ShellSignal::Shown => {
+                self.open_selfreg_page(cx);
+                cx.notify();
+            }
+            _ => {}
+        }
+        ShellSignalOutcome::None
+    }
+}
 
 /// A busy self-regulation write blocks navigation; a dirty form blocks leaving its page.
 pub(super) fn leave_outcome(

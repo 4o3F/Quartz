@@ -94,24 +94,6 @@ impl AppShell {
         &self.selfreg_layers.page
     }
 
-    pub(in crate::app::shell) fn open_selfreg_page(&mut self, cx: &mut Context<Self>) {
-        self.refresh_shell_context(cx);
-        self.selfreg_page().update(cx, |page, cx| {
-            page.open_selfreg_page(cx);
-            cx.notify();
-        });
-    }
-
-    pub(in crate::app::shell) fn close_policy_panel(&mut self, cx: &mut Context<Self>) {
-        self.selfreg_page().update(cx, |page, cx| {
-            page.close_policy_state();
-            cx.notify();
-        });
-        if self.side_panel(cx) == Some(SidePanel::PolicySettle) {
-            self.set_side_panel(None, cx);
-        }
-    }
-
     pub(in crate::app::shell) fn close_selfreg_panel_for(
         &mut self,
         next: Option<SidePanel>,

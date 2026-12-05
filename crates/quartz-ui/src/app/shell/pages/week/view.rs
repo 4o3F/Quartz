@@ -98,11 +98,7 @@ impl WeekScreen {
         cx.notify();
     }
 
-    pub(in crate::app::shell) fn on_day_changed(
-        &mut self,
-        date: LocalDate,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn on_day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {
         let shell_today = self.context.env.read(cx).today;
 
         let effect = self
@@ -112,7 +108,7 @@ impl WeekScreen {
         cx.notify();
     }
 
-    pub(in crate::app::shell) fn on_rules_mutated(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn on_rules_mutated(&mut self, cx: &mut Context<Self>) {
         let shell_today = self.context.env.read(cx).today;
 
         let effect = self.week.on_rules_mutated(shell_today, self.visibility(cx));
@@ -120,7 +116,7 @@ impl WeekScreen {
         cx.notify();
     }
 
-    pub(in crate::app::shell) fn on_snapshot_changed(
+    pub(super) fn on_snapshot_changed(
         &mut self,
         previous_today: LocalDate,
         cx: &mut Context<Self>,

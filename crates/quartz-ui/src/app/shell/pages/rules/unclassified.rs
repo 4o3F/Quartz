@@ -123,11 +123,7 @@ impl RulesScreen {
         cx.notify();
     }
 
-    pub(in crate::app::shell) fn on_day_changed(
-        &mut self,
-        date: LocalDate,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn on_day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {
         let shell_page = self.context.nav.read(cx).page;
         let shell_today = self.context.env.read(cx).today;
 
@@ -147,10 +143,7 @@ impl RulesScreen {
         cx.emit(RulesEvent::Mutated);
     }
 
-    pub(in crate::app::shell) fn refresh_unclassified_after_rules(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn refresh_unclassified_after_rules(&mut self, cx: &mut Context<Self>) {
         let shell_page = self.context.nav.read(cx).page;
 
         self.state.unclassified.mark_stale();

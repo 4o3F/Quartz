@@ -45,7 +45,7 @@ pub(in crate::app::shell) struct SelfregInputs {
     data_generation: u64,
 }
 impl SettingsScreen {
-    pub(in crate::app::shell) fn observe_selfreg_snapshot(
+    pub(in crate::app::shell::pages::settings) fn observe_selfreg_snapshot(
         &mut self,
         snapshot: &wire::selfreg::SelfregSnapshot,
     ) {

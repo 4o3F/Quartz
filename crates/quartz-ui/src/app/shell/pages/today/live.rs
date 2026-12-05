@@ -89,7 +89,7 @@ impl TodayScreen {
             local,
         )
     }
-    pub(crate) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
+    pub(super) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
         self.app_icons
             .update(cx, |icons, _| icons.link = Some(link.clone()));
         self.state.reset_navigation();
@@ -110,7 +110,7 @@ impl TodayScreen {
         });
         cx.notify();
     }
-    pub(crate) fn state_changed(&mut self, snapshot: StateSnapshot, cx: &mut Context<Self>) {
+    pub(super) fn state_changed(&mut self, snapshot: StateSnapshot, cx: &mut Context<Self>) {
         let follow = self.live.as_ref().is_some_and(|live| {
             (self.state.day.date() == live.snapshot.logical_date
                 && snapshot.logical_date != live.snapshot.logical_date)
@@ -151,7 +151,7 @@ impl TodayScreen {
     /// Cancels UI-only timers, drops in-flight tasks, and clears cached day-request state before
     /// hiding the resident window so nothing polls or renders while hidden and re-showing reloads
     /// fresh data.
-    pub(crate) fn prepare_hide(&mut self) {
+    pub(super) fn prepare_hide(&mut self) {
         self.state.reset_navigation();
         self.state.timeline.clear_selected_range();
         self.state.details = None;
@@ -170,7 +170,7 @@ impl TodayScreen {
         }
     }
     /// Reloads the active page after a hidden resident window becomes visible again.
-    pub(crate) fn on_shown(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn on_shown(&mut self, cx: &mut Context<Self>) {
         let shell_panel = self.context.nav.read(cx).panel;
 
         if matches!(self.state.day.source(), DaySource::Live(_))
