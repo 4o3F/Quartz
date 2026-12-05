@@ -7,7 +7,7 @@ use super::{
     object_id, preview_dependencies, read, redaction, request, save_objects, save_receipt,
     suspect_event_id, suspect_target, task_windows, touch_external_source, update_external_source,
 };
-use crate::store::enums::ProtocolEventKind;
+use crate::store::enums::{ProtocolEventKind, SqlCode};
 use crate::store::schema::protocol_events;
 use diesel::{
     ExpressionMethods, NullableExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl,
@@ -265,7 +265,7 @@ impl SelfregTx<'_> {
         let start = protocol_events::table
             .filter(protocol_events::object_id.eq(object.0))
             .filter(protocol_events::request_uuid.eq(session.as_str()))
-            .filter(protocol_events::kind.eq(ProtocolEventKind::SessionStarted))
+            .filter(protocol_events::kind.eq(SqlCode(ProtocolEventKind::SessionStarted)))
             .select(protocol_events::id.assume_not_null())
             .first::<i64>(connection)
             .optional()?;
@@ -275,7 +275,7 @@ impl SelfregTx<'_> {
         let report = protocol_events::table
             .filter(protocol_events::object_id.eq(object.0))
             .filter(protocol_events::id.gt(start))
-            .filter(protocol_events::kind.eq(ProtocolEventKind::ViolationSuspected))
+            .filter(protocol_events::kind.eq(SqlCode(ProtocolEventKind::ViolationSuspected)))
             .order(protocol_events::id.desc())
             .select(protocol_events::request_uuid)
             .first::<String>(connection)

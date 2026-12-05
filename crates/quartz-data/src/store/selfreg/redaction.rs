@@ -3,7 +3,7 @@ use super::{
     load_events, object_id, save_receipt,
 };
 use crate::store::{
-    enums::{ProtocolEventKind, ProtocolObjectKind},
+    enums::{ProtocolEventKind, ProtocolObjectKind, SqlCode},
     rows::{ProtocolEventsRow, ProtocolObjectsRow, ProtocolRequestsRow},
     schema::{
         availability_intervals, intervals, protocol_events, protocol_objects, protocol_requests,
@@ -31,7 +31,7 @@ pub(crate) fn delete_range(
     let rows = protocol_events::table
         .filter(protocol_events::at_utc_ms.ge(range.start))
         .filter(protocol_events::at_utc_ms.lt(range.end))
-        .filter(protocol_events::kind.ne(ProtocolEventKind::HistoryRedacted))
+        .filter(protocol_events::kind.ne(SqlCode(ProtocolEventKind::HistoryRedacted)))
         .select(ProtocolEventsRow::as_select())
         .load::<ProtocolEventsRow>(connection)?;
 
@@ -90,7 +90,7 @@ pub(crate) fn delete_range(
         protocol_events::table
             .filter(protocol_events::at_utc_ms.ge(range.start))
             .filter(protocol_events::at_utc_ms.lt(range.end))
-            .filter(protocol_events::kind.ne(ProtocolEventKind::HistoryRedacted)),
+            .filter(protocol_events::kind.ne(SqlCode(ProtocolEventKind::HistoryRedacted))),
     )
     .execute(connection)?;
     let at = now.get().as_millisecond();
@@ -170,7 +170,7 @@ pub(crate) fn ranges(
     connection: &mut SqliteConnection,
 ) -> Result<impl Iterator<Item = Result<QueryRange, Error>>, Error> {
     let rows = protocol_events::table
-        .filter(protocol_events::kind.eq(ProtocolEventKind::HistoryRedacted))
+        .filter(protocol_events::kind.eq(SqlCode(ProtocolEventKind::HistoryRedacted)))
         .select(protocol_events::payload)
         .load::<String>(connection)?;
     Ok(rows.into_iter().filter_map(|row| {

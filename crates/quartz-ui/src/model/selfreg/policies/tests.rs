@@ -54,7 +54,7 @@ fn policy_history_uses_the_latest_result_for_each_day() {
 }
 #[test]
 fn policies_history_reads_activation_and_results_from_wire_fixture() {
-    use wire::selfreg::{PolicyCheckResult, SelfregEventKind};
+    use wire::selfreg::{PolicyCheckResult, ProtocolEventKind};
     let history: wire::selfreg::SelfregHistoryResponse = serde_json::from_str(include_str!(
         "../../../../../quartz-protocol/tests/fixtures/selfreg-history.json"
     ))
@@ -62,18 +62,19 @@ fn policies_history_reads_activation_and_results_from_wire_fixture() {
     for event in history.events {
         let kind = event.payload.kind();
         let expected_result = match kind {
-            SelfregEventKind::PolicyStrengthReset | SelfregEventKind::PolicyGroupMemberFailed => {
+            Some(ProtocolEventKind::PolicyStrengthReset)
+            | Some(ProtocolEventKind::PolicyGroupMemberFailed) => {
                 Some(PolicyCheckResult::Unsatisfied)
             }
-            SelfregEventKind::PolicySettled => Some(event.payload.policy_result()),
-            SelfregEventKind::SettlementDeferred => Some(PolicyCheckResult::Unknown),
+            Some(ProtocolEventKind::PolicySettled) => Some(event.payload.policy_result()),
+            Some(ProtocolEventKind::SettlementDeferred) => Some(PolicyCheckResult::Unknown),
             _ => None,
         };
         let activation = matches!(
             kind,
-            SelfregEventKind::PolicyLit
-                | SelfregEventKind::PolicyGroupCreated
-                | SelfregEventKind::PolicyGroupMemberRelit
+            Some(ProtocolEventKind::PolicyLit)
+                | Some(ProtocolEventKind::PolicyGroupCreated)
+                | Some(ProtocolEventKind::PolicyGroupMemberRelit)
         );
         let object = event.object.clone();
         let date = event.logical_day.date;

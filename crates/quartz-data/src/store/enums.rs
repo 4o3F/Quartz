@@ -17,7 +17,7 @@ use diesel::{
 pub use quartz_types::{
     AnnotationKind, AnnotationLabelPreset, AvailabilityEndReason, AvailabilityReason, CaptureLevel,
     CategoryTendency, ClockEndReason, GapReason, IdleException, IntervalEndReason,
-    NoForegroundReason, PrivacyMode, RunEndReason, TimedPolicyKind, TitleStatus,
+    NoForegroundReason, PrivacyMode, ProtocolEventKind, RunEndReason, TimedPolicyKind, TitleStatus,
 };
 
 use num_enum::{IntoPrimitive, TryFromPrimitive};
@@ -281,46 +281,6 @@ impl EnumColumn for ProtocolObjectKind {
     const COLUMN: StoredEnumName = StoredEnumName::ProtocolObjectsKind;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Integer)]
-#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-#[repr(i32)]
-pub(super) enum ProtocolEventKind {
-    ChainCreated = 1,
-    ChainUpdated = 2,
-    ChainArchived = 3,
-    ReservationCreated = 4,
-    ReservationUpdated = 5,
-    ReservationArchived = 6,
-    SessionStarted = 7,
-    SessionCompleted = 8,
-    SessionAbandoned = 9,
-    ReservationMade = 10,
-    ReservationAdvanced = 11,
-    ReservationFulfilled = 12,
-    ReservationExpired = 13,
-    ViolationSuspected = 14,
-    JudgedFail = 15,
-    JudgedAllow = 16,
-    ChainReset = 17,
-    PolicyCreated = 18,
-    PolicyUpdated = 19,
-    PolicyLit = 20,
-    PoliciesExtinguished = 21,
-    EvidenceRecorded = 22,
-    SettlementDeferred = 23,
-    PolicySettled = 24,
-    HistoryRedacted = 25,
-    PolicyStrengthened = 26,
-    PolicyFrozen = 27,
-    PolicyUnfrozen = 28,
-    PolicyStrengthReset = 29,
-    PolicyGroupCreated = 30,
-    PolicyGroupMemberFailed = 31,
-    PolicyGroupMemberRelit = 32,
-}
-
 impl EnumColumn for ProtocolEventKind {
     const COLUMN: StoredEnumName = StoredEnumName::ProtocolEventsKind;
 }
@@ -343,7 +303,7 @@ impl EnumColumn for ProtocolEventSource {
     const COLUMN: StoredEnumName = StoredEnumName::ProtocolEventsSource;
 }
 
-impl_integer_sql!(ProtocolObjectKind, ProtocolEventKind, ProtocolEventSource);
+impl_integer_sql!(ProtocolObjectKind, ProtocolEventSource);
 
 /// Diesel adapter for the stable integer code of a leaf value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
@@ -426,4 +386,4 @@ impl EnumColumn for TimedPolicyKind {
 }
 
 pub(super) use quartz_types::{RuleKind as RuleSetKind, RuleSetSource};
-shared_sql_conversions!(RuleSetKind, RuleSetSource);
+shared_sql_conversions!(RuleSetKind, RuleSetSource, ProtocolEventKind);

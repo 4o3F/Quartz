@@ -1,48 +1,8 @@
 //! Typed access to fields read by clients from stored event payloads.
 
 use super::PolicyCheckResult;
+use quartz_types::ProtocolEventKind;
 use serde::{Deserialize, Serialize};
-
-/// Recognized stored event tags, with a fallback for newer event kinds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SelfregEventKind {
-    ChainCreated,
-    ChainUpdated,
-    ChainArchived,
-    ReservationCreated,
-    ReservationUpdated,
-    ReservationArchived,
-    SessionStarted,
-    SessionCompleted,
-    SessionAbandoned,
-    ReservationMade,
-    ReservationAdvanced,
-    ReservationFulfilled,
-    ReservationExpired,
-    ViolationSuspected,
-    JudgedFail,
-    JudgedAllow,
-    ChainReset,
-    PolicyCreated,
-    PolicyUpdated,
-    PolicyLit,
-    PoliciesExtinguished,
-    EvidenceRecorded,
-    SettlementDeferred,
-    PolicySettled,
-    HistoryRedacted,
-    PolicyStrengthened,
-    PolicyFrozen,
-    PolicyUnfrozen,
-    PolicyStrengthReset,
-    PolicyGroupCreated,
-    PolicyGroupMemberFailed,
-    PolicyGroupMemberRelit,
-    /// An unrecognized or missing event tag.
-    #[serde(other)]
-    Unknown,
-}
 
 /// Versioned JSON payload carried by a recorded self-regulation event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,7 +14,7 @@ pub struct SelfregEventPayload {
 impl SelfregEventPayload {
     /// Identifies the stored event, including the separate history-redaction envelope.
     #[must_use]
-    pub fn kind(&self) -> SelfregEventKind {
+    pub fn kind(&self) -> Option<ProtocolEventKind> {
         #[derive(Deserialize)]
         struct Header<'a> {
             protocol: &'a str,
@@ -65,11 +25,11 @@ impl SelfregEventPayload {
         }
         #[derive(Deserialize)]
         struct EventTag {
-            kind: SelfregEventKind,
+            kind: ProtocolEventKind,
         }
 
         if !self.data.is_object() {
-            return SelfregEventKind::Unknown;
+            return None;
         }
         if matches!(
             Header::deserialize(&self.data),
@@ -77,18 +37,18 @@ impl SelfregEventPayload {
                 protocol: "history_redacted"
             })
         ) {
-            return SelfregEventKind::HistoryRedacted;
+            return Some(ProtocolEventKind::HistoryRedacted);
         }
         if !self
             .data
             .pointer("/event")
             .is_some_and(serde_json::Value::is_object)
         {
-            return SelfregEventKind::Unknown;
+            return None;
         }
         EventEnvelope::deserialize(&self.data)
+            .ok()
             .map(|envelope| envelope.event.kind)
-            .unwrap_or(SelfregEventKind::Unknown)
     }
 
     /// Reads the policy result; pending, missing, and newer values remain unknown.
@@ -110,35 +70,34 @@ mod tests {
         let cases = [
             (
                 r#"{"protocol":"history_redacted","event":null}"#,
-                SelfregEventKind::HistoryRedacted,
+                Some(ProtocolEventKind::HistoryRedacted),
             ),
             (
                 r#"{"protocol":"ctdp","event":{"kind":"chain_created"}}"#,
-                SelfregEventKind::ChainCreated,
+                Some(ProtocolEventKind::ChainCreated),
             ),
             (
                 r#"{"protocol":"future","event":{"kind":"policy_settled"}}"#,
-                SelfregEventKind::PolicySettled,
+                Some(ProtocolEventKind::PolicySettled),
             ),
             (
                 r#"{"protocol":42,"event":{"kind":"chain_reset"}}"#,
-                SelfregEventKind::ChainReset,
+                Some(ProtocolEventKind::ChainReset),
             ),
             (
                 r#"{"event":{"kind":"chain_updated"}}"#,
-                SelfregEventKind::ChainUpdated,
+                Some(ProtocolEventKind::ChainUpdated),
             ),
-            (r#"{"event":{"kind":"future"}}"#, SelfregEventKind::Unknown),
-            (r#"{"event":{"kind":42}}"#, SelfregEventKind::Unknown),
-            (r#"{"event":null}"#, SelfregEventKind::Unknown),
-            (r#"null"#, SelfregEventKind::Unknown),
-            (
-                r#"{"protocol":{"history_redacted":null}}"#,
-                SelfregEventKind::Unknown,
-            ),
-            (r#"{"protocol":0}"#, SelfregEventKind::Unknown),
-            (r#"["history_redacted"]"#, SelfregEventKind::Unknown),
-            (r#"{"event":["chain_created"]}"#, SelfregEventKind::Unknown),
+            (r#"{"event":{"kind":"future"}}"#, None),
+            (r#"{"event":{"kind":"unknown"}}"#, None),
+            (r#"{"event":{}}"#, None),
+            (r#"{"event":{"kind":42}}"#, None),
+            (r#"{"event":null}"#, None),
+            (r#"null"#, None),
+            (r#"{"protocol":{"history_redacted":null}}"#, None),
+            (r#"{"protocol":0}"#, None),
+            (r#"["history_redacted"]"#, None),
+            (r#"{"event":["chain_created"]}"#, None),
         ];
         for (json, expected) in cases {
             let payload = SelfregEventPayload {

@@ -463,7 +463,8 @@ impl PolicyTreeView<'_> {
             }) || self.selfreg.policies().history().as_ref().is_some_and(|h| {
                 h.events.iter().any(|e| {
                     e.object == policy.definition.id
-                        && e.payload.kind() == wire::selfreg::SelfregEventKind::PolicyStrengthReset
+                        && e.payload.kind()
+                            == Some(wire::selfreg::ProtocolEventKind::PolicyStrengthReset)
                         && e.logical_day.date == day.date
                 })
             }) {

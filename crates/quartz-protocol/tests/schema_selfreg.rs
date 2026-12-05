@@ -11,7 +11,7 @@ use quartz_schema::selfreg::{
     PolicyGroupRelightMemberRequest, PolicyHistoryRequest, PolicyLibraryRequest,
     PolicyLightRequest, PolicyPreviewExtinguishRequest, PolicyReviewRequest, PolicySettleRequest,
     PolicySettlementTiming, PolicyStrengthenRequest, PolicyTreeRequest, PolicyUnfreezeRequest,
-    PolicyUnmetAction, PolicyUpdateRequest, PrecedentText, SelfregEventKind, SelfregEventPayload,
+    PolicyUnmetAction, PolicyUpdateRequest, PrecedentText, SelfregEventPayload,
     SelfregHistoryResponse, SelfregPageRequest, SelfregReceipt, SelfregSnapshot, SelfregVersion,
     SignalHeartbeatRequest, SignalImmediateRequest, SignalPolicyEvidenceRequest,
     SignalReportRequest, SignalReserveRequest, SignalSignature, SignalSourcesCreateRequest,
@@ -571,12 +571,7 @@ fn selfreg_payload_accessors_preserve_wire_data_and_handle_unknown_values() {
             .expect("history fixture");
     for record in history.events {
         let before = serde_json::to_vec(&record.payload).expect("payload bytes");
-        assert_ne!(
-            record.payload.kind(),
-            SelfregEventKind::Unknown,
-            "{}",
-            record.kind
-        );
+        assert_ne!(record.payload.kind(), None, "{}", record.kind);
         let _ = record.payload.policy_result();
         assert_eq!(
             serde_json::to_vec(&record.payload).expect("payload bytes"),
@@ -590,7 +585,7 @@ fn selfreg_payload_accessors_preserve_wire_data_and_handle_unknown_values() {
         json!({"event":{"kind":7}}),
     ] {
         let payload = SelfregEventPayload { version: 1, data };
-        assert_eq!(payload.kind(), SelfregEventKind::Unknown);
+        assert_eq!(payload.kind(), None);
         assert_eq!(payload.policy_result(), PolicyCheckResult::Unknown);
     }
     for (value, expected) in [

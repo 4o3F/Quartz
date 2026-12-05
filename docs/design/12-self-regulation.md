@@ -140,7 +140,7 @@ CTDP 的 `state::apply_mut` 先校验事件上下文，再按定义、预约、�
 
 表结构与跨表约束见 03 第 2.10 节，迁移位于 `crates/quartz-data/migrations/`。固定列承担身份、排序、来源、关联与幂等；配置、信号证据和事件变体采用带 `version` 的 JSON，按版本校验结构。
 
-存储 `codec` 先读取类型化版本头，再解码完整 payload；`event_log` 从领域事件穷尽匹配到 `ProtocolEventKind`，并通过穷尽的 `From<ProtocolEventKind>` 转为 `SelfregEventKind`，历史响应直接使用该类型。客户端的 `SelfregEventPayload::kind` 通过类型化 `Header` 与 `EventEnvelope` 读取 `protocol` 和事件标签，识别 `history_redacted` 特殊封装；缺失、无效或未来标签返回 `Unknown`，原始 payload 保持不变。
+存储 `codec` 先读取类型化版本头，再解码完整 payload。`quartz-types::ProtocolEventKind` 统一定义 32 个事件种类的整数编码与 snake_case 标签；数据层通过 `SqlCode<ProtocolEventKind>` 读写 `protocol_events.kind`，`event_log` 从领域事件穷尽匹配到该共享枚举，历史响应使用其标签。`quartz-schema::selfreg` 重导出该枚举，客户端的 `SelfregEventPayload::kind` 返回 `Option<ProtocolEventKind>`，通过类型化 `Header` 与 `EventEnvelope` 读取 `protocol` 和事件标签，识别 `history_redacted` 特殊封装；缺失、无效或未来标签返回 `None`，原始 payload 保持不变。
 
 | 表 | 固定字段与约束 |
 |---|---|

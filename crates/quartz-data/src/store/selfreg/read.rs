@@ -5,7 +5,7 @@ use super::{
     notice,
 };
 use crate::store::{
-    enums::{ProtocolEventKind, ProtocolObjectKind},
+    enums::{ProtocolEventKind, ProtocolObjectKind, SqlCode},
     rows::ProtocolEventsRow,
     schema::{external_sources, protocol_events, protocol_objects},
 };
@@ -152,6 +152,7 @@ struct EventRow {
     #[diesel(sql_type = Text)]
     request: String,
     #[diesel(sql_type = Integer)]
+    #[diesel(deserialize_as = SqlCode<ProtocolEventKind>)]
     kind: ProtocolEventKind,
     #[diesel(sql_type = Text)]
     payload: String,
@@ -494,10 +495,15 @@ fn history_page(
     let generations = protocol_events::table
         .filter(protocol_events::object_id.eq_any(&objects))
         .filter(protocol_events::id.le(last))
-        .filter(protocol_events::kind.eq_any([
-            ProtocolEventKind::ChainReset,
-            ProtocolEventKind::HistoryRedacted,
-        ]))
+        .filter(
+            protocol_events::kind.eq_any(
+                [
+                    ProtocolEventKind::ChainReset,
+                    ProtocolEventKind::HistoryRedacted,
+                ]
+                .map(SqlCode),
+            ),
+        )
         .order(protocol_events::id.asc())
         .select((
             protocol_events::object_id,
@@ -546,11 +552,7 @@ fn history_page(
             let source_uuid = row
                 .external_source_id
                 .and_then(|id| sources.get(&id).cloned());
-            let kind =
-                serde_json::to_value(quartz_schema::selfreg::SelfregEventKind::from(row.kind))?
-                    .as_str()
-                    .ok_or(Error::InvalidRecord)?
-                    .to_owned();
+            let kind = <&str>::from(row.kind).to_owned();
             Ok(HistoryEvent {
                 id,
                 event,

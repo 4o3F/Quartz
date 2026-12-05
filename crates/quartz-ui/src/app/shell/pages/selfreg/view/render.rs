@@ -464,11 +464,13 @@ impl SelfRegScreen {
                 .enumerate()
             {
                 let kind = match event.payload.kind() {
-                    wire::selfreg::SelfregEventKind::SessionCompleted => {
+                    Some(wire::selfreg::ProtocolEventKind::SessionCompleted) => {
                         Msg::SelfregHistoryComplete
                     }
-                    wire::selfreg::SelfregEventKind::JudgedAllow
-                    | wire::selfreg::SelfregEventKind::JudgedFail => Msg::SelfregHistoryJudgment,
+                    Some(wire::selfreg::ProtocolEventKind::JudgedAllow)
+                    | Some(wire::selfreg::ProtocolEventKind::JudgedFail) => {
+                        Msg::SelfregHistoryJudgment
+                    }
                     _ => Msg::SelfregHistoryRecord,
                 };
                 card = card.child(

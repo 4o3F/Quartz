@@ -287,9 +287,7 @@ fn selfreg_stored_evidence_round_trips_max_id_and_rejects_overflow_as_invalid_re
 
 #[test]
 fn selfreg_event_kind_covers_every_stored_domain_variant() {
-    use quartz_schema::selfreg::{
-        SelfregEventKind as K, SelfregEventPayload, SelfregHistoryResponse,
-    };
+    use quartz_schema::selfreg::{SelfregEventPayload, SelfregHistoryResponse};
     use std::collections::HashSet;
     use strum::VariantArray;
 
@@ -299,13 +297,20 @@ fn selfreg_event_kind_covers_every_stored_domain_variant() {
     .expect("history fixture");
     let mut covered = HashSet::new();
     for record in history.events {
+        let before = serde_json::to_vec(&record.payload).expect("fixture payload bytes");
         let event: Event =
             serde_json::from_value(record.payload.data).expect("stored domain event");
         let payload: SelfregEventPayload =
             serde_json::from_str(&encode(&event).expect("serialize stored event"))
                 .expect("protocol payload");
-        assert_eq!(payload.kind(), K::from(event.kind()), "{}", record.kind);
-        assert_ne!(payload.kind(), K::Unknown, "{}", record.kind);
+        assert_eq!(payload.kind(), Some(event.kind()), "{}", record.kind);
+        assert_eq!(
+            serde_json::to_vec(&payload).expect("encoded payload bytes"),
+            before,
+            "{}",
+            record.kind
+        );
+        assert_eq!(<&str>::from(event.kind()), record.kind);
         covered.insert(<&str>::from(event.kind()));
     }
     assert_eq!(

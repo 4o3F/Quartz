@@ -318,6 +318,7 @@ pub(super) struct ProtocolEventsRow {
     pub uuid: String,
     pub request_uuid: String,
     pub object_id: i64,
+    #[diesel(deserialize_as = super::enums::SqlCode<super::enums::ProtocolEventKind>, serialize_as = super::enums::SqlCode<super::enums::ProtocolEventKind>)]
     pub kind: super::enums::ProtocolEventKind,
     pub at_utc_ms: i64,
     pub created_utc_ms: i64,

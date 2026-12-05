@@ -10,6 +10,7 @@ mod chain;
 mod clock_segment;
 mod fact;
 mod fact_kind;
+mod protocol_event_kind;
 mod rules;
 mod uuid;
 mod vocabulary;
@@ -27,6 +28,7 @@ pub use chain::ChainId;
 pub use clock_segment::ClockSegmentId;
 pub use fact::FactId;
 pub use fact_kind::FactKind;
+pub use protocol_event_kind::ProtocolEventKind;
 pub use rules::{
     Action, ExtractionStatus, MatchMode, RuleField, RuleKind, RuleOperator, RuleSetSource,
     WebAction,

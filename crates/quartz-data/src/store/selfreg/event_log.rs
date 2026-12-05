@@ -1,6 +1,6 @@
 //! Typed event metadata and append-only event storage.
 use super::{Error, decode, encode, object_id};
-use crate::store::enums::{ProtocolEventKind, ProtocolEventSource};
+use crate::store::enums::{ProtocolEventKind, ProtocolEventSource, SqlCode};
 use crate::store::rows::ProtocolEventsRow;
 use crate::store::schema::{protocol_events, protocol_objects};
 use diesel::{
@@ -202,11 +202,16 @@ pub(crate) fn insert_event(
             protocol_events::table
                 .filter(protocol_events::request_uuid.eq(uuid))
                 .filter(protocol_events::object_id.eq(object))
-                .filter(protocol_events::kind.eq_any([
-                    ProtocolEventKind::ViolationSuspected,
-                    ProtocolEventKind::ReservationExpired,
-                    ProtocolEventKind::SessionAbandoned,
-                ]))
+                .filter(
+                    protocol_events::kind.eq_any(
+                        [
+                            ProtocolEventKind::ViolationSuspected,
+                            ProtocolEventKind::ReservationExpired,
+                            ProtocolEventKind::SessionAbandoned,
+                        ]
+                        .map(SqlCode),
+                    ),
+                )
                 .order(protocol_events::id.asc())
                 .select(protocol_events::id.assume_not_null())
                 .first(connection)
@@ -247,43 +252,4 @@ pub(crate) fn insert_event(
         .filter(protocol_events::uuid.eq(uuid))
         .select(protocol_events::id.assume_not_null())
         .first(connection)?)
-}
-
-impl From<ProtocolEventKind> for quartz_schema::selfreg::SelfregEventKind {
-    fn from(kind: ProtocolEventKind) -> Self {
-        match kind {
-            ProtocolEventKind::ChainCreated => Self::ChainCreated,
-            ProtocolEventKind::ChainUpdated => Self::ChainUpdated,
-            ProtocolEventKind::ChainArchived => Self::ChainArchived,
-            ProtocolEventKind::ReservationCreated => Self::ReservationCreated,
-            ProtocolEventKind::ReservationUpdated => Self::ReservationUpdated,
-            ProtocolEventKind::ReservationArchived => Self::ReservationArchived,
-            ProtocolEventKind::SessionStarted => Self::SessionStarted,
-            ProtocolEventKind::SessionCompleted => Self::SessionCompleted,
-            ProtocolEventKind::SessionAbandoned => Self::SessionAbandoned,
-            ProtocolEventKind::ReservationMade => Self::ReservationMade,
-            ProtocolEventKind::ReservationAdvanced => Self::ReservationAdvanced,
-            ProtocolEventKind::ReservationFulfilled => Self::ReservationFulfilled,
-            ProtocolEventKind::ReservationExpired => Self::ReservationExpired,
-            ProtocolEventKind::ViolationSuspected => Self::ViolationSuspected,
-            ProtocolEventKind::JudgedFail => Self::JudgedFail,
-            ProtocolEventKind::JudgedAllow => Self::JudgedAllow,
-            ProtocolEventKind::ChainReset => Self::ChainReset,
-            ProtocolEventKind::PolicyCreated => Self::PolicyCreated,
-            ProtocolEventKind::PolicyUpdated => Self::PolicyUpdated,
-            ProtocolEventKind::PolicyLit => Self::PolicyLit,
-            ProtocolEventKind::PoliciesExtinguished => Self::PoliciesExtinguished,
-            ProtocolEventKind::EvidenceRecorded => Self::EvidenceRecorded,
-            ProtocolEventKind::SettlementDeferred => Self::SettlementDeferred,
-            ProtocolEventKind::PolicySettled => Self::PolicySettled,
-            ProtocolEventKind::HistoryRedacted => Self::HistoryRedacted,
-            ProtocolEventKind::PolicyStrengthened => Self::PolicyStrengthened,
-            ProtocolEventKind::PolicyFrozen => Self::PolicyFrozen,
-            ProtocolEventKind::PolicyUnfrozen => Self::PolicyUnfrozen,
-            ProtocolEventKind::PolicyStrengthReset => Self::PolicyStrengthReset,
-            ProtocolEventKind::PolicyGroupCreated => Self::PolicyGroupCreated,
-            ProtocolEventKind::PolicyGroupMemberFailed => Self::PolicyGroupMemberFailed,
-            ProtocolEventKind::PolicyGroupMemberRelit => Self::PolicyGroupMemberRelit,
-        }
-    }
 }

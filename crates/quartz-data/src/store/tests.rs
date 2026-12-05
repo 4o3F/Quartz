@@ -1221,7 +1221,7 @@ fn selfreg_policy_day_indexes_reject_duplicates_and_invalid_dates() {
     let mut conn = protocol_fixture();
     let first = protocol_event(1, 3, PolicyLit, Some("2026-11-28"));
     diesel::insert_into(schema::protocol_events::table)
-        .values(&first)
+        .values(first)
         .execute(&mut conn)
         .expect("first light");
     for event in [
@@ -1239,7 +1239,7 @@ fn selfreg_policy_day_indexes_reject_duplicates_and_invalid_dates() {
     ] {
         assert!(
             diesel::insert_into(schema::protocol_events::table)
-                .values(&event)
+                .values(event.clone())
                 .execute(&mut conn)
                 .is_err(),
             "must reject {event:?}"
@@ -1251,7 +1251,7 @@ fn selfreg_policy_day_indexes_reject_duplicates_and_invalid_dates() {
         protocol_event(4, 4, PolicySettled, Some("2026-11-28")),
     ] {
         diesel::insert_into(schema::protocol_events::table)
-            .values(&event)
+            .values(event)
             .execute(&mut conn)
             .expect("different day or policy");
     }
@@ -1290,7 +1290,7 @@ fn selfreg_policy_day_indexes_reject_duplicates_and_invalid_dates() {
     let mut event = protocol_event(5, 4, PolicySettled, Some("2026-11-28"));
     event.id = None;
     let id = diesel::insert_into(schema::protocol_events::table)
-        .values(&event)
+        .values(event)
         .returning(schema::protocol_events::id)
         .get_result::<Option<i64>>(&mut conn)
         .expect("next event id");
@@ -1340,13 +1340,13 @@ fn selfreg_external_ciphertext_and_foreign_keys_preserve_history() {
     first.source = enums::ProtocolEventSource::External;
     first.external_source_id = Some(1);
     diesel::insert_into(schema::protocol_events::table)
-        .values(&first)
+        .values(first)
         .execute(&mut conn)
         .expect("external evidence");
     let mut second = protocol_event(2, 1, enums::ProtocolEventKind::JudgedAllow, None);
     second.ref_event_id = Some(1);
     diesel::insert_into(schema::protocol_events::table)
-        .values(&second)
+        .values(second)
         .execute(&mut conn)
         .expect("user judgment");
     for statement in [
@@ -1491,6 +1491,7 @@ fn selfreg_unknown_enum_codes_fail_through_sql_decoding() {
     #[derive(Debug, QueryableByName)]
     struct EventKind {
         #[diesel(sql_type=Integer)]
+        #[diesel(deserialize_as = enums::SqlCode<enums::ProtocolEventKind>)]
         value: enums::ProtocolEventKind,
     }
     #[derive(Debug, QueryableByName)]
@@ -1505,10 +1506,21 @@ fn selfreg_unknown_enum_codes_fail_through_sql_decoding() {
             query().get_result::<ObjectKind>(&mut conn),
             Err(diesel::result::Error::DeserializationError(_))
         ));
-        assert!(matches!(
-            query().get_result::<EventKind>(&mut conn),
-            Err(diesel::result::Error::DeserializationError(_))
-        ));
+        let error = query()
+            .get_result::<EventKind>(&mut conn)
+            .expect_err("unknown event kind");
+        let diesel::result::Error::DeserializationError(source) = error else {
+            panic!("expected event kind deserialization error: {error}");
+        };
+        let cause = source
+            .downcast_ref::<enums::DecodeEnumError>()
+            .expect("typed event kind error");
+        assert_eq!(cause.enum_name, enums::StoredEnumName::ProtocolEventsKind);
+        assert_eq!(cause.code, code);
+        assert_eq!(
+            cause.to_string(),
+            format!("unknown protocol_events.kind code {code}")
+        );
         assert!(matches!(
             query().get_result::<EventSource>(&mut conn),
             Err(diesel::result::Error::DeserializationError(_))
@@ -1595,6 +1607,40 @@ fn leaf_sql_codes_match_original_schema_codes() {
     check!(PrivacyMode { Normal = 1, Private = 2, NoTitles = 3 });
     check!(RuleSetKind { Classification = 1, Extraction = 2, Privacy = 3, Precedent = 4, PolicyCheck = 5 });
     check!(RuleSetSource { Builtin = 1, User = 2 });
+    check!(ProtocolEventKind {
+        ChainCreated = 1,
+        ChainUpdated = 2,
+        ChainArchived = 3,
+        ReservationCreated = 4,
+        ReservationUpdated = 5,
+        ReservationArchived = 6,
+        SessionStarted = 7,
+        SessionCompleted = 8,
+        SessionAbandoned = 9,
+        ReservationMade = 10,
+        ReservationAdvanced = 11,
+        ReservationFulfilled = 12,
+        ReservationExpired = 13,
+        ViolationSuspected = 14,
+        JudgedFail = 15,
+        JudgedAllow = 16,
+        ChainReset = 17,
+        PolicyCreated = 18,
+        PolicyUpdated = 19,
+        PolicyLit = 20,
+        PoliciesExtinguished = 21,
+        EvidenceRecorded = 22,
+        SettlementDeferred = 23,
+        PolicySettled = 24,
+        HistoryRedacted = 25,
+        PolicyStrengthened = 26,
+        PolicyFrozen = 27,
+        PolicyUnfrozen = 28,
+        PolicyStrengthReset = 29,
+        PolicyGroupCreated = 30,
+        PolicyGroupMemberFailed = 31,
+        PolicyGroupMemberRelit = 32,
+    });
 }
 
 #[test]

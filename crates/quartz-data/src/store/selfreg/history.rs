@@ -1,6 +1,6 @@
 //! Historical focus judgments and task windows.
 use super::{Error, Event, decode, object_id};
-use crate::store::enums::ProtocolEventKind;
+use crate::store::enums::{ProtocolEventKind, SqlCode};
 use crate::store::rows::ProtocolEventsRow;
 use crate::store::schema::protocol_events;
 use crate::store::settings::Settings;
@@ -33,11 +33,16 @@ pub(crate) fn suspect_event_id(
     Ok(protocol_events::table
         .filter(protocol_events::object_id.eq(object_id(connection, object)?))
         .filter(protocol_events::request_uuid.eq(request))
-        .filter(protocol_events::kind.eq_any([
-            ProtocolEventKind::ViolationSuspected,
-            ProtocolEventKind::ReservationExpired,
-            ProtocolEventKind::SessionAbandoned,
-        ]))
+        .filter(
+            protocol_events::kind.eq_any(
+                [
+                    ProtocolEventKind::ViolationSuspected,
+                    ProtocolEventKind::ReservationExpired,
+                    ProtocolEventKind::SessionAbandoned,
+                ]
+                .map(SqlCode),
+            ),
+        )
         .order(protocol_events::id.asc())
         .select(protocol_events::id.assume_not_null())
         .first(connection)?)
@@ -58,7 +63,7 @@ pub(crate) fn task_windows(
     let object = object_id(connection, object)?;
     let reset = protocol_events::table
         .filter(protocol_events::object_id.eq(object))
-        .filter(protocol_events::kind.eq(ProtocolEventKind::ChainReset))
+        .filter(protocol_events::kind.eq(SqlCode(ProtocolEventKind::ChainReset)))
         .select(diesel::dsl::max(protocol_events::id))
         .first::<Option<i64>>(connection)?
         .unwrap_or(0);
@@ -123,7 +128,7 @@ pub(crate) fn suspect_target(
     let resets = protocol_events::table
         .filter(protocol_events::object_id.eq(row.object_id))
         .filter(protocol_events::id.lt(id))
-        .filter(protocol_events::kind.eq(ProtocolEventKind::ChainReset))
+        .filter(protocol_events::kind.eq(SqlCode(ProtocolEventKind::ChainReset)))
         .count()
         .get_result::<i64>(connection)?;
     let event: Event = decode(&row.payload)?;

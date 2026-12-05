@@ -9,7 +9,7 @@ mod page;
 mod policy;
 mod signal;
 
-pub use quartz_types::ChainId;
+pub use quartz_types::{ChainId, ProtocolEventKind};
 
 pub use common::{
     ChainGeneration, ExternalSourceGeneration, ExternalSourceId, IncompleteHistoryChoice,
@@ -20,7 +20,7 @@ pub use common::{
     SelfregReceipt, SelfregRequestUuid, SelfregRuleReference, SelfregRuleReferenceView,
     SelfregSignalSource, SelfregSnapshot, SelfregVersion, ToastFeedback, UserConfirmation,
 };
-pub use event::{SelfregEventKind, SelfregEventPayload};
+pub use event::SelfregEventPayload;
 pub use focus::{
     FOCUS_PREVIEW_DAYS, FocusAbandonRequest, FocusActivity, FocusActivityRef, FocusArchiveFilter,
     FocusArchiveRequest, FocusChainDefinition, FocusChainDefinitionView, FocusChainsRequest,

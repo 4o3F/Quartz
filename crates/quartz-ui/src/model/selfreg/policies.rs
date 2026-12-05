@@ -93,9 +93,9 @@ impl PoliciesPage {
                 event.object == *policy
                     && matches!(
                         event.payload.kind(),
-                        wire::selfreg::SelfregEventKind::PolicyLit
-                            | wire::selfreg::SelfregEventKind::PolicyGroupCreated
-                            | wire::selfreg::SelfregEventKind::PolicyGroupMemberRelit
+                        Some(wire::selfreg::ProtocolEventKind::PolicyLit)
+                            | Some(wire::selfreg::ProtocolEventKind::PolicyGroupCreated)
+                            | Some(wire::selfreg::ProtocolEventKind::PolicyGroupMemberRelit)
                     )
             })
     }
@@ -116,16 +116,16 @@ impl PoliciesPage {
                     && event.logical_day.date == date
                     && matches!(
                         event.payload.kind(),
-                        wire::selfreg::SelfregEventKind::PolicySettled
-                            | wire::selfreg::SelfregEventKind::PolicyStrengthReset
-                            | wire::selfreg::SelfregEventKind::PolicyGroupMemberFailed
-                            | wire::selfreg::SelfregEventKind::SettlementDeferred
+                        Some(wire::selfreg::ProtocolEventKind::PolicySettled)
+                            | Some(wire::selfreg::ProtocolEventKind::PolicyStrengthReset)
+                            | Some(wire::selfreg::ProtocolEventKind::PolicyGroupMemberFailed)
+                            | Some(wire::selfreg::ProtocolEventKind::SettlementDeferred)
                     )
             })?;
         if matches!(
             event.payload.kind(),
-            wire::selfreg::SelfregEventKind::PolicyStrengthReset
-                | wire::selfreg::SelfregEventKind::PolicyGroupMemberFailed
+            Some(wire::selfreg::ProtocolEventKind::PolicyStrengthReset)
+                | Some(wire::selfreg::ProtocolEventKind::PolicyGroupMemberFailed)
         ) {
             return Some(wire::selfreg::PolicyCheckResult::Unsatisfied);
         }
