@@ -22,6 +22,7 @@ use crate::rules::{
     self, Enablement, ParseContext, ParseRuleSetError, RuleOrigin, RuleSet, RuleSetKey,
     RuleWriteCode,
 };
+use quartz_types::BUILTIN_RULE_SET_KEY_PREFIX;
 use snafu::{ResultExt, Snafu};
 use snapshot::BuildPolicy;
 use std::{
@@ -457,7 +458,7 @@ impl RuleRegistry {
                 .key
                 .parse()
                 .context(command_error::IdentitySnafu)?;
-            if key.as_str().starts_with("builtin.") {
+            if key.as_str().starts_with(BUILTIN_RULE_SET_KEY_PREFIX) {
                 return Err(DecideRegistryCommandError::ReservedSet { key });
             }
             self.state.check_base(&key, base_version)?;
@@ -650,7 +651,7 @@ impl RuleRegistry {
                 if set.header.kind == rules::RuleKind::Precedent {
                     return Err(protocol_validation(&set, ProtocolRuleError::AppendOnly));
                 }
-                if !key.as_str().starts_with("builtin.")
+                if !key.as_str().starts_with(BUILTIN_RULE_SET_KEY_PREFIX)
                     || set.header.parent.is_some()
                     || revision == 0
                 {

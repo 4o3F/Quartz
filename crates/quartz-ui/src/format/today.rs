@@ -1,5 +1,7 @@
 //! Today, ranking and classification display text.
 
+use quartz_i18n::LanguageExt as _;
+
 use super::categories::CategoryFormat;
 use super::{Arg, Formatter, Msg};
 #[cfg(windows)]

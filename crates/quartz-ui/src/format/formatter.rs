@@ -2,7 +2,7 @@
 
 use super::message::{Arg, ArgValue, Msg};
 use jiff::civil::{Date, Weekday};
-use quartz_i18n::{Language, duration::DurationFormatter};
+use quartz_i18n::{Language, LanguageExt as _, duration::DurationFormatter};
 use std::time::Duration;
 
 /// Looks up translations and formats values for one interface language.

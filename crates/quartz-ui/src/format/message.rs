@@ -1124,6 +1124,7 @@ impl Msg {
 
 #[cfg(test)]
 mod tests {
+    use quartz_i18n::LanguageExt as _;
     use std::collections::BTreeSet;
 
     use quartz_i18n::Language;

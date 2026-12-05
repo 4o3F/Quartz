@@ -80,12 +80,6 @@ impl Tray {
         &mut self,
         language: quartz_schema::state::UiLanguage,
     ) -> Result<(), UpdateTrayStateError> {
-        let language = match language {
-            quartz_schema::state::UiLanguage::English => quartz_i18n::Language::English,
-            quartz_schema::state::UiLanguage::SimplifiedChinese => {
-                quartz_i18n::Language::SimplifiedChinese
-            }
-        };
         if self.icon.language() == language {
             return Ok(());
         }

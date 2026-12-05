@@ -2,7 +2,7 @@
 
 use crate::{annotations::AnnotationId, topic::LocalDate};
 pub use quartz_types::{ApplicationId, CategoryId, CategoryUuid, ClockSegmentId};
-use quartz_types::{BuiltinCategory, CategoryColor, CategoryTendency};
+use quartz_types::{BuiltinCategory, CategoryColor, CategoryTendency, is_valid_rule_set_key};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU64;
 
@@ -440,12 +440,7 @@ impl std::str::FromStr for ClassificationRuleId {
         let valid = value.rsplit_once('@').is_some_and(|(target, revision)| {
             revision.parse::<std::num::NonZeroU32>().is_ok()
                 && target.split_once('/').is_some_and(|(set, rule)| {
-                    !set.is_empty()
-                        && set.bytes().all(|byte| {
-                            byte.is_ascii_lowercase()
-                                || byte.is_ascii_digit()
-                                || b".-_".contains(&byte)
-                        })
+                    is_valid_rule_set_key(set)
                         && !rule.is_empty()
                         && rule
                             .bytes()
@@ -658,4 +653,42 @@ pub struct QueryTimelineResponse {
 pub struct DayChanged {
     pub date: LocalDate,
     pub versions: QueryVersions,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn classification_rule_id_preserves_key_validation_and_json() {
+        for value in [
+            "builtin.classification/vscode@2",
+            "user.my_rules-1/Rule_1@1",
+            "./a@1",
+        ] {
+            let id: ClassificationRuleId = value.parse().expect("valid classification source");
+            assert_eq!(id.as_str(), value);
+            assert_eq!(
+                serde_json::to_value(&id).expect("source JSON"),
+                json!(value)
+            );
+            assert_eq!(
+                serde_json::from_value::<ClassificationRuleId>(json!(value)).expect("source JSON"),
+                id
+            );
+        }
+        for value in [
+            "/a@1",
+            "User.rules/a@1",
+            "user.中文/a@1",
+            "user.a!/a@1",
+            "user.a/@1",
+            "user.a/a@0",
+            "user.a/a@",
+            "user.a/a@1@1",
+        ] {
+            assert!(value.parse::<ClassificationRuleId>().is_err(), "{value:?}");
+        }
+    }
 }

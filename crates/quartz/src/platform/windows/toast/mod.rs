@@ -173,10 +173,6 @@ impl WindowsToasts {
                 .completed(quartz_core::presentation::Notification::Clear);
             return;
         }
-        let language = match language {
-            quartz_schema::state::UiLanguage::English => Language::English,
-            quartz_schema::state::UiLanguage::SimplifiedChinese => Language::SimplifiedChinese,
-        };
         let result = self.enable_activation(port.clone()).and_then(|()| {
             std::env::current_exe()
                 .map_err(|error| {

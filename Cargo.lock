@@ -5041,9 +5041,7 @@ dependencies = [
  "crossbeam-channel",
  "embed-resource",
  "futures-util",
- "hmac 0.13.0",
  "jiff",
- "num-traits",
  "num_enum",
  "png",
  "quartz-core",
@@ -5055,7 +5053,6 @@ dependencies = [
  "quartz-schema",
  "quartz-types",
  "quartz-ui",
- "serde",
  "serde_json",
  "snafu",
  "strum",
@@ -5172,8 +5169,8 @@ dependencies = [
 name = "quartz-i18n"
 version = "0.2.0"
 dependencies = [
+ "quartz-types",
  "rust-i18n",
- "snafu",
 ]
 
 [[package]]

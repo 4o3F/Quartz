@@ -5,7 +5,7 @@ import { repository, run } from "./common.ts";
 export const dependencyWhitelist: Readonly<Record<string, readonly string[]>> =
   {
     "quartz-types": [],
-    "quartz-i18n": [],
+    "quartz-i18n": ["quartz-types"],
     // Includes the existing Windows-only dependencies.
     "quartz-ui": [
       "quartz-i18n",

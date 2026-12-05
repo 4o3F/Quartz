@@ -9,7 +9,7 @@ use gpui_kit::{
     component::{Theme, ThemeMode, ThemeSet, TitleBar},
     px, size,
 };
-use quartz_i18n::Language;
+use quartz_i18n::{Language, LanguageExt as _};
 use serde::Deserialize;
 use snafu::{ResultExt as _, Snafu};
 

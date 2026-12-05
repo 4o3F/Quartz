@@ -17,6 +17,7 @@ use gpui_kit::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window,
     component::ActiveTheme as _, div, px,
 };
+use quartz_i18n::LanguageExt as _;
 use quartz_schema::state::StateSnapshot;
 use std::{cell::RefCell, rc::Rc};
 

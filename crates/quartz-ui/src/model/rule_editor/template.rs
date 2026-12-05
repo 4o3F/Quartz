@@ -1,14 +1,13 @@
 //! Rule keys, parent choices and TOML template serialization.
 
 use quartz_schema as wire;
+use quartz_types::{RULE_FORMAT_VERSION, is_valid_rule_set_key};
 use snafu::Snafu;
 
 use crate::model::rules::RuleTree;
 
 /// Required prefix for all user-authored rule-set keys (`docs/rules/rule-format.md` §1).
 const USER_KEY_PREFIX: &str = "user.";
-/// Published format identifier written at the top of generated rule-set templates.
-const RULE_FORMAT_VERSION: &str = "quartz-rules/1";
 /// Initial editable key prefix shown when creating a brand-new user rule set.
 pub(super) const DEFAULT_NEW_SET_KEY: &str = "user.";
 /// Prefix used when proposing a child rule-set key to override or disable a built-in rule.
@@ -58,10 +57,7 @@ pub(crate) fn validate_new_set_key(
     if slug.is_empty() {
         return Err(ValidateRuleSetKeyError::MissingSlug);
     }
-    if !trimmed
-        .bytes()
-        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte))
-    {
+    if !is_valid_rule_set_key(trimmed) {
         return Err(ValidateRuleSetKeyError::InvalidCharacters);
     }
     if tree.is_some_and(|loaded| loaded.find(trimmed).is_some()) {

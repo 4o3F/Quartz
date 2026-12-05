@@ -1,14 +1,86 @@
 use serde::{Deserialize, Serialize};
+use snafu::{OptionExt as _, Snafu};
 
-/// Supported production UI languages, independent of regional formatting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Supported UI languages, independent of regional formatting.
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub enum UiLanguage {
     /// English.
+    #[default]
     #[serde(rename = "en")]
     English,
     /// Simplified Chinese.
     #[serde(rename = "zh-CN")]
     SimplifiedChinese,
+    /// Debug catalog for checking text expansion in the interface.
+    #[cfg(debug_assertions)]
+    #[serde(skip)]
+    PseudoEnglish,
+}
+
+/// A language code has no translation catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Snafu)]
+#[snafu(display("no translation catalog for language {code:?}"))]
+pub struct ParseLanguageError {
+    code: String,
+}
+
+impl UiLanguage {
+    /// Every language with a catalog in this build.
+    pub const ALL: &[Self] = &[
+        Self::English,
+        Self::SimplifiedChinese,
+        #[cfg(debug_assertions)]
+        Self::PseudoEnglish,
+    ];
+
+    /// The locale code rust-i18n and gpui-component use, such as `zh-CN`.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::SimplifiedChinese => "zh-CN",
+            #[cfg(debug_assertions)]
+            Self::PseudoEnglish => "en-XA",
+        }
+    }
+
+    /// The first supported language of `preferred`, in order; English when none is supported.
+    #[must_use]
+    pub fn negotiate(preferred: &[&str]) -> Self {
+        for language in preferred {
+            #[cfg(debug_assertions)]
+            if language.eq_ignore_ascii_case("en-XA") {
+                return Self::PseudoEnglish;
+            }
+            match language.split('-').next() {
+                Some(base) if base.eq_ignore_ascii_case("zh") => return Self::SimplifiedChinese,
+                Some(base) if base.eq_ignore_ascii_case("en") => return Self::English,
+                _ => {}
+            }
+        }
+        Self::English
+    }
+}
+
+impl std::fmt::Display for UiLanguage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.code())
+    }
+}
+
+impl std::str::FromStr for UiLanguage {
+    type Err = ParseLanguageError;
+
+    /// Parses an exact locale code of [`UiLanguage::code`].
+    fn from_str(code: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|language| language.code() == code)
+            .context(ParseLanguageSnafu { code })
+    }
 }
 
 /// Clock format resolved from the Windows regional time pattern.
@@ -178,5 +250,54 @@ impl<'de> Deserialize<'de> for HotkeyBinding {
             modifiers: value.modifiers,
             key: value.key,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn ui_language_json_encodings_are_stable() {
+        for (language, expected) in [
+            (UiLanguage::English, json!("en")),
+            (UiLanguage::SimplifiedChinese, json!("zh-CN")),
+        ] {
+            assert_eq!(
+                serde_json::to_value(language).expect("language JSON"),
+                expected
+            );
+            assert_eq!(
+                serde_json::from_value::<UiLanguage>(expected).expect("language JSON"),
+                language
+            );
+        }
+        for invalid in ["en-XA", "en-US", "zh", "english", ""] {
+            assert!(
+                serde_json::from_value::<UiLanguage>(json!(invalid)).is_err(),
+                "{invalid}"
+            );
+        }
+        #[cfg(debug_assertions)]
+        assert!(serde_json::to_value(UiLanguage::PseudoEnglish).is_err());
+    }
+
+    #[test]
+    fn ui_language_setting_json_encodings_are_stable() {
+        for (setting, expected) in [
+            (UiLanguageSetting::Auto, json!("auto")),
+            (UiLanguageSetting::ZhCn, json!("zh-CN")),
+            (UiLanguageSetting::En, json!("en")),
+        ] {
+            assert_eq!(
+                serde_json::to_value(setting).expect("setting JSON"),
+                expected
+            );
+            assert_eq!(
+                serde_json::from_value::<UiLanguageSetting>(expected).expect("setting JSON"),
+                setting
+            );
+        }
     }
 }

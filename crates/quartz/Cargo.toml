@@ -18,25 +18,19 @@ quartz-core.workspace = true
 quartz-data.workspace = true
 quartz-pipe.workspace = true
 tempfile.workspace = true
-tokio-util.workspace = true
-futures-util.workspace = true
 quartz-i18n.workspace = true
 crossbeam-channel.workspace = true
-hmac.workspace = true
-num-traits.workspace = true
 num_enum.workspace = true
 png = "0.18.1"
 tokio.workspace = true
 strum.workspace = true
 jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 clap.workspace = true
-quartz-protocol = { workspace = true, features = ["codec"] }
+quartz-protocol.workspace = true
 quartz-domain.workspace = true
 serde_json.workspace = true
-serde.workspace = true
 snafu.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-core.workspace = true
@@ -83,6 +77,10 @@ windows = { workspace = true, features = [
 embed-resource.workspace = true
 
 [dev-dependencies]
+tokio-util.workspace = true
+futures-util.workspace = true
+tracing-subscriber.workspace = true
+quartz-protocol = { workspace = true, features = ["codec"] }
 quartz-core = { workspace = true, features = ["test-support"] }
 quartz-data = { workspace = true, features = ["test-support"] }
 quartz-pipe = { workspace = true, features = ["test-util"] }

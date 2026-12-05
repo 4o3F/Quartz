@@ -4,8 +4,9 @@ use crate::{
     format::Formatter,
     link::{ConnectionState, Link},
 };
+#[cfg(any(debug_assertions, test))]
 use quartz_i18n::Language;
-use quartz_schema::state::{StateSnapshot, UiLanguage};
+use quartz_schema::state::StateSnapshot;
 use std::fmt;
 
 pub(super) struct LaunchState {
@@ -54,10 +55,7 @@ impl LaunchState {
         self.connection = connection;
     }
     pub(super) fn apply_snapshot(&mut self, snapshot: StateSnapshot) {
-        let language = match snapshot.ui_language {
-            UiLanguage::English => Language::English,
-            UiLanguage::SimplifiedChinese => Language::SimplifiedChinese,
-        };
+        let language = snapshot.ui_language;
         #[cfg(debug_assertions)]
         let language = if self.formatter.language() == Language::PseudoEnglish {
             Language::PseudoEnglish
@@ -73,7 +71,7 @@ impl LaunchState {
 mod tests {
     use super::*;
     use crate::failure::{Failure, FailureKind};
-    use quartz_schema::settings::ResidentEnabled;
+    use quartz_schema::{settings::ResidentEnabled, state::UiLanguage};
 
     fn state(language: Language) -> LaunchState {
         LaunchState::new(Formatter::new(language), ConnectionState::Connecting, None)

@@ -6,6 +6,7 @@ use crate::rules::{
         RuleSet, SetHeader,
     },
 };
+use quartz_types::{BUILTIN_RULE_SET_KEY_PREFIX, RULE_FORMAT_VERSION, is_valid_rule_set_key};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -50,11 +51,11 @@ impl RuleSet {
 impl Check<'_> {
     fn header(&mut self, root: &Value) -> SetHeader {
         self.keys(root, "", &["format", "set", "rule", "override", "disable"]);
-        if root.get("format").and_then(Value::as_str) != Some("quartz-rules/1") {
+        if root.get("format").and_then(Value::as_str) != Some(RULE_FORMAT_VERSION) {
             self.error(
                 DiagnosticCode::Format,
                 "format",
-                "expected format = \"quartz-rules/1\"",
+                format!("expected format = \"{RULE_FORMAT_VERSION}\""),
             );
         }
         // Missing headers enter the non-table diagnostic path while other fields are checked.
@@ -66,11 +67,9 @@ impl Check<'_> {
         );
         let key = self.required_string(header, "key", "set");
         if key.as_deref().is_none_or(|key| {
-            key.is_empty()
-                || !key
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".-_".contains(&b))
-                || (self.context.origin == RuleOrigin::User && key.starts_with("builtin."))
+            !is_valid_rule_set_key(key)
+                || (self.context.origin == RuleOrigin::User
+                    && key.starts_with(BUILTIN_RULE_SET_KEY_PREFIX))
         }) {
             self.error(
                 DiagnosticCode::Set,

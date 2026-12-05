@@ -1,6 +1,7 @@
 //! Deterministic TOML rendering of validated rule-format fields.
 
 use super::{Content, EntryPosition, RuleSet, SetHeader};
+use quartz_types::RULE_FORMAT_VERSION;
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -13,7 +14,7 @@ impl RuleSet {
 impl Content {
     /// Renders stored contents with their saved set header and UUID category references.
     pub fn canonical_text(&self, header: &SetHeader) -> String {
-        let mut output = String::from("format = \"quartz-rules/1\"\n\n[set]\n");
+        let mut output = format!("format = \"{RULE_FORMAT_VERSION}\"\n\n[set]\n");
         let header = serde_json::to_value(header).expect("set header is JSON-safe");
         TextWriter::fields(&mut output, &header);
         for position in &self.order {

@@ -16,6 +16,7 @@ use quartz_domain::{
     },
 };
 use quartz_schema as wire;
+use quartz_types::BUILTIN_RULE_SET_KEY_PREFIX;
 
 #[derive(Clone)]
 pub enum RuleMutation {
@@ -121,7 +122,7 @@ impl RuleMutation {
         registry: &RegistryShell,
         max_response_bytes: usize,
     ) -> Result<wire::rules::RulesTextValidateResponse, DataError> {
-        let builtin = request.key.starts_with("builtin.");
+        let builtin = request.key.starts_with(BUILTIN_RULE_SET_KEY_PREFIX);
         let mutation = Self::Edit(wire::rules::RuleSetsEditRequest {
             key: request.key,
             base_version: request.base_version,
@@ -211,7 +212,9 @@ impl RuleMutation {
         if keys.is_empty() {
             return Err(DataError::new(DataErrorKind::BadRequest));
         }
-        if let Some(key) = keys.iter().find(|key| key.as_str().starts_with("builtin."))
+        if let Some(key) = keys
+            .iter()
+            .find(|key| key.as_str().starts_with(BUILTIN_RULE_SET_KEY_PREFIX))
             && !matches!(access, TargetAccess::Validate(registry) if registry.rule_origin(key) == Some(domain::RuleOrigin::Builtin))
         {
             return Err(DataError::new(DataErrorKind::RuleSetReadOnly {

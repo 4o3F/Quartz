@@ -4,6 +4,20 @@ use num_enum::{IntoPrimitive, TryFromPrimitive};
 use serde::{Deserialize, Serialize};
 use strum::{IntoStaticStr, VariantArray};
 
+/// Published rule-file format identifier.
+pub const RULE_FORMAT_VERSION: &str = "quartz-rules/1";
+/// Key namespace reserved for bundled rule sets.
+pub const BUILTIN_RULE_SET_KEY_PREFIX: &str = "builtin.";
+
+/// Checks the nonempty lowercase ASCII rule-set key vocabulary.
+#[must_use]
+pub fn is_valid_rule_set_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte)
+        })
+}
+
 macro_rules! text_enum {
     ($(#[$meta:meta])* pub enum $name:ident { $($(#[$variant_meta:meta])* $variant:ident => $text:literal),+ $(,)? }) => {
         $(#[$meta])*
@@ -193,5 +207,47 @@ text_enum! {
         DomainOnly => "domain_only",
         /// Removes all web information.
         None => "none",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rule_set_key_vocabulary_is_stable() {
+        for key in [
+            "user.study-sites",
+            "user.my_rules-1",
+            "builtin.privacy",
+            "a",
+            "0",
+            ".",
+            "-",
+            "_",
+            "user.",
+        ] {
+            assert!(is_valid_rule_set_key(key), "{key:?}");
+        }
+        for key in [
+            "",
+            "User.rules",
+            "user.bad!",
+            "user.two words",
+            "user/child",
+            "user:child",
+            "user.中文",
+            " user.a",
+            "user.a\n",
+            "user.é",
+            "user.\0",
+        ] {
+            assert!(!is_valid_rule_set_key(key), "{key:?}");
+        }
+        for byte in u8::MIN..=u8::MAX {
+            let key = format!("user.{}", char::from(byte));
+            let accepted = matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_');
+            assert_eq!(is_valid_rule_set_key(&key), accepted, "byte {byte}");
+        }
     }
 }

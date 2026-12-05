@@ -115,7 +115,7 @@ crates/
 | `quartz-schema` | `quartz-types` |
 | `quartz-domain` | `quartz-types` |
 | `quartz-types` | 无 |
-| `quartz-i18n` | 无 |
+| `quartz-i18n` | `quartz-types` |
 
 `quartz-core` 通过以下公共入口向 `quartz` 和 `quartz-dev` 提供契约。`core`、`persistence`、`selfreg_external` 模块树仅在 crate 内可见；`ipc` 的连接、注册表与 outbox 实现子模块也仅在 crate 内可见。
 
@@ -164,7 +164,7 @@ crates/
 - **查询预算**：`quartz-core/src/query_limits.rs` 根据 `quartz_protocol::MAX_FRAME_LEN` 构造 `QUERY_LIMITS: QueryLimits`，预留 256 字节响应信封，并传入响应正文与文档引用的字节预算。`quartz-data/src/budget.rs` 按传入预算测量 JSON 字节数并裁剪响应，查询结果使用 `quartz-schema` 数据类型。
 - **数据错误边界**：`quartz-data/src/error.rs` 定义 `DataError` 与 `DataErrorKind`；核心在 `persistence/data_error.rs` 将数据错误与查询错误映射为 `ProtocolError`。
 - **平台注入与条件编译**：`quartz-core`、`quartz-data` 的平台无关模块直接编译；`quartz-ui` 的 `app`、`launch` 与 Windows 错误适配仅在 Windows 编译，模型、格式化、布局等模块在 Windows 或测试构建中编译，公共依赖集中在常规 `[dependencies]`。核心使用的 Win32 调用实现在 `quartz/src/platform/windows/`。bin 装配 `PlatformPorts`，注入区域设置、密钥生成与保护、应用图标提取、自启及浏览器注册等端口；`quartz-core` 不依赖 Windows API crate。平台生产代码通过 `quartz-types`、`quartz-domain` 和 `quartz-core` 的契约传递值；会话编号使用 `quartz-types::WindowsSessionId`，通知证据使用 `quartz-domain::selfreg::notice::Observation`，由存储层读取并经核心传给平台。
-- **类型边界**：`ApplicationId`、`WindowInstanceId`、`ClockSegmentId`、`CategoryId`、`CategoryUuid` 统一定义在 `quartz-types`，由领域层与数据结构层按需重导出；序列化仍使用原有整数或字符串。采集、浏览器、规则动作、标注、事实种类、`GapReason` 与 `ExtractionStatus` 等叶子枚举也在 `quartz-types`；浏览器扩展 ID 常量与浏览器到扩展 ID 的映射也由该 crate 定义，供数据持久化与 Native Messaging 主机注册共用；需持久化的共享整数枚举由数据层的 `SqlCode<T>` / `SqlOptionalCode<T>` 适配。复合领域结构与线协议结构分别定义，以显式 `From` / `TryFrom` 或字段转换连接。`quartz-protocol/src/op.rs` 的 `operations!` 宏统一生成 `Op`、操作名、操作族与完整角色列表；`client_request.rs` 的 `requests!` 宏统一生成全部 `CoreRequest` 实现，绑定请求、操作、响应与 `INVALIDATES_DAY`；服务端对直接绑定请求的回复使用 `respond::<R: CoreRequest>`，自控端口回复使用 `success_response` 按响应体类型编码。跨层转换不经 JSON 编解码往返。
+- **类型边界**：`ApplicationId`、`WindowInstanceId`、`ClockSegmentId`、`CategoryId`、`CategoryUuid` 统一定义在 `quartz-types`，由领域层与数据结构层按需重导出；序列化仍使用原有整数或字符串。采集、浏览器、规则动作、标注、事实种类、`GapReason` 与 `ExtractionStatus` 等叶子枚举也在 `quartz-types`；规则集键的字符校验、规则格式标识与内置规则集键前缀也由 `quartz-types` 定义，供领域层与界面共用；浏览器扩展 ID 常量与浏览器到扩展 ID 的映射也由该 crate 定义，供数据持久化与 Native Messaging 主机注册共用；需持久化的共享整数枚举由数据层的 `SqlCode<T>` / `SqlOptionalCode<T>` 适配。复合领域结构与线协议结构分别定义，以显式 `From` / `TryFrom` 或字段转换连接。`quartz-protocol/src/op.rs` 的 `operations!` 宏统一生成 `Op`、操作名、操作族与完整角色列表；`client_request.rs` 的 `requests!` 宏统一生成全部 `CoreRequest` 实现，绑定请求、操作、响应与 `INVALIDATES_DAY`；服务端对直接绑定请求的回复使用 `respond::<R: CoreRequest>`，自控端口回复使用 `success_response` 按响应体类型编码。跨层转换不经 JSON 编解码往返。
 - **IPC 解码与路由**：`ipc/session/decode.rs` 在握手后检查操作与角色，通过穷尽的 `Op` 匹配分派到各请求族的解码函数，一次解码为写入、读取、查询、自控或控制命令。`session/body.rs` 处理设置字段授权，并将 `UiOpenRequest` 的可选 toast 转为激活命令；连接层提交命令并等待类型化回复。详见 04 第 5 节。
 - **自控服务与聚合**：`Services.summary` 与 `Services.selfreg` 均为必需服务；自控端口独立于写端口，`SelfregPort` 的读写均返回类型化响应；订阅注册表取得类型化快照，经 outbox 的 `watch` 合并推送。`focus.evidence` 在核心汇总裁决证据，`selfreg.page` 返回同一已提交版本的页面快照，续页与帧预算见 04 第 6.4 节。
 - **界面隔离**：`quartz` 通过 `quartz-ui` 入口启动界面。`quartz-ui/src/model/` 不引用 GPUI；规则、自控等交互模型更新状态并返回 `Effect`，页面实体执行异步请求与渲染。`AppShell` 持有核心状态快照并管理标题栏与页面协调，`AppEnv` 持有连接、当前逻辑日、区域设置与共享显示配置，`ShellNav` 持有页面、面板选择、布局与专注卡片列数；窗口和共享实体的观察回调更新布局，`Render::render` 读取布局生成视图；跨页变化集中在 `coordination.rs`。各页的 Context、Event 与 host 适配见 07 第 2.6 节。

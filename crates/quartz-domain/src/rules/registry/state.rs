@@ -3,6 +3,7 @@ use super::{
     command_error, protocol_validation,
 };
 use crate::rules;
+use quartz_types::BUILTIN_RULE_SET_KEY_PREFIX;
 use snafu::ResultExt;
 
 use crate::rules::{
@@ -183,7 +184,7 @@ impl RegistryState {
                 ProtocolRuleError::AppendOnly,
             ));
         }
-        if key.as_str().starts_with("builtin.")
+        if key.as_str().starts_with(BUILTIN_RULE_SET_KEY_PREFIX)
             || self
                 .sets
                 .get(key)
@@ -233,7 +234,7 @@ impl RegistryState {
             .key
             .parse()
             .context(command_error::IdentitySnafu)?;
-        if origin == RuleOrigin::User && key.as_str().starts_with("builtin.") {
+        if origin == RuleOrigin::User && key.as_str().starts_with(BUILTIN_RULE_SET_KEY_PREFIX) {
             return Err(DecideRegistryCommandError::ReservedSet { key: key.clone() });
         }
         let old = self.sets.get(&key);

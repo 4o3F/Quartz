@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use snafu::{OptionExt as _, Snafu};
+pub use quartz_types::{ParseLanguageError, UiLanguage as Language};
 
 pub mod duration;
 
@@ -91,80 +91,31 @@ impl std::fmt::Display for MessageKey<'_> {
     }
 }
 
-/// An interface language with a translation catalog (10 section 1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub enum Language {
-    /// `en`, also the fallback for missing translations.
-    #[default]
-    English,
-    /// `zh-CN`
-    SimplifiedChinese,
-    /// `en-XA`: English lengthened by about 40 percent with start and end markers, for
-    /// screenshot review of truncation and hard-coded text (10 section 2.3).
-    #[cfg(debug_assertions)]
-    PseudoEnglish,
+/// Translation catalog operations for the shared interface language.
+pub trait LanguageExt {
+    /// Looks up a template in this language, falling back to English for missing messages.
+    #[must_use]
+    fn translate<'key>(self, key: MessageKey<'key>) -> Cow<'key, str>;
+    /// Checks this language's own catalog without falling back to English.
+    #[must_use]
+    fn has_message(self, key: MessageKey<'_>) -> bool;
+    /// Formats an unfinished-command diagnostic in this language.
+    #[must_use]
+    fn not_implemented(self, operation: &str) -> String;
+    /// Sets the global language shared with other rust-i18n consumers.
+    fn set_global(self);
 }
 
-/// A language code has no translation catalog.
-#[derive(Debug, Clone, PartialEq, Eq, Snafu)]
-#[snafu(display("no translation catalog for language {code:?}"))]
-pub struct ParseLanguageError {
-    code: String,
-}
-
-impl Language {
-    /// Every language with a catalog in this build.
-    pub const ALL: &[Self] = &[
-        Self::English,
-        Self::SimplifiedChinese,
-        #[cfg(debug_assertions)]
-        Self::PseudoEnglish,
-    ];
-
-    /// The locale code rust-i18n and gpui-component use, such as `zh-CN`.
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::SimplifiedChinese => "zh-CN",
-            #[cfg(debug_assertions)]
-            Self::PseudoEnglish => "en-XA",
-        }
-    }
-
-    /// The first supported language of `preferred`, in order; English when none is supported.
-    #[must_use]
-    pub fn negotiate(preferred: &[&str]) -> Self {
-        for language in preferred {
-            #[cfg(debug_assertions)]
-            if language.eq_ignore_ascii_case("en-XA") {
-                return Self::PseudoEnglish;
-            }
-            match language.split('-').next() {
-                Some(base) if base.eq_ignore_ascii_case("zh") => return Self::SimplifiedChinese,
-                Some(base) if base.eq_ignore_ascii_case("en") => return Self::English,
-                _ => {}
-            }
-        }
-        Self::English
-    }
-
-    /// Looks up a template in this language without changing the global language; English
-    /// fills in missing translations, and an unknown key comes back unchanged.
-    #[must_use]
-    pub fn translate<'key>(self, key: MessageKey<'key>) -> Cow<'key, str> {
+impl LanguageExt for Language {
+    fn translate<'key>(self, key: MessageKey<'key>) -> Cow<'key, str> {
         key.in_language(self)
     }
 
-    /// Whether this language's own catalog has `key`, without falling back to English.
-    #[must_use]
-    pub fn has_message(self, key: MessageKey<'_>) -> bool {
+    fn has_message(self, key: MessageKey<'_>) -> bool {
         key.is_in_catalog(self)
     }
 
-    /// Formats an unfinished-command diagnostic in this language.
-    #[must_use]
-    pub fn not_implemented(self, operation: &str) -> String {
+    fn not_implemented(self, operation: &str) -> String {
         rust_i18n::t!(
             "error.not_implemented",
             locale = self.code(),
@@ -173,28 +124,8 @@ impl Language {
         .into_owned()
     }
 
-    /// Makes this the global language shared with rust-i18n consumers such as gpui-component.
-    pub fn set_global(self) {
+    fn set_global(self) {
         rust_i18n::set_locale(self.code());
-    }
-}
-
-impl std::fmt::Display for Language {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.code())
-    }
-}
-
-impl std::str::FromStr for Language {
-    type Err = ParseLanguageError;
-
-    /// Parses an exact locale code of [`Language::code`].
-    fn from_str(code: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .iter()
-            .copied()
-            .find(|language| language.code() == code)
-            .context(ParseLanguageSnafu { code })
     }
 }
 

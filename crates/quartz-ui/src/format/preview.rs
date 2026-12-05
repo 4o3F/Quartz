@@ -79,6 +79,7 @@ impl From<Msg> for super::Msg {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quartz_i18n::LanguageExt as _;
     #[test]
     fn fixture_and_production_message_keys_are_unique() {
         let normal = super::super::Msg::ALL;

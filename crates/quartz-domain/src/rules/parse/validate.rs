@@ -6,17 +6,15 @@ use crate::rules::{
         field_allows, normalize_domain_value,
     },
 };
+use quartz_types::is_valid_rule_set_key;
 use regex::RegexBuilder;
 use serde_json::Value;
 
 impl Check<'_> {
     pub(super) fn target(&mut self, target: &str, path: &str) {
         if !target.split_once('/').is_some_and(|(set, id)| {
-            !set.is_empty()
+            is_valid_rule_set_key(set)
                 && !id.is_empty()
-                && set
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".-_".contains(&b))
                 && id
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))

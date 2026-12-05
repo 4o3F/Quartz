@@ -6,6 +6,7 @@ use std::fmt;
 
 use quartz_protocol::ErrorKind;
 use quartz_schema::{self as wire, topic::LocalDate};
+use quartz_types::{BUILTIN_RULE_SET_KEY_PREFIX, is_valid_rule_set_key};
 use serde::Deserialize;
 use snafu::Snafu;
 
@@ -17,9 +18,6 @@ use crate::{
     },
     request::{LoadDataError, LoadDataErrorCode},
 };
-
-/// Reserved prefix for built-in rule sets (`docs/rules/rule-format.md` §1).
-const BUILTIN_KEY_PREFIX: &str = "builtin.";
 
 crate::model::generation::define_generation! {
     /// Monotonic generation counter for dropping late validation, preview, or import responses.
@@ -606,14 +604,10 @@ pub(crate) fn extract_import_key(text: &str) -> Result<String, ExtractImportKeyE
         .set
         .and_then(|set| set.key)
         .ok_or(ExtractImportKeyError::MissingKey)?;
-    if key.is_empty()
-        || !key.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte)
-        })
-    {
+    if !is_valid_rule_set_key(&key) {
         return Err(ExtractImportKeyError::InvalidKey);
     }
-    if key.starts_with(BUILTIN_KEY_PREFIX) {
+    if key.starts_with(BUILTIN_RULE_SET_KEY_PREFIX) {
         return Err(ExtractImportKeyError::ReservedBuiltinPrefix);
     }
     Ok(key)

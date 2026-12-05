@@ -1,3 +1,4 @@
+use quartz_types::is_valid_rule_set_key;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::{fmt, str::FromStr};
@@ -21,11 +22,7 @@ impl FromStr for RuleSetKey {
 impl TryFrom<String> for RuleSetKey {
     type Error = ParseRuleSetKeyError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.is_empty()
-            || !value.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte)
-            })
-        {
+        if !is_valid_rule_set_key(&value) {
             return Err(ParseRuleSetKeyError);
         }
         Ok(Self(value))

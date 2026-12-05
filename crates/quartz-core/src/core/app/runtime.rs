@@ -23,7 +23,7 @@ use quartz_domain::capture::RunEndReason;
 use quartz_schema::{
     InstanceId,
     startup_error::{CoreError, CoreErrorCode},
-    state::{LocaleSettings, UiLanguage},
+    state::LocaleSettings,
 };
 use quartz_types::WindowsSessionId;
 use std::{error::Error, sync::Arc, time::Duration};
@@ -223,14 +223,13 @@ impl CoreRuntime {
             win_session_id: ports.session_id,
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
         };
-        let language = match ports.language {
-            quartz_i18n::Language::SimplifiedChinese => UiLanguage::SimplifiedChinese,
-            quartz_i18n::Language::English => UiLanguage::English,
-            #[cfg(debug_assertions)]
-            quartz_i18n::Language::PseudoEnglish => {
-                tracing::debug!("publishing English catalog identity for debug pseudo language");
-                UiLanguage::English
-            }
+        let language = ports.language;
+        #[cfg(debug_assertions)]
+        let language = if language == quartz_i18n::Language::PseudoEnglish {
+            tracing::debug!("publishing English catalog identity for debug pseudo language");
+            quartz_i18n::Language::English
+        } else {
+            language
         };
         let system = quartz_schema::settings::EffectiveUiSettings {
             resident: Default::default(),
