@@ -341,20 +341,19 @@ impl QueryFixture {
     ) {
         self.store
             .create_annotations(
-                quartz_schema::annotations::AnnotationsCreateRequest {
-                    entities: vec![quartz_schema::annotations::CreateAnnotation {
+                crate::store::annotations::commands::CreateAnnotations {
+                    entities: vec![crate::store::annotations::commands::CreateAnnotation {
                         uuid: quartz_schema::annotations::AnnotationId(
                             format!("abcdef00-0000-4000-8000-{id:012x}")
                                 .parse()
                                 .expect("annotation UUID"),
                         ),
                         kind,
-                        values: quartz_schema::annotations::AnnotationValues {
+                        values: quartz_types::AnnotationValues {
                             start_utc_ms: self.start + start,
                             end_utc_ms: self.start + end,
-                            category: category.map(|key| {
-                                quartz_schema::annotations::AnnotationCategory::Builtin { key }
-                            }),
+                            category: category
+                                .map(|key| quartz_types::AnnotationCategory::Builtin { key }),
                             label_preset: None,
                             label: (kind == quartz_schema::annotations::AnnotationKind::Note)
                                 .then(|| "fixture".into()),

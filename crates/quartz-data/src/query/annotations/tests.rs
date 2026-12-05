@@ -1,5 +1,6 @@
 use super::*;
 use crate::budget::JsonBytes;
+use crate::store::annotations::commands::CreateAnnotation;
 use crate::{
     query::{QueryRequest, QueryResponse},
     store::{annotations::ExecuteAnnotationWritesError, query::test_support::QueryFixture},
@@ -8,12 +9,11 @@ use quartz_domain::capture::UtcInstant;
 use quartz_schema::{
     BuiltinCategory,
     annotations::{
-        ANNOTATION_MAX_LABEL_SCALARS, ANNOTATION_MAX_NOTE_SCALARS, Annotation, AnnotationCategory,
-        AnnotationId, AnnotationKind, AnnotationValues, AnnotationsCreateRequest,
-        AnnotationsDeleteRequest, AnnotationsUpdateRequest, CreateAnnotation,
-        QueryAnnotationsRequest, UpdateAnnotation,
+        ANNOTATION_MAX_LABEL_SCALARS, ANNOTATION_MAX_NOTE_SCALARS, Annotation, AnnotationId,
+        AnnotationKind, QueryAnnotationsRequest,
     },
 };
+use quartz_types::{AnnotationCategory, AnnotationValues};
 
 struct EditingFixture {
     query: QueryFixture,
@@ -46,7 +46,7 @@ impl EditingFixture {
         self.query
             .store
             .create_annotations(
-                AnnotationsCreateRequest { entities },
+                crate::store::annotations::commands::CreateAnnotations { entities },
                 UtcInstant::try_from(now).expect("UTC"),
             )
             .expect("create annotations")
@@ -141,7 +141,9 @@ fn overlapping_notes_dismissals_and_archived_categories_keep_exact_editing_value
         ],
         10,
     );
-    let Some(AnnotationCategory::Uuid { uuid }) = &written[0].values.category else {
+    let Some(quartz_schema::annotations::AnnotationCategory::Uuid { uuid }) =
+        &written[0].values.category
+    else {
         panic!("normalized category UUID")
     };
     fixture
@@ -205,11 +207,11 @@ fn split_remainders_keep_endpoints_content_and_the_right_hand_creation_time() {
         .query
         .store
         .update_annotations(
-            AnnotationsUpdateRequest {
-                entities: vec![UpdateAnnotation {
+            crate::store::annotations::commands::UpdateAnnotations {
+                entities: vec![crate::store::annotations::commands::UpdateAnnotation {
                     uuid: left.uuid.clone(),
                     kind: None,
-                    values: AnnotationValues {
+                    values: quartz_types::AnnotationValues {
                         start_utc_ms: left.start_utc_ms,
                         end_utc_ms: left.end_utc_ms,
                         category: None,
@@ -252,13 +254,17 @@ fn snapshot_retains_old_values_and_writes_change_versions() {
         .query
         .store
         .update_annotations(
-            AnnotationsUpdateRequest {
-                entities: vec![UpdateAnnotation {
+            crate::store::annotations::commands::UpdateAnnotations {
+                entities: vec![crate::store::annotations::commands::UpdateAnnotation {
                     uuid: stored.uuid.clone(),
                     kind: None,
-                    values: AnnotationValues {
+                    values: quartz_types::AnnotationValues {
                         note: Some("已更新".into()),
-                        ..stored.values.clone()
+                        start_utc_ms: stored.values.start_utc_ms,
+                        end_utc_ms: stored.values.end_utc_ms,
+                        category: None,
+                        label_preset: stored.values.label_preset,
+                        label: stored.values.label.clone(),
                     },
                 }],
             },
@@ -285,7 +291,7 @@ fn snapshot_retains_old_values_and_writes_change_versions() {
     fixture
         .query
         .store
-        .delete_annotations(AnnotationsDeleteRequest {
+        .delete_annotations(crate::store::annotations::commands::DeleteAnnotations {
             uuids: vec![stored.uuid],
         })
         .expect("delete");
@@ -366,7 +372,7 @@ fn write_limits_reject_oversized_text_and_read_truncates_at_frame_limit() {
     oversized_label.values.label = Some("a".repeat(ANNOTATION_MAX_LABEL_SCALARS + 1));
     assert!(matches!(
         fixture.query.store.create_annotations(
-            AnnotationsCreateRequest {
+            crate::store::annotations::commands::CreateAnnotations {
                 entities: vec![oversized_label],
             },
             UtcInstant::try_from(10).expect("UTC"),
@@ -378,7 +384,7 @@ fn write_limits_reject_oversized_text_and_read_truncates_at_frame_limit() {
     oversized_note.values.note = Some("🦀".repeat(ANNOTATION_MAX_NOTE_SCALARS + 1));
     assert!(matches!(
         fixture.query.store.create_annotations(
-            AnnotationsCreateRequest {
+            crate::store::annotations::commands::CreateAnnotations {
                 entities: vec![oversized_note],
             },
             UtcInstant::try_from(10).expect("UTC"),

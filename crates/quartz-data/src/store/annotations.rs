@@ -1,6 +1,7 @@
 //! Atomic annotation writes, validation, clipping, and transaction-local day invalidations.
 
 pub(super) mod clipping;
+pub mod commands;
 
 use super::{
     Store, WriteTx,
@@ -10,6 +11,7 @@ use super::{
     versions::BumpVersionError,
 };
 use clipping::{Remainders, SplitIdentity};
+use commands::{CreateAnnotations, DeleteAnnotations, UpdateAnnotations};
 use diesel::{
     ExpressionMethods, JoinOnDsl, NullableExpressionMethods, OptionalExtension, QueryDsl,
     RunQueryDsl, SelectableHelper,
@@ -19,10 +21,10 @@ use quartz_domain::{
     facts::QueryRange,
     time::MAX_QUERY_RANGE_MS,
 };
-use quartz_schema::annotations::{
-    Annotation, AnnotationCategory, AnnotationId, AnnotationKind, AnnotationValues,
-    AnnotationsCreateRequest, AnnotationsDeleteRequest, AnnotationsResponse,
-    AnnotationsUpdateRequest,
+use quartz_schema::annotations::{self as wire, Annotation, AnnotationsResponse};
+use quartz_types::{
+    ANNOTATION_MAX_LABEL_SCALARS, ANNOTATION_MAX_NOTE_SCALARS, AnnotationCategory, AnnotationId,
+    AnnotationKind, AnnotationValues,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -98,7 +100,7 @@ pub enum ExecuteAnnotationWritesError {
     Version { source: BumpVersionError },
     #[snafu(display("invalid persisted annotation identity"))]
     Identity {
-        source: quartz_schema::ParseUuidError,
+        source: quartz_types::ParseUuidError,
     },
 }
 impl From<diesel::result::Error> for ExecuteAnnotationWritesError {
@@ -121,7 +123,7 @@ enum Mutation {
 impl Store {
     pub fn create_annotations(
         &mut self,
-        request: AnnotationsCreateRequest,
+        request: CreateAnnotations,
         now: UtcInstant,
     ) -> Result<AnnotationsResponse, ExecuteAnnotationWritesError> {
         let mut work = AnnotationWork::request();
@@ -155,7 +157,7 @@ impl Store {
     }
     pub fn update_annotations(
         &mut self,
-        request: AnnotationsUpdateRequest,
+        request: UpdateAnnotations,
         now: UtcInstant,
     ) -> Result<AnnotationsResponse, ExecuteAnnotationWritesError> {
         let mut work = AnnotationWork::request();
@@ -196,7 +198,7 @@ impl Store {
     }
     pub fn delete_annotations(
         &mut self,
-        request: AnnotationsDeleteRequest,
+        request: DeleteAnnotations,
     ) -> Result<(), ExecuteAnnotationWritesError> {
         if i64::try_from(request.uuids.len())
             .map_err(|_| ExecuteAnnotationWritesError::InvalidRange)?
@@ -248,11 +250,15 @@ impl WriteTx<'_> {
         if values.label_preset.is_some() && kind != AnnotationKind::Note {
             return Err(ExecuteAnnotationWritesError::InvalidFields);
         }
-        if values.label.as_ref().is_some_and(|text| {
-            text.chars().count() > quartz_schema::annotations::ANNOTATION_MAX_LABEL_SCALARS
-        }) || values.note.as_ref().is_some_and(|text| {
-            text.chars().count() > quartz_schema::annotations::ANNOTATION_MAX_NOTE_SCALARS
-        }) {
+        if values
+            .label
+            .as_ref()
+            .is_some_and(|text| text.chars().count() > ANNOTATION_MAX_LABEL_SCALARS)
+            || values
+                .note
+                .as_ref()
+                .is_some_and(|text| text.chars().count() > ANNOTATION_MAX_NOTE_SCALARS)
+        {
             return Err(ExecuteAnnotationWritesError::InvalidFields);
         }
         let fields_valid = match kind {
@@ -308,11 +314,11 @@ impl WriteTx<'_> {
             }
             AnnotationCategory::Builtin { key } => {
                 query.filter(categories::builtin_key.eq(match key {
-                    quartz_schema::BuiltinCategory::Development => "development",
-                    quartz_schema::BuiltinCategory::Learning => "learning",
-                    quartz_schema::BuiltinCategory::Communication => "communication",
-                    quartz_schema::BuiltinCategory::Entertainment => "entertainment",
-                    quartz_schema::BuiltinCategory::System => "system",
+                    quartz_types::BuiltinCategory::Development => "development",
+                    quartz_types::BuiltinCategory::Learning => "learning",
+                    quartz_types::BuiltinCategory::Communication => "communication",
+                    quartz_types::BuiltinCategory::Entertainment => "entertainment",
+                    quartz_types::BuiltinCategory::System => "system",
                 }))
             }
         };
@@ -516,7 +522,7 @@ impl AnnotationEntityRow {
         let category = self
             .category_uuid
             .map(|uuid| {
-                Ok::<_, ExecuteAnnotationWritesError>(AnnotationCategory::Uuid {
+                Ok::<_, ExecuteAnnotationWritesError>(wire::AnnotationCategory::Uuid {
                     uuid: uuid
                         .parse()
                         .map_err(|source| ExecuteAnnotationWritesError::Identity { source })?,
@@ -526,7 +532,7 @@ impl AnnotationEntityRow {
         Ok(Annotation {
             uuid: row.identity()?,
             kind: row.kind,
-            values: AnnotationValues {
+            values: wire::AnnotationValues {
                 start_utc_ms: row.start_utc_ms,
                 end_utc_ms: row.end_utc_ms,
                 category,

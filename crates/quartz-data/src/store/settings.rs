@@ -5,32 +5,14 @@ use quartz_domain::{
     calendar::DayStartOffset,
     capture::{SchedulerKind, UtcInstant},
 };
-use quartz_schema::settings::{
-    FirstDayOfWeekSetting, HourCycleSetting, PrewarmSettings, ResidentSettings, TitleRetention,
-    UiLanguageSetting, UiSettings,
-};
+use quartz_schema::settings::{PrewarmSettings, ResidentSettings, UiSettings};
+use quartz_types::{FirstDayOfWeekSetting, HourCycleSetting, TitleRetention, UiLanguageSetting};
 use serde::{Serialize, de::DeserializeOwned};
 
+pub mod commands;
 mod persisted;
+use commands::{SelfregSettingsPatch, SettingsPatch};
 
-/// Partial update of values persisted by the store.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct SettingsPatch {
-    pub title_retention: Option<TitleRetention>,
-    pub resident: Option<quartz_schema::settings::ResidentUpdate>,
-    pub prewarm: Option<quartz_schema::settings::PrewarmUpdate>,
-    pub language: Option<UiLanguageSetting>,
-    pub hour_cycle: Option<HourCycleSetting>,
-    pub first_day_of_week: Option<FirstDayOfWeekSetting>,
-    pub selfreg: Option<SelfregSettingsPatch>,
-}
-/// Stored self-control preferences; runtime registration status is computed by core.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct SelfregSettingsPatch {
-    pub enabled: Option<quartz_schema::settings::SelfregEnabled>,
-    pub hotkey_chain: Option<Option<quartz_schema::selfreg::ProtocolObjectId>>,
-    pub hotkeys: Option<quartz_schema::settings::HotkeyBindingsUpdate>,
-}
 /// Every supported settings row, including the obsolete recovery marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingKey {
@@ -169,7 +151,7 @@ impl Settings<'_> {
     }
     fn update_selfreg(&mut self, update: &SelfregSettingsPatch) -> Result<(), AccessSettingError> {
         if let Some(value) = update.enabled {
-            self.put_selfreg_enabled(bool::from(value))?;
+            self.put_selfreg_enabled(value)?;
         }
         if let Some(value) = &update.hotkey_chain {
             self.put(
@@ -178,12 +160,11 @@ impl Settings<'_> {
             )?;
         }
         if let Some(value) = update.hotkeys {
-            let mut bindings = self.selfreg()?.hotkeys;
+            let mut bindings = self
+                .get::<persisted::HotkeyBindings>(SettingKey::SelfregHotkeys)?
+                .unwrap_or_default();
             bindings.update(value);
-            self.put(
-                SettingKey::SelfregHotkeys,
-                &persisted::HotkeyBindings::from(bindings),
-            )?;
+            self.put(SettingKey::SelfregHotkeys, &bindings)?;
         }
         Ok(())
     }
@@ -301,18 +282,14 @@ impl Settings<'_> {
     }
     pub(super) fn title_retention(&mut self) -> Result<TitleRetention, AccessSettingError> {
         Ok(self
-            .get::<persisted::TitleRetention>(SettingKey::CaptureTitleRetention)?
-            .unwrap_or_default()
-            .into())
+            .get::<TitleRetention>(SettingKey::CaptureTitleRetention)?
+            .unwrap_or_default())
     }
     pub(super) fn put_title_retention(
         &mut self,
         value: TitleRetention,
     ) -> Result<(), AccessSettingError> {
-        self.put(
-            SettingKey::CaptureTitleRetention,
-            &persisted::TitleRetention::from(value),
-        )
+        self.put(SettingKey::CaptureTitleRetention, &value)
     }
     fn recover_capture_value<T: DeserializeOwned + Serialize + Default>(
         &mut self,
@@ -331,9 +308,8 @@ impl Settings<'_> {
         &mut self,
     ) -> Result<FirstDayOfWeekSetting, AccessSettingError> {
         Ok(self
-            .get::<persisted::FirstDayOfWeekSetting>(SettingKey::UiFirstDayOfWeek)?
-            .unwrap_or_default()
-            .into())
+            .get::<FirstDayOfWeekSetting>(SettingKey::UiFirstDayOfWeek)?
+            .unwrap_or_default())
     }
     pub(super) fn ui(&mut self) -> Result<UiSettings, AccessSettingError> {
         Ok(UiSettings {
@@ -354,13 +330,11 @@ impl Settings<'_> {
                     .into(),
             },
             language: self
-                .get::<persisted::UiLanguageSetting>(SettingKey::UiLanguage)?
-                .unwrap_or_default()
-                .into(),
+                .get::<UiLanguageSetting>(SettingKey::UiLanguage)?
+                .unwrap_or_default(),
             hour_cycle: self
-                .get::<persisted::HourCycleSetting>(SettingKey::UiHourCycle)?
-                .unwrap_or_default()
-                .into(),
+                .get::<HourCycleSetting>(SettingKey::UiHourCycle)?
+                .unwrap_or_default(),
             first_day_of_week: self.first_day_of_week()?,
         })
     }
@@ -402,22 +376,13 @@ impl Settings<'_> {
             }
         }
         if let Some(value) = request.language {
-            self.put(
-                SettingKey::UiLanguage,
-                &persisted::UiLanguageSetting::from(value),
-            )?;
+            self.put(SettingKey::UiLanguage, &value)?;
         }
         if let Some(value) = request.hour_cycle {
-            self.put(
-                SettingKey::UiHourCycle,
-                &persisted::HourCycleSetting::from(value),
-            )?;
+            self.put(SettingKey::UiHourCycle, &value)?;
         }
         if let Some(value) = request.first_day_of_week {
-            self.put(
-                SettingKey::UiFirstDayOfWeek,
-                &persisted::FirstDayOfWeekSetting::from(value),
-            )?;
+            self.put(SettingKey::UiFirstDayOfWeek, &value)?;
         }
         self.ui()
     }
@@ -476,9 +441,7 @@ impl Store {
     pub fn recover_title_retention(&mut self) -> Result<TitleRetention, AccessSettingError> {
         self.write(|tx| {
             let mut settings = Settings::new(tx.connection);
-            settings.recover_capture_value::<persisted::TitleRetention>(
-                SettingKey::CaptureTitleRetention,
-            )?;
+            settings.recover_capture_value::<TitleRetention>(SettingKey::CaptureTitleRetention)?;
             settings.title_retention()
         })
     }
@@ -535,11 +498,9 @@ impl Store {
             settings.recover_ui_value::<persisted::PrewarmEnabled>(SettingKey::UiPrewarmEnabled)?;
             settings
                 .recover_ui_value::<persisted::PrewarmOnBattery>(SettingKey::UiPrewarmOnBattery)?;
-            settings.recover_ui_value::<persisted::UiLanguageSetting>(SettingKey::UiLanguage)?;
-            settings.recover_ui_value::<persisted::HourCycleSetting>(SettingKey::UiHourCycle)?;
-            settings.recover_ui_value::<persisted::FirstDayOfWeekSetting>(
-                SettingKey::UiFirstDayOfWeek,
-            )?;
+            settings.recover_ui_value::<UiLanguageSetting>(SettingKey::UiLanguage)?;
+            settings.recover_ui_value::<HourCycleSetting>(SettingKey::UiHourCycle)?;
+            settings.recover_ui_value::<FirstDayOfWeekSetting>(SettingKey::UiFirstDayOfWeek)?;
             settings.ui()
         })
     }
@@ -815,7 +776,7 @@ mod tests {
     }
     #[test]
     fn prewarm_settings_persist_defaults_partial_updates_and_metadata_versions() {
-        use quartz_schema::settings::PrewarmUpdate;
+        use commands::PrewarmPatch;
         let directory = tempfile::tempdir().expect("isolated prewarm settings");
         let data = DataDirectory::new(directory.path());
         let mut store = Store::open(&data).expect("store");
@@ -827,8 +788,8 @@ mod tests {
             .metadata_version()
             .expect("version");
         let update = SettingsPatch {
-            prewarm: Some(PrewarmUpdate {
-                enabled: Some(PrewarmEnabled::Disabled),
+            prewarm: Some(PrewarmPatch {
+                enabled: Some(false),
                 ..Default::default()
             }),
             ..Default::default()
@@ -853,8 +814,8 @@ mod tests {
         );
         store
             .update_ui_settings(SettingsPatch {
-                prewarm: Some(PrewarmUpdate {
-                    on_battery: Some(PrewarmOnBattery::Allowed),
+                prewarm: Some(PrewarmPatch {
+                    on_battery: Some(true),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -896,8 +857,8 @@ mod tests {
             .put_metadata_version(i64::MAX)
             .expect("exhaust metadata version");
         let result = store.update_ui_settings(SettingsPatch {
-            prewarm: Some(quartz_schema::settings::PrewarmUpdate {
-                enabled: Some(PrewarmEnabled::Disabled),
+            prewarm: Some(commands::PrewarmPatch {
+                enabled: Some(false),
                 ..Default::default()
             }),
             ..Default::default()
@@ -921,8 +882,8 @@ mod tests {
             .metadata_version()
             .expect("version");
         let request = SettingsPatch {
-            resident: Some(quartz_schema::settings::ResidentUpdate {
-                enabled: Some(ResidentEnabled::Disabled),
+            resident: Some(commands::ResidentPatch {
+                enabled: Some(false),
             }),
             ..Default::default()
         };
@@ -1017,11 +978,11 @@ mod tests {
         );
         let request = SettingsPatch {
             selfreg: Some(SelfregSettingsPatch {
-                enabled: Some(quartz_schema::settings::SelfregEnabled::Enabled),
+                enabled: Some(true),
                 hotkey_chain: Some(Some(id.parse().expect("chain ID"))),
-                hotkeys: Some(quartz_schema::settings::HotkeyBindingsUpdate {
+                hotkeys: Some(commands::HotkeyBindingsPatch {
                     reserve: Some(None),
-                    start: Some(Some(quartz_schema::settings::HotkeyBinding {
+                    start: Some(Some(quartz_types::HotkeyBinding {
                         modifiers: 3,
                         key: 112,
                     })),
@@ -1046,7 +1007,7 @@ mod tests {
             .update_settings(SettingsPatch {
                 selfreg: Some(SelfregSettingsPatch {
                     hotkey_chain: Some(None),
-                    hotkeys: Some(quartz_schema::settings::HotkeyBindingsUpdate {
+                    hotkeys: Some(commands::HotkeyBindingsPatch {
                         start: Some(None),
                         ..Default::default()
                     }),

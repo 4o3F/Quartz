@@ -354,26 +354,29 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     fixture
         .store
         .create_annotations(
-            wire::annotations::AnnotationsCreateRequest {
-                entities: vec![wire::annotations::CreateAnnotation {
-                    uuid: wire::annotations::AnnotationId(
-                        "abcdef00-0000-4000-8000-000000000001"
-                            .parse()
-                            .expect("annotation UUID"),
-                    ),
-                    kind: wire::annotations::AnnotationKind::CategoryOverride,
-                    values: wire::annotations::AnnotationValues {
-                        start_utc_ms: day_start + 60_000,
-                        end_utc_ms: day_start + 120_000,
-                        category: Some(wire::annotations::AnnotationCategory::Builtin {
-                            key: wire::BuiltinCategory::Communication,
-                        }),
-                        label_preset: None,
-                        label: None,
-                        note: None,
-                    },
-                }],
-            },
+            crate::persistence::dispatch::input::StoreInput::from(
+                wire::annotations::AnnotationsCreateRequest {
+                    entities: vec![wire::annotations::CreateAnnotation {
+                        uuid: wire::annotations::AnnotationId(
+                            "abcdef00-0000-4000-8000-000000000001"
+                                .parse()
+                                .expect("annotation UUID"),
+                        ),
+                        kind: wire::annotations::AnnotationKind::CategoryOverride,
+                        values: wire::annotations::AnnotationValues {
+                            start_utc_ms: day_start + 60_000,
+                            end_utc_ms: day_start + 120_000,
+                            category: Some(wire::annotations::AnnotationCategory::Builtin {
+                                key: wire::BuiltinCategory::Communication,
+                            }),
+                            label_preset: None,
+                            label: None,
+                            note: None,
+                        },
+                    }],
+                },
+            )
+            .0,
             start.utc,
         )
         .expect("create category override");

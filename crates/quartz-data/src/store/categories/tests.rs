@@ -568,10 +568,7 @@ fn archive_preserves_annotation_and_persisted_rule_references_on_reload() {
         facts::QueryRange,
         rules::{RuleBody, registry::RegistryCommand},
     };
-    use quartz_schema::annotations::{
-        AnnotationCategory, AnnotationId, AnnotationKind, AnnotationValues,
-        AnnotationsCreateRequest, CreateAnnotation,
-    };
+    use quartz_schema::annotations::{AnnotationId, AnnotationKind};
     let mut fixture = Fixture::new();
     let category = fixture.create(1, None);
     let now = UtcInstant::try_from(100).expect("UTC");
@@ -583,14 +580,14 @@ fn archive_preserves_annotation_and_persisted_rule_references_on_reload() {
     let annotation = fixture
         .store
         .create_annotations(
-            AnnotationsCreateRequest {
-                entities: vec![CreateAnnotation {
+            crate::store::annotations::commands::CreateAnnotations {
+                entities: vec![crate::store::annotations::commands::CreateAnnotation {
                     uuid: annotation_id.clone(),
                     kind: AnnotationKind::CategoryOverride,
-                    values: AnnotationValues {
+                    values: quartz_types::AnnotationValues {
                         start_utc_ms: 0,
                         end_utc_ms: 100,
-                        category: Some(AnnotationCategory::Uuid {
+                        category: Some(quartz_types::AnnotationCategory::Uuid {
                             uuid: category.uuid.0.parse().expect("category UUID"),
                         }),
                         label_preset: None,
@@ -691,11 +688,11 @@ fn archive_preserves_annotation_and_persisted_rule_references_on_reload() {
     let retry = fixture
         .store
         .create_annotations(
-            AnnotationsCreateRequest {
-                entities: vec![CreateAnnotation {
+            crate::store::annotations::commands::CreateAnnotations {
+                entities: vec![crate::store::annotations::commands::CreateAnnotation {
                     uuid: annotation_id,
                     kind: AnnotationKind::Note,
-                    values: AnnotationValues {
+                    values: quartz_types::AnnotationValues {
                         start_utc_ms: 0,
                         end_utc_ms: 1,
                         category: None,

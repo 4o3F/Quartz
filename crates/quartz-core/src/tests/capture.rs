@@ -1813,30 +1813,33 @@ fn suspended_intervening_day_loads_owning_clock_and_counts_offline_wall_time() {
     fixture
         .store
         .create_annotations(
-            quartz_schema::annotations::AnnotationsCreateRequest {
-                entities: vec![quartz_schema::annotations::CreateAnnotation {
-                    uuid: quartz_schema::annotations::AnnotationId(
-                        "abcdef00-0000-4000-8000-000000000001"
-                            .parse()
-                            .expect("UUID"),
-                    ),
-                    kind: quartz_schema::annotations::AnnotationKind::OfflineActivity,
-                    values: quartz_schema::annotations::AnnotationValues {
-                        start_utc_ms: sampled("2025-01-02T12:00:00Z", 0)
-                            .utc
-                            .get()
-                            .as_millisecond(),
-                        end_utc_ms: sampled("2025-01-02T14:00:00Z", 0)
-                            .utc
-                            .get()
-                            .as_millisecond(),
-                        category: None,
-                        label_preset: None,
-                        label: None,
-                        note: None,
-                    },
-                }],
-            },
+            crate::persistence::dispatch::input::StoreInput::from(
+                quartz_schema::annotations::AnnotationsCreateRequest {
+                    entities: vec![quartz_schema::annotations::CreateAnnotation {
+                        uuid: quartz_schema::annotations::AnnotationId(
+                            "abcdef00-0000-4000-8000-000000000001"
+                                .parse()
+                                .expect("UUID"),
+                        ),
+                        kind: quartz_schema::annotations::AnnotationKind::OfflineActivity,
+                        values: quartz_schema::annotations::AnnotationValues {
+                            start_utc_ms: sampled("2025-01-02T12:00:00Z", 0)
+                                .utc
+                                .get()
+                                .as_millisecond(),
+                            end_utc_ms: sampled("2025-01-02T14:00:00Z", 0)
+                                .utc
+                                .get()
+                                .as_millisecond(),
+                            category: None,
+                            label_preset: None,
+                            label: None,
+                            note: None,
+                        },
+                    }],
+                },
+            )
+            .0,
             resume.utc,
         )
         .expect("offline activity");
@@ -2018,24 +2021,27 @@ impl LockBeforeSleep {
         fixture
             .store
             .create_annotations(
-                quartz_schema::annotations::AnnotationsCreateRequest {
-                    entities: vec![quartz_schema::annotations::CreateAnnotation {
-                        uuid: quartz_schema::annotations::AnnotationId(
-                            "abcdef00-0000-4000-8000-000000000002"
-                                .parse()
-                                .expect("UUID"),
-                        ),
-                        kind: quartz_schema::annotations::AnnotationKind::OfflineActivity,
-                        values: quartz_schema::annotations::AnnotationValues {
-                            start_utc_ms: locked.utc.get().as_millisecond(),
-                            end_utc_ms: resumed.utc.get().as_millisecond(),
-                            category: None,
-                            label_preset: None,
-                            label: None,
-                            note: None,
-                        },
-                    }],
-                },
+                crate::persistence::dispatch::input::StoreInput::from(
+                    quartz_schema::annotations::AnnotationsCreateRequest {
+                        entities: vec![quartz_schema::annotations::CreateAnnotation {
+                            uuid: quartz_schema::annotations::AnnotationId(
+                                "abcdef00-0000-4000-8000-000000000002"
+                                    .parse()
+                                    .expect("UUID"),
+                            ),
+                            kind: quartz_schema::annotations::AnnotationKind::OfflineActivity,
+                            values: quartz_schema::annotations::AnnotationValues {
+                                start_utc_ms: locked.utc.get().as_millisecond(),
+                                end_utc_ms: resumed.utc.get().as_millisecond(),
+                                category: None,
+                                label_preset: None,
+                                label: None,
+                                note: None,
+                            },
+                        }],
+                    },
+                )
+                .0,
                 resumed.utc,
             )
             .expect("offline activity covering lock and sleep");

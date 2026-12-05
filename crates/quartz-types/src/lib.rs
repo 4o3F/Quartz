@@ -12,10 +12,14 @@ mod fact;
 mod fact_kind;
 mod protocol_event_kind;
 mod rules;
+mod settings;
 mod uuid;
 mod vocabulary;
 mod window_instance;
-pub use annotations::{AnnotationKind, AnnotationLabelPreset};
+pub use annotations::{
+    ANNOTATION_MAX_LABEL_SCALARS, ANNOTATION_MAX_NOTE_SCALARS, AnnotationCategory, AnnotationId,
+    AnnotationKind, AnnotationLabelPreset, AnnotationValues,
+};
 pub use application::ApplicationId;
 pub use browser::{BrowserAudible, BrowserFocus, BrowserKind, BrowserWindowState};
 pub use capture::{
@@ -32,6 +36,10 @@ pub use protocol_event_kind::ProtocolEventKind;
 pub use rules::{
     Action, ExtractionStatus, MatchMode, RuleField, RuleKind, RuleOperator, RuleSetSource,
     WebAction,
+};
+pub use settings::{
+    FirstDayOfWeekSetting, HotkeyBinding, HourCycle, HourCycleSetting, TitleRetention, UiLanguage,
+    UiLanguageSetting, Weekday,
 };
 pub use uuid::{GenerateUuidError, ParseUuidError, Uuid};
 pub use vocabulary::{

@@ -1,48 +1,8 @@
 //! Typed subscription snapshots (04 §7 and 10 §1).
 
 use crate::status::{BrowserStream, StopReason};
+pub use quartz_types::{HourCycle, UiLanguage, Weekday};
 use serde::{Deserialize, Serialize};
-
-/// Supported production UI languages, independent of regional formatting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum UiLanguage {
-    /// English.
-    #[serde(rename = "en")]
-    English,
-    /// Simplified Chinese.
-    #[serde(rename = "zh-CN")]
-    SimplifiedChinese,
-}
-
-/// Clock format resolved from the Windows regional time pattern.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HourCycle {
-    /// Twelve-hour clock.
-    H12,
-    /// Twenty-four-hour clock.
-    H24,
-}
-
-/// First calendar weekday resolved independently of UI language.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Weekday {
-    /// Monday.
-    Monday,
-    /// Tuesday.
-    Tuesday,
-    /// Wednesday.
-    Wednesday,
-    /// Thursday.
-    Thursday,
-    /// Friday.
-    Friday,
-    /// Saturday.
-    Saturday,
-    /// Sunday.
-    Sunday,
-}
 
 /// User regional settings resolved by the core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

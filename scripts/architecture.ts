@@ -439,6 +439,90 @@ function platformStorageViolations(path: string, code: string): string[] {
   );
 }
 
+function storeWriteInputViolations(path: string, code: string): string[] {
+  const prefix = "crates/quartz-data/src/store/";
+  if (!path.startsWith(prefix)) return [];
+  const relative = path.slice(prefix.length);
+  if (
+    !/^(?:settings(?:\.rs|\/)|annotations(?:\.rs|\/)|data\/delete_range\/)/
+      .test(relative)
+  ) return [];
+  const inputs = new Set([
+    "SettingsSetRequest",
+    "ResidentUpdate",
+    "PrewarmUpdate",
+    "SelfregUpdate",
+    "HotkeyBindingsUpdate",
+    "AnnotationsCreateRequest",
+    "AnnotationsUpdateRequest",
+    "AnnotationsDeleteRequest",
+    "CreateAnnotation",
+    "UpdateAnnotation",
+    "DataDeleteSubject",
+    "ANNOTATION_MAX_LABEL_SCALARS",
+    "ANNOTATION_MAX_NOTE_SCALARS",
+    "ParseUuidError",
+  ]);
+  const aliases = new Set(["quartz_schema"]);
+  const offsets: number[] = [];
+  const importedTypes = new Set<string>();
+  for (const match of code.matchAll(/\buse\s+([^;]+);/g)) {
+    const paths = usePaths(match[1]);
+    if (!paths.some((parts) => parts[0] === "quartz_schema")) continue;
+    for (const parts of paths) {
+      if (parts[0] !== "quartz_schema") continue;
+      const name = parts.at(-1) ?? "";
+      if (/^[A-Z]/.test(name)) importedTypes.add(name);
+      if (name === "*") offsets.push(match.index);
+    }
+    for (const alias of match[1].matchAll(/\bas\s+(\w+)/g)) {
+      aliases.add(alias[1]);
+      if (/^[A-Z]/.test(alias[1])) importedTypes.add(alias[1]);
+    }
+    if (
+      paths.some((parts) =>
+        parts[0] === "quartz_schema" && inputs.has(parts.at(-1) ?? "")
+      )
+    ) offsets.push(match.index);
+  }
+  const schemaPath = `(?:${
+    [...aliases].join("|")
+  })\\s*::\\s*(?:(?:settings|annotations|data)\\s*::\\s*)?`;
+  const references = new RegExp(
+    `\\b${schemaPath}(?:${[...inputs].join("|")})\\b`,
+    "g",
+  );
+  for (const match of code.matchAll(references)) offsets.push(match.index);
+  if (
+    relative.endsWith("/commands.rs") ||
+    relative.startsWith("data/delete_range/")
+  ) {
+    for (const match of code.matchAll(/\bquartz_schema\b/g)) {
+      offsets.push(match.index);
+    }
+  }
+  const schemaParameter = new RegExp(`\\b${schemaPath}[A-Z]\\w*`);
+  const importedParameter = importedTypes.size
+    ? new RegExp(`(?<![\\w:])(?:${[...importedTypes].join("|")})\\b`)
+    : null;
+  for (const match of code.matchAll(/\bfn\s+(\w+)[^({]*\(([^)]*)\)/g)) {
+    if (match[1] === "settings_response") continue;
+    if (schemaParameter.test(match[2]) || importedParameter?.test(match[2])) {
+      offsets.push(match.index);
+    }
+  }
+  const conversionInput = new RegExp(
+    `\\bimpl\\s+From\\s*<\\s*&?\\s*${schemaPath}`,
+    "g",
+  );
+  for (const match of code.matchAll(conversionInput)) offsets.push(match.index);
+  return [...new Set(offsets)].sort((a, b) => a - b).map((offset) =>
+    `${
+      location(path, code, offset)
+    }: store write inputs must use storage commands or shared values (G9)`
+  );
+}
+
 function dataOperationLiteralViolations(
   path: string,
   code: string,
@@ -575,6 +659,7 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
     violations.push(
       ...persistenceLayerViolations(path, code),
       ...platformStorageViolations(path, code),
+      ...storeWriteInputViolations(path, code),
       ...dataOperationLiteralViolations(path, code, literals, operations),
     );
     if (!path.startsWith(corePrefix)) continue;
@@ -636,7 +721,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G8: persistence layering, data IPC operation literals and platform storage isolation).",
+    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G9: persistence layering, data IPC operation literals, platform storage isolation and store write inputs).",
   );
 }
 

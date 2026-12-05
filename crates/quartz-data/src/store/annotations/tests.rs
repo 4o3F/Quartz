@@ -1,3 +1,4 @@
+use super::commands::{CreateAnnotation, UpdateAnnotation};
 use super::*;
 use crate::{
     data_directory::DataDirectory,
@@ -5,10 +6,7 @@ use crate::{
 };
 use quartz_domain::capture::limits::UTC_DAY_MS;
 use quartz_schema::annotations::AnnotationLabelPreset;
-use quartz_schema::{
-    BuiltinCategory,
-    annotations::{CreateAnnotation, UpdateAnnotation},
-};
+use quartz_types::BuiltinCategory;
 
 struct Fixture {
     store: Store,
@@ -30,7 +28,7 @@ impl Fixture {
         entities: Vec<CreateAnnotation>,
     ) -> Result<AnnotationsResponse, ExecuteAnnotationWritesError> {
         self.store.create_annotations(
-            AnnotationsCreateRequest { entities },
+            CreateAnnotations { entities },
             UtcInstant::try_from(100).expect("UTC"),
         )
     }
@@ -39,7 +37,7 @@ impl Fixture {
         entities: Vec<UpdateAnnotation>,
     ) -> Result<AnnotationsResponse, ExecuteAnnotationWritesError> {
         self.store.update_annotations(
-            AnnotationsUpdateRequest { entities },
+            UpdateAnnotations { entities },
             UtcInstant::try_from(200).expect("UTC"),
         )
     }
@@ -262,7 +260,7 @@ fn updates_clip_and_retry_preserves_timestamps_and_versions() {
     let retry = fixture
         .store
         .update_annotations(
-            AnnotationsUpdateRequest {
+            UpdateAnnotations {
                 entities: vec![changed],
             },
             UtcInstant::try_from(300).expect("later clock"),
@@ -326,14 +324,14 @@ fn delete_missing_succeeds_and_deletion_never_restores_clipped_ranges() {
         .expect("split");
     fixture
         .store
-        .delete_annotations(AnnotationsDeleteRequest {
+        .delete_annotations(DeleteAnnotations {
             uuids: vec![id(2), id(9)],
         })
         .expect("delete");
     fixture.store.take_committed_versions();
     fixture
         .store
-        .delete_annotations(AnnotationsDeleteRequest { uuids: vec![id(2)] })
+        .delete_annotations(DeleteAnnotations { uuids: vec![id(2)] })
         .expect("retry delete");
     assert!(fixture.store.take_committed_versions().facts.is_empty());
     let rows = fixture.rows();
@@ -520,7 +518,7 @@ fn all_old_new_split_trimmed_and_deleted_utc_days_are_invalidated() {
     );
     fixture
         .store
-        .delete_annotations(AnnotationsDeleteRequest { uuids: vec![id(1)] })
+        .delete_annotations(DeleteAnnotations { uuids: vec![id(1)] })
         .expect("delete multi-day left");
     let deleted = fixture.store.take_committed_versions();
     assert_eq!(
@@ -698,7 +696,7 @@ fn label_preset_is_rejected_on_every_non_note_kind() {
         );
         fixture
             .store
-            .delete_annotations(AnnotationsDeleteRequest { uuids: vec![id(1)] })
+            .delete_annotations(DeleteAnnotations { uuids: vec![id(1)] })
             .expect("remove non-note");
     }
     assert!(fixture.rows().is_empty());

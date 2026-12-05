@@ -3,52 +3,15 @@
 use crate::{BuiltinCategory, Uuid};
 use serde::{Deserialize, Serialize};
 
-/// Maximum length of an annotation label in Unicode scalar values.
-///
-/// Bounded on write so a single annotation stays well under the 1 MiB frame limit
-/// even under worst-case JSON escaping.
-pub const ANNOTATION_MAX_LABEL_SCALARS: usize = 256;
-
-/// Maximum length of an annotation note in Unicode scalar values.
-///
-/// Bounded on write (~24 KiB worst-case escaped JSON) so full annotations always
-/// fit in a single response without text chunking.
-pub const ANNOTATION_MAX_NOTE_SCALARS: usize = 4_096;
+pub use quartz_types::{ANNOTATION_MAX_LABEL_SCALARS, ANNOTATION_MAX_NOTE_SCALARS};
 
 /// Maximum saved annotation entities returned by a single `query.annotations` call.
 pub const ANNOTATIONS_MAX_ENTITIES: usize = 2_000;
 
-/// Client-supplied durable identity of an annotation.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct AnnotationId(pub Uuid);
+pub use quartz_types::{
+    AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset, AnnotationValues,
+};
 
-pub use quartz_types::AnnotationKind;
-
-pub use quartz_types::AnnotationLabelPreset;
-
-/// Category lookup accepted by annotation writes; responses use the durable UUID.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AnnotationCategory {
-    Uuid { uuid: Uuid },
-    Builtin { key: BuiltinCategory },
-}
-
-/// Final range and optional content; absent optional fields clear previous values on update.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AnnotationValues {
-    pub start_utc_ms: i64,
-    pub end_utc_ms: i64,
-    #[serde(default)]
-    pub category: Option<AnnotationCategory>,
-    #[serde(default)]
-    pub label_preset: Option<AnnotationLabelPreset>,
-    #[serde(default)]
-    pub label: Option<String>,
-    #[serde(default)]
-    pub note: Option<String>,
-}
 /// One entity in an atomic create request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "AnnotationRequestWire<AnnotationKind>")]

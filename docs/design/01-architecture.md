@@ -121,7 +121,7 @@ crates/
 
 架构边界与依赖规则：
 
-`scripts/architecture.ts` 检查全部依赖种类及平台条件依赖的白名单、源码跨层引用、`quartz-core` 的 Windows API 隔离、UI 模型的 GPUI 隔离、UI 预览隔离、持久化分层、数据层操作名隔离、平台存储隔离和 P3 规则。`deno task architecture` 执行检查，`scripts/architecture_test.ts` 验证守卫及真实工作区，纳入 `deno task test`。
+`scripts/architecture.ts` 检查全部依赖种类及平台条件依赖的白名单、源码跨层引用、`quartz-core` 的 Windows API 隔离、UI 模型的 GPUI 隔离、UI 预览隔离、持久化分层、数据层操作名隔离、平台存储隔离、存储写入输入隔离和 P3 规则。`deno task architecture` 执行检查，`scripts/architecture_test.ts` 验证守卫及真实工作区，纳入 `deno task test`。
 
 | 守卫 | 约束 |
 |---|---|
@@ -133,13 +133,15 @@ crates/
 | G6 持久化分层 | 禁止 `quartz-core/src/persistence/` 的生产模块引用 `crate::core::app` |
 | G7 数据层操作名隔离 | 禁止 `quartz-data` 的生产模块包含 `quartz-protocol/src/op.rs` 声明的 IPC 操作名字符串；排除注释和测试模块 |
 | G8 平台存储隔离 | 禁止 `quartz/src/platform/` 的生产模块引用 `quartz_data::store`；排除测试模块、测试文件与 `test_support`，平台使用值类型、领域层或核心导出的契约 |
+| G9 存储写入输入隔离 | `store/settings`、`store/annotations` 和 `store/data/delete_range` 的写入输入使用存储命令或共享值类型；禁止重新引入对应的 schema 写入请求，保留读取响应投影 |
 | P3 核心隔离 | 禁止 `quartz-core/src/core/` 的生产模块引用 `crate::ipc`，排除测试模块 |
 | UI 预览隔离 | 显式预览模块之外禁止 `is_preview`、`is_focus_preview`、`is_policy_preview`、`preview_conflict`、`preview_item_failed`，包括受 `preview` feature 门控的代码；自引用测试依赖不得开启 `preview`。模块清单见 07 第 11 节 |
 
 - **纯领域层**：`quartz-domain` 接收外壳传入的时间、配置与信号，以 `decide`、`apply`、`replay` 分离命令决策与事件回放，不依赖 Windows、SQLite 或 GPUI。
 - **函数式核心与 I/O 执行分离（sans-IO）**：采集状态机、规则注册表与截止时间调度器在领域层决策；`quartz-core` 执行应用协调和提交顺序，`quartz-data` 执行数据库操作。查询管线在数据库线程使用只读连接，按批调度。
 - **存储封装**：生产 SQL 与数据库驱动集中在 `quartz-data`；`quartz`、`quartz-core`、`quartz-ui`、`quartz-protocol`、`quartz-schema`、`quartz-domain` 和 `quartz-types` 禁止直接依赖 `diesel`、`diesel_migrations`、`rusqlite` 或 `libsqlite3-sys`。自控通过 `Store::selfreg()` 取得 `SelfregDb`，由 `immediate` 或 `transaction` 闭包提供 `SelfregTx`，不向调用层暴露 `SqliteConnection`。事件、请求回执与判例规则在同一事务提交，成功后发布内存快照。
-- **设置读写边界**：核心接收 `SettingsSetRequest`，经 `settings_patch` 转为仅含持久字段的 `SettingsPatch` 交给 `Store::update_settings`；自控部分使用 `SelfregSettingsPatch`。设置读取携带系统默认值与准入时读取的自启状态，执行时由 `persistence/settings.rs` 的 `SettingsReadInputs::into_context` 加入热键状态，生成数据层的 `SettingsReadContext`。自启与界面通知端口定义在 `persistence/ports.rs`，`AutostartFailure` 在核心的 `persistence/diagnostics.rs` 分类并映射协议错误。`Workers::start` 接收 `SettingsPorts`，返回已配置设置读取、自启、通知与完成唤醒的完整端口。
+- **设置读写边界**：核心接收 `SettingsSetRequest`，经 `settings_patch` 转为仅含持久字段的 `SettingsPatch` 交给 `Store::update_settings`；自控部分使用 `SelfregSettingsPatch`。补丁由 `store/settings/commands.rs` 定义，保留期、语言、时制、每周首日与热键绑定值由 `quartz-types` 定义，`persistence/dispatch/input.rs` 通过 `StoreInput<T>` 的 `From` 实现逐类转换 schema 输入；这些共享值直接按其 serde 定义读写设置 JSON；`store/settings/persisted.rs` 保留布尔默认值、热键组合与链标识的存储适配。设置读取携带系统默认值与准入时读取的自启状态，执行时由 `persistence/settings.rs` 的 `SettingsReadInputs::into_context` 加入热键状态，生成数据层的 `SettingsReadContext`。自启与界面通知端口定义在 `persistence/ports.rs`，`AutostartFailure` 在核心的 `persistence/diagnostics.rs` 分类并映射协议错误。`Workers::start` 接收 `SettingsPorts`，返回已配置设置读取、自启、通知与完成唤醒的完整端口。
+- **注解与删除写入边界**：注解创建、更新、删除接收 `store/annotations/commands.rs` 中的命令，按应用或域名删除接收存储的 `DeleteSubject`；核心在 `persistence/dispatch/input.rs` 转换 schema 请求。`AnnotationId`、`AnnotationCategory`、`AnnotationValues` 与注解文本长度上限位于 `quartz-types`，由 schema 保留原路径重导出。存储中的注解、设置、事实、自控摘要与查询响应继续直接投影为 schema 类型。
 - **查询预算**：`quartz-core/src/query_limits.rs` 根据 `quartz_protocol::MAX_FRAME_LEN` 构造 `QUERY_LIMITS: QueryLimits`，预留 256 字节响应信封，并传入响应正文与文档引用的字节预算。`quartz-data/src/budget.rs` 按传入预算测量 JSON 字节数并裁剪响应，查询结果使用 `quartz-schema` 数据类型。
 - **数据错误边界**：`quartz-data/src/error.rs` 定义 `DataError` 与 `DataErrorKind`；核心在 `persistence/data_error.rs` 将数据错误与查询错误映射为 `ProtocolError`。
 - **平台注入与条件编译**：`quartz-core`、`quartz-data` 的平台无关模块直接编译；`quartz-ui` 的 `app`、`launch` 与 Windows 错误适配仅在 Windows 编译，模型、格式化、布局等模块在 Windows 或测试构建中编译，公共依赖集中在常规 `[dependencies]`。核心使用的 Win32 调用实现在 `quartz/src/platform/windows/`。bin 装配 `PlatformPorts`，注入区域设置、密钥生成与保护、应用图标提取、自启及浏览器注册等端口；`quartz-core` 不依赖 Windows API crate。平台生产代码通过 `quartz-types`、`quartz-domain` 和 `quartz-core` 的契约传递值；会话编号使用 `quartz-types::WindowsSessionId`，通知证据使用 `quartz-domain::selfreg::notice::Observation`，由存储层读取并经核心传给平台。

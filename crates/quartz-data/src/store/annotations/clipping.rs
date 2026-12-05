@@ -1,7 +1,7 @@
 //! Value-only subtraction of half-open ranges and deterministic remainder identities.
 
 use quartz_domain::facts::QueryRange;
-use quartz_schema::annotations::AnnotationId;
+use quartz_types::AnnotationId;
 use sha2::{Digest, Sha256};
 
 /// Surviving portions of an older range, before and after the writing range.

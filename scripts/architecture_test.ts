@@ -926,3 +926,102 @@ Deno.test("G8 ignores inline tests, test files, test support and cfg(test) child
     [],
   );
 });
+
+Deno.test("G9 rejects schema write DTOs in the migrated store modules", () => {
+  for (
+    const [module, content] of [
+      [
+        "annotations.rs",
+        "use quartz_schema::annotations::ANNOTATION_MAX_LABEL_SCALARS;",
+      ],
+      [
+        "annotations.rs",
+        "struct Error { source: quartz_schema::ParseUuidError }",
+      ],
+
+      [
+        "annotations.rs",
+        "use quartz_schema::annotations::AnnotationValues as Values; fn write(value: Values) {}",
+      ],
+      [
+        "settings.rs",
+        "use quartz_schema::settings::TitleRetention; fn write(value: TitleRetention) {}",
+      ],
+      [
+        "settings.rs",
+        "use quartz_schema::settings as dto; fn write(value: dto::ResidentUpdate) {}",
+      ],
+      [
+        "settings.rs",
+        "use quartz_schema::settings::{ResidentUpdate as Update, PrewarmUpdate};",
+      ],
+      [
+        "settings/persisted.rs",
+        "use quartz_schema::settings as wire; fn convert(value: wire::HotkeyBindingsUpdate) {}",
+      ],
+      [
+        "annotations.rs",
+        "use quartz_schema::{annotations::{AnnotationsCreateRequest as Create}};",
+      ],
+      [
+        "annotations.rs",
+        "use quartz_schema::annotations as wire; fn write(values: wire::AnnotationValues) {}",
+      ],
+      [
+        "annotations/commands.rs",
+        "use quartz_schema::annotations::AnnotationValues;",
+      ],
+      [
+        "data/delete_range/mod.rs",
+        "use quartz_schema::data::DataDeleteSubject;",
+      ],
+      [
+        "data/delete_range/annotations.rs",
+        "use quartz_schema::annotations::AnnotationId;",
+      ],
+    ]
+  ) {
+    const violations = sourceViolations([{
+      path: `crates/quartz-data/src/store/${module}`,
+      content,
+    }]);
+    if (!violations.some((value) => value.includes("(G9)"))) {
+      throw new Error(`missed ${module}: ${content}`);
+    }
+  }
+});
+
+Deno.test("G9 permits response projections, commands, queries and test fixtures", () => {
+  equal(
+    sourceViolations([
+      {
+        path: "crates/quartz-data/src/store/settings.rs",
+        content: `use quartz_schema::settings::{SettingsResponse, UiSettings};
+#[cfg(test)] mod tests { use quartz_schema::settings::ResidentUpdate; }`,
+      },
+      {
+        path: "crates/quartz-data/src/store/settings/persisted.rs",
+        content: "impl From<TitleRetention> for wire::TitleRetention {}",
+      },
+      {
+        path: "crates/quartz-data/src/store/annotations.rs",
+        content:
+          "use quartz_schema::annotations::{self as wire, Annotation, AnnotationsResponse}; fn write(values: quartz_types::AnnotationValues) {}",
+      },
+      {
+        path: "crates/quartz-data/src/store/annotations/commands.rs",
+        content:
+          "use quartz_types::{AnnotationId, AnnotationValues}; pub struct CreateAnnotation { uuid: AnnotationId, values: AnnotationValues }",
+      },
+      {
+        path: "crates/quartz-data/src/store/query/input.rs",
+        content: "use quartz_schema::annotations::AnnotationValues;",
+      },
+      {
+        path: "crates/quartz-data/src/store/data/tests.rs",
+        content: "use quartz_schema::data::DataDeleteSubject;",
+      },
+    ]),
+    [],
+  );
+});

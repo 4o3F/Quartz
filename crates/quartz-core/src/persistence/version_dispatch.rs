@@ -914,26 +914,29 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
         fixture
             .store
             .create_annotations(
-                quartz_schema::annotations::AnnotationsCreateRequest {
-                    entities: vec![quartz_schema::annotations::CreateAnnotation {
-                        uuid: quartz_schema::annotations::AnnotationId(
-                            "00000000-0000-4000-8000-000000000099"
-                                .parse()
-                                .expect("uuid"),
-                        ),
-                        kind: quartz_schema::annotations::AnnotationKind::Note,
-                        values: quartz_schema::annotations::AnnotationValues {
-                            start_utc_ms: midnight - 1000,
-                            end_utc_ms: midnight + 1000,
-                            category: None,
-                            label_preset: Some(
-                                quartz_schema::annotations::AnnotationLabelPreset::Rest,
+                crate::persistence::dispatch::input::StoreInput::from(
+                    quartz_schema::annotations::AnnotationsCreateRequest {
+                        entities: vec![quartz_schema::annotations::CreateAnnotation {
+                            uuid: quartz_schema::annotations::AnnotationId(
+                                "00000000-0000-4000-8000-000000000099"
+                                    .parse()
+                                    .expect("uuid"),
                             ),
-                            label: None,
-                            note: None,
-                        },
-                    }],
-                },
+                            kind: quartz_schema::annotations::AnnotationKind::Note,
+                            values: quartz_schema::annotations::AnnotationValues {
+                                start_utc_ms: midnight - 1000,
+                                end_utc_ms: midnight + 1000,
+                                category: None,
+                                label_preset: Some(
+                                    quartz_schema::annotations::AnnotationLabelPreset::Rest,
+                                ),
+                                label: None,
+                                note: None,
+                            },
+                        }],
+                    },
+                )
+                .0,
                 quartz_domain::capture::UtcInstant::try_from(midnight).expect("UTC"),
             )
             .expect("midnight annotation");

@@ -7,7 +7,7 @@ mod info;
 mod retention;
 pub use backup::CreateManualBackupError;
 pub use compact::CompactDatabaseError;
-pub use delete_range::{DeleteRangeError, DeleteRangeSummary};
+pub use delete_range::{DeleteRangeError, DeleteRangeSummary, DeleteSubject};
 pub use info::ReadDataInfoError;
 pub use retention::{PurgeTitlesError, PurgeTitlesSummary};
 #[cfg(any(test, feature = "test-support"))]

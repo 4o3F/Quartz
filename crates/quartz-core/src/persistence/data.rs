@@ -133,7 +133,11 @@ impl DataRequest {
                 })?;
                 let range = resolve_subject_range(&request, now, settings.day_start_offset, &zone)?;
                 let summary = store
-                    .delete_subject(range, now, &request.subject)
+                    .delete_subject(
+                        range,
+                        now,
+                        &super::dispatch::input::StoreInput::from(request.subject).0,
+                    )
                     .map_err(|error| WriteFailure::data_delete(&error).into_protocol_error())?;
                 let days = store.range_versions(range).map_err(|_| {
                     WriteFailure::Data(DataFailure::ReadVersions).into_protocol_error()

@@ -91,7 +91,10 @@ fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
             Fault::DanglingCategory => {
                 fixture
                     .store
-                    .create_annotations(request.clone(), now)
+                    .create_annotations(
+                        crate::persistence::dispatch::input::StoreInput::from(request.clone()).0,
+                        now,
+                    )
                     .expect("existing annotation");
                 fixtures::break_annotation_category(&mut fixture.store)
                     .expect("dangling category fixture");

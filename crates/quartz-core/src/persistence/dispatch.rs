@@ -1,5 +1,8 @@
 //! Bounded I/O and main-thread admission to the database writer.
 
+pub(crate) mod input;
+use input::StoreInput;
+
 use super::{
     data::DataRequest,
     diagnostics::{AutostartFailure, WriteFailure},
@@ -207,13 +210,13 @@ impl WriteRequest {
                 ));
             }
             Self::Annotations(AnnotationWrite::Create(request)) => store
-                .create_annotations(request, now)
+                .create_annotations(StoreInput::from(request).0, now)
                 .map(WriteResponse::Annotations),
             Self::Annotations(AnnotationWrite::Update(request)) => store
-                .update_annotations(request, now)
+                .update_annotations(StoreInput::from(request).0, now)
                 .map(WriteResponse::Annotations),
             Self::Annotations(AnnotationWrite::Delete(request)) => store
-                .delete_annotations(request)
+                .delete_annotations(StoreInput::from(request).0)
                 .map(|()| WriteResponse::Accepted(quartz_schema::status::AcceptedBody)),
             #[cfg(any(test, feature = "test-support"))]
             Self::BumpMetadata { outcome } => {
@@ -508,21 +511,7 @@ impl WritePort {
 fn settings_patch(
     request: quartz_schema::settings::SettingsSetRequest,
 ) -> quartz_data::store::SettingsPatch {
-    quartz_data::store::SettingsPatch {
-        title_retention: request.title_retention,
-        resident: request.resident,
-        prewarm: request.prewarm,
-        language: request.language,
-        hour_cycle: request.hour_cycle,
-        first_day_of_week: request.first_day_of_week,
-        selfreg: request
-            .selfreg
-            .map(|update| quartz_data::store::SelfregSettingsPatch {
-                enabled: update.enabled,
-                hotkey_chain: update.hotkey_chain,
-                hotkeys: update.hotkeys,
-            }),
-    }
+    StoreInput::from(request).0
 }
 
 #[cfg(test)]
@@ -580,10 +569,7 @@ mod tests {
         );
         assert!(patch.title_retention.is_none());
         let selfreg = patch.selfreg.expect("stored self-control preferences");
-        assert_eq!(
-            selfreg.enabled,
-            Some(quartz_schema::settings::SelfregEnabled::Disabled)
-        );
+        assert_eq!(selfreg.enabled, Some(false));
         assert_eq!(selfreg.hotkey_chain, Some(None));
         let hotkeys = selfreg.hotkeys.expect("partial hotkey update");
         assert_eq!(hotkeys.start, Some(None));

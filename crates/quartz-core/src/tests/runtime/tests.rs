@@ -318,8 +318,8 @@ mod selfreg_wiring {
         store
             .update_settings(quartz_data::store::SettingsPatch {
                 selfreg: Some(quartz_data::store::SelfregSettingsPatch {
-                    enabled: Some(quartz_schema::settings::SelfregEnabled::Enabled),
-                    hotkey_chain: Some(chain),
+                    enabled: Some(true),
+                    hotkey_chain: Some(chain.map(|id| id.0)),
                     ..Default::default()
                 }),
                 ..Default::default()
