@@ -183,9 +183,6 @@ pub enum DecideRegistryCommandError {
     /// Rule publication epoch exhausted.
     #[snafu(display("rule publication epoch exhausted"))]
     EpochOverflow,
-    /// An existing rule set cannot change its parent.
-    #[snafu(display("an existing rule set cannot change its parent"))]
-    ReparentSet,
     /// An existing rule set cannot change its rule family.
     #[snafu(display("an existing rule set cannot change its kind"))]
     ChangeRuleKind,

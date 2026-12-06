@@ -298,10 +298,6 @@ impl MutationTargets {
                     key,
                     field: wire::rules::RuleSetIdentityField::Kind,
                 },
-                DecideRegistryCommandError::ReparentSet => DataErrorKind::RuleSetIdentity {
-                    key,
-                    field: wire::rules::RuleSetIdentityField::Parent,
-                },
                 DecideRegistryCommandError::MissingSet
                 | DecideRegistryCommandError::MissingRevision => {
                     DataErrorKind::RuleSetNotFound { key }
@@ -710,20 +706,16 @@ mod tests {
                 ..
             }
         ));
-        assert!(matches!(
+        assert!(
             fixture
                 .validate(
                     "user.draft",
                     1,
                     &format!("{text}parent='builtin.classification'\n")
                 )
-                .expect_err("parent identity")
-                .kind,
-            DataErrorKind::RuleSetIdentity {
-                field: wire::rules::RuleSetIdentityField::Parent,
-                ..
-            }
-        ));
+                .expect("reparent")
+                .valid
+        );
         let mismatch = fixture
             .validate("user.other", 0, text)
             .expect("key mismatch is a diagnostic");
@@ -1074,6 +1066,35 @@ mod tests {
         let stored = fixture.store.rule_sets().load().expect("stored state");
         let entry = stored.sets().get(&key).expect("recreated rule set");
         assert_eq!(entry.current.set.header.kind, domain::RuleKind::Privacy);
+        assert_eq!(entry.current.set.header.parent, None);
+    }
+
+    #[test]
+    fn an_active_set_can_move_under_another_parent() {
+        let mut fixture = ValidationFixture::new();
+        let text = "format='quartz-rules/1'\n[set]\nkey='user.draft'\nkind='classification'\nname='Draft'\n";
+        fixture.edit("user.draft", 0, text);
+        fixture.edit(
+            "user.draft",
+            1,
+            &format!("{text}parent='builtin.classification'\n"),
+        );
+        let stored = fixture.store.rule_sets().load().expect("stored state");
+        let entry = stored
+            .sets()
+            .get(&"user.draft".parse().expect("key"))
+            .expect("moved set");
+        assert_eq!(entry.current.version, 2);
+        assert_eq!(
+            entry.current.set.header.parent.as_deref(),
+            Some("builtin.classification")
+        );
+        fixture.edit("user.draft", 2, text);
+        let stored = fixture.store.rule_sets().load().expect("stored state");
+        let entry = stored
+            .sets()
+            .get(&"user.draft".parse().expect("key"))
+            .expect("moved set");
         assert_eq!(entry.current.set.header.parent, None);
     }
 }

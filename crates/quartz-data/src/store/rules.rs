@@ -454,11 +454,11 @@ impl<'connection> RuleSetTransaction<'connection> {
                     rule_sets::table
                         .filter(rule_sets::key.eq(update.key.as_str()))
                         .filter(rule_sets::current_version.eq(i64::from(expected)))
-                        // Deleted rows may be recreated under a new parent or kind.
+                        // Parents may change; only a deleted row may be recreated as another kind.
                         .filter(
-                            rule_sets::deleted_utc_ms.is_not_null().or(rule_sets::kind
-                                .eq(super::enums::SqlCode(kind))
-                                .and(rule_sets::parent_id.is(parent_id))),
+                            rule_sets::deleted_utc_ms
+                                .is_not_null()
+                                .or(rule_sets::kind.eq(super::enums::SqlCode(kind))),
                         )
                         .filter(rule_sets::source.eq(super::enums::SqlCode(source)))
                         .filter(rule_sets::chain_id.is(chain_id))

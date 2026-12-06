@@ -241,11 +241,9 @@ impl RegistryState {
         if old.is_some_and(|entry| entry.origin != origin) {
             return Err(DecideRegistryCommandError::ReservedSet { key: key.clone() });
         }
-        // A deleted key starts a new life: only an active set pins its parent and kind.
+        // A deleted key starts a new life: only an active set pins its kind. Parents may change;
+        // ancestry, family, and target checks run when the candidate snapshot is built.
         let active = old.filter(|entry| entry.deletion == RuleSetDeletion::Active);
-        if active.is_some_and(|entry| entry.current.set.header.parent != set.header.parent) {
-            return Err(DecideRegistryCommandError::ReparentSet);
-        }
         if active.is_some_and(|entry| entry.current.set.header.kind != set.header.kind) {
             return Err(DecideRegistryCommandError::ChangeRuleKind);
         }

@@ -240,7 +240,7 @@ fn toggle_and_delete_have_explicit_atomic_write_descriptions() {
 }
 
 #[test]
-fn reparenting_is_rejected_without_writes() {
+fn reparenting_moves_a_set_but_rejects_a_cycle_without_writes() {
     let mut fixture = Fixture::new();
     fixture
         .commit(RegistryCommand::InstallBuiltin {
@@ -254,19 +254,44 @@ fn reparenting_is_rejected_without_writes() {
     fixture
         .commit(overlay("user.leaf", "user.parent"))
         .expect("leaf");
-    let mut text = source("user.leaf", "Reparent", Some("builtin.test"));
-    text = text.replace("id='one'", "id='new-rule'");
+    let cycle = source("user.parent", "Cycle", Some("user.leaf")).replace("id='one'", "id='cycle'");
     let rejected = fixture.core.decide(RegistryCommand::Apply {
-        key: "user.leaf".parse().expect("key"),
-        file: "reparent.toml".into(),
-        text,
+        key: "user.parent".parse().expect("key"),
+        file: "cycle.toml".into(),
+        text: cycle,
         base_version: 1,
     });
     assert!(rejected.writes().is_empty());
     assert!(matches!(
         rejected.reply(),
-        Err(DecideRegistryCommandError::ReparentSet)
+        Err(DecideRegistryCommandError::Snapshot { .. })
     ));
+    let moved =
+        source("user.leaf", "Reparent", Some("builtin.test")).replace("id='one'", "id='new-rule'");
+    let versions = fixture
+        .commit(RegistryCommand::Apply {
+            key: "user.leaf".parse().expect("key"),
+            file: "reparent.toml".into(),
+            text: moved,
+            base_version: 1,
+        })
+        .expect("reparent")
+        .versions;
+    assert_eq!(versions.get(&"user.leaf".parse().expect("key")), Some(&2));
+    let state = fixture.core.snapshots().load();
+    assert_eq!(
+        state
+            .state()
+            .sets()
+            .get(&"user.leaf".parse().expect("key"))
+            .expect("moved set")
+            .current
+            .set
+            .header
+            .parent
+            .as_deref(),
+        Some("builtin.test")
+    );
 }
 
 #[test]
