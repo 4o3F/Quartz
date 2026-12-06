@@ -727,3 +727,73 @@ fn superseded_buffer_or_preview_generation_drops_preview_progress() {
         PreviewState::Idle
     ));
 }
+
+fn code_prefill() -> ClassificationRulePrefill {
+    ClassificationRulePrefill {
+        slug_hint: "Code.exe".to_owned(),
+        rule_label: "Code".to_owned(),
+        conditions: vec![PrefilledCondition {
+            field: "app.exe_name",
+            op: "equals",
+            value: "code.exe".to_owned(),
+        }],
+    }
+}
+
+#[test]
+fn prefilled_rules_append_to_the_user_classification_set_with_a_unique_id() {
+    let tree = sample_tree();
+    let mut editor = RuleEditor::new();
+    let RuleEditorEffect::ExportText { key, generation } =
+        editor.open_prefilled_classification(code_prefill(), Some(&tree))
+    else {
+        panic!("an existing user classification set is loaded for appending");
+    };
+    assert_eq!(key, "user.local.classification");
+    let existing = "format = \"quartz-rules/1\"\n\n[set]\nkey = \"user.local.classification\"\nkind = \"classification\"\nname = \"Local\"\n\n[[rule]]\nid = \"match-code-exe\"\nlabel = \"Old\"\ncategory = \"builtin:development\"\nwhen = [{ field = \"app.exe_name\", op = \"equals\", value = \"code.exe\" }]\n";
+    let effect = editor.apply_export_loaded(
+        generation,
+        Ok(RulesTextExportResponse {
+            text: existing.to_owned(),
+            versions: QueryVersions("v1".to_owned()),
+        }),
+    );
+    assert!(matches!(effect, RuleEditorEffect::Validate { .. }));
+    let session = editor.session().expect("open");
+    assert!(session.text().starts_with(existing.trim_end()));
+    assert!(session.text().contains("id = \"match-code-exe-2\""));
+    assert!(session.text().contains("value = \"code.exe\""));
+    assert_eq!(session.dirty, DirtyState::Dirty);
+    assert_eq!(session.append_target(), Some("user.local.classification"));
+}
+
+#[test]
+fn prefilled_rules_can_move_between_a_new_set_and_an_existing_one() {
+    let tree = sample_tree();
+    let mut editor = RuleEditor::new();
+    let _ = editor.open_prefilled_classification(code_prefill(), Some(&tree));
+    let _ = editor.retarget_prefilled_classification(None, Some(&tree));
+    let session = editor.session().expect("open");
+    assert!(matches!(session.mode, RuleEditorMode::CreateNew { .. }));
+    assert_eq!(session.append_target(), None);
+    assert!(session.text().contains("value = \"code.exe\""));
+    let effect =
+        editor.retarget_prefilled_classification(Some("user.local.classification"), Some(&tree));
+    assert!(
+        matches!(effect, RuleEditorEffect::ExportText { ref key, .. } if key == "user.local.classification")
+    );
+    assert_eq!(
+        editor.session().expect("open").append_target(),
+        Some("user.local.classification")
+    );
+}
+
+#[test]
+fn without_user_classification_sets_a_prefilled_rule_starts_a_new_set() {
+    let mut editor = RuleEditor::new();
+    let _ = editor.open_prefilled_classification(code_prefill(), None);
+    assert!(matches!(
+        editor.session().expect("open").mode,
+        RuleEditorMode::CreateNew { .. }
+    ));
+}

@@ -37,6 +37,7 @@ use crate::{
         EditorLoadState, LeaveConfirmation, LeaveDecision, LeaveTarget, MutationActivity,
         PreviewState, ProgressUpdate, QueryProgress, RuleEditorEffect, RuleEditorMode,
         RuleEditorSession, RulesTab, SaveOutcome, ValidateRuleSetKeyError, ValidationState,
+        classification_append_targets,
         rule_editor::{CategoryChoice, CategoryProblem, category_choices, category_problem},
         valid_parents_for_kind,
     },
@@ -222,6 +223,18 @@ impl RuleEditorPanel {
     ) -> RuleEditorEffect {
         self.cancel_validation();
         let effect = self.model.open_prefilled_classification(prefill, tree);
+        self.mark_text_dirty();
+        self.key_input.mark_dirty();
+        effect
+    }
+
+    pub(super) fn retarget_prefilled_classification(
+        &mut self,
+        target: Option<&str>,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        self.cancel_validation();
+        let effect = self.model.retarget_prefilled_classification(target, tree);
         self.mark_text_dirty();
         self.key_input.mark_dirty();
         effect

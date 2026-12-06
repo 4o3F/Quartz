@@ -761,6 +761,8 @@ messages! {
     RulesDiagCategorySuggestion => "rules.diag.category_suggestion" [Value, Name],
     RulesDiagCategoryAmbiguous => "rules.diag.category_ambiguous" [Value],
     RulesEditorCategoryReferences => "rules.editor.category_references",
+    RulesEditorAppendTarget => "rules.editor.append_target",
+    RulesEditorAppendNewSet => "rules.editor.append_new_set",
     RulesDiagDup => "rules.diag.dup",
     RulesDiagUnknown => "rules.diag.unknown" [Code, Value],
     RulesEditorActionPreview => "rules.editor.action.preview",

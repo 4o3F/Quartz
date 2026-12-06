@@ -70,7 +70,7 @@ pub(crate) use rule_editor::{
     ClassificationRulePrefill, EditorLoadState, LeaveConfirmation, LeaveDecision, LeaveTarget,
     PreviewState, RuleEditor, RuleEditorEffect, RuleEditorMode, RuleEditorSession, SaveOutcome,
     StaleNotice, VALIDATE_DEBOUNCE_DELAY, ValidateRuleSetKeyError, ValidationState,
-    valid_parents_for_kind,
+    classification_append_targets, valid_parents_for_kind,
 };
 #[cfg(windows)]
 pub(crate) use rule_import::{

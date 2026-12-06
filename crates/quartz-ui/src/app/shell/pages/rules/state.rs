@@ -80,6 +80,14 @@ impl RulesState {
             .open_prefilled_classification(prefill, self.rules.tree())
     }
 
+    pub(in crate::app::shell) fn retarget_prefilled_classification(
+        &mut self,
+        target: Option<&str>,
+    ) -> RuleEditorEffect {
+        self.rule_editor
+            .retarget_prefilled_classification(target, self.rules.tree())
+    }
+
     pub(in crate::app::shell) fn set_rule_editor_kind(
         &mut self,
         kind: AuthoredRuleKind,

@@ -286,6 +286,12 @@ impl RuleEditorPanel {
             RuleEditorMode::EditExisting { .. } => None,
         };
 
+        let append_fields = session
+            .prefill
+            .is_some()
+            .then(|| Self::render_append_target_fields(view, ui, session, busy, cx))
+            .flatten();
+
         let text_control = match &self.text_input.state {
             Some(editor_state) => Editor::new(editor_state)
                 .px(px(0.))
@@ -344,12 +350,95 @@ impl RuleEditorPanel {
             .flex()
             .flex_col()
             .gap(space.m)
+            .children(append_fields)
             .children(create_fields)
             .child(text_control)
             .children(category_section)
             .child(validation_section)
             .children(preview_section)
             .child(action_bar)
+    }
+
+    /// Where a rule prefilled from an unclassified entity is saved: one of the user classification
+    /// sets, or a new set. Hidden when no user classification set exists.
+    fn render_append_target_fields(
+        view: &RuleEditorView<'_>,
+        ui: &Widgets<'_>,
+        session: &RuleEditorSession,
+        busy: bool,
+        cx: &Context<RulesScreen>,
+    ) -> Option<Div> {
+        let targets = classification_append_targets(view.rules.tree());
+        if targets.is_empty() {
+            return None;
+        }
+        let shell_formatter = view.context.env.read(cx).formatter;
+        let space = &ui.metrics.space;
+        let palette = ui.palette;
+        let selected = session.append_target();
+        let option_button = |id: (&'static str, usize),
+                             label: String,
+                             target: Option<String>,
+                             is_selected: bool| {
+            if busy {
+                ui.disabled_button(id, Density::Compact, ButtonContent::Label(label))
+            } else if is_selected {
+                ui.accent_button(id, Density::Compact, ButtonContent::Label(label))
+            } else {
+                ui.button(id, Density::Compact, ButtonContent::Label(label))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.retarget_prefilled_classification(target.clone(), cx);
+                    }))
+            }
+        };
+        let buttons = targets
+            .into_iter()
+            .enumerate()
+            .map(|(index, key)| {
+                let label = view
+                    .rules
+                    .tree()
+                    .and_then(|tree| tree.find(&key))
+                    .map_or_else(|| key.clone(), |node| format!("{} ({key})", node.name));
+                let is_selected = selected == Some(key.as_str());
+                option_button(
+                    ("rule-editor-append-target", index),
+                    label,
+                    Some(key),
+                    is_selected,
+                )
+            })
+            .chain(std::iter::once(option_button(
+                ("rule-editor-append-new", 0),
+                shell_formatter.text(Msg::RulesEditorAppendNewSet),
+                None,
+                selected.is_none(),
+            )));
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(space.xs)
+                .p(space.m)
+                .rounded(ui.metrics.radius.control)
+                .bg(palette.fill_card_secondary)
+                .border_1()
+                .border_color(palette.stroke_card)
+                .child(
+                    div()
+                        .ramp(ui, Ramp::Caption)
+                        .text_color(palette.text_secondary)
+                        .child(shell_formatter.text(Msg::RulesEditorAppendTarget)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(space.xs)
+                        .children(buttons),
+                ),
+        )
     }
 
     /// Chips for every active category with the reference to write in `category = "…"`; clicking

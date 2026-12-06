@@ -6,10 +6,10 @@ use quartz_protocol::ErrorKind;
 use quartz_schema::{self as wire, topic::LocalDate};
 
 use super::{
-    CreateTemplateSource, DirtyState, EditorGeneration, EditorLoadState, LeaveConfirmation,
-    PreviewState, RuleEditorEffect, RuleEditorMode, StaleNotice, TemplateSync, ValidationState,
-    default_parent_for_kind, preview_last_seven_days, rebuild_create_template, template_for_kind,
-    validate_new_set_key,
+    ClassificationRulePrefill, CreateTemplateSource, DirtyState, EditorGeneration, EditorLoadState,
+    LeaveConfirmation, PreviewState, RuleEditorEffect, RuleEditorMode, StaleNotice, TemplateSync,
+    ValidationState, append_prefilled_classification_rule, default_parent_for_kind,
+    preview_last_seven_days, rebuild_create_template, template_for_kind, validate_new_set_key,
 };
 use crate::{
     model::{
@@ -32,6 +32,8 @@ pub(crate) struct RuleEditorSession {
     pub(crate) saving: MutationActivity,
     pub(crate) save_error: Option<LoadDataError>,
     pub(crate) leave_confirm: LeaveConfirmation,
+    /// Unclassified entity this session adds a rule for, whether appended or in a new set.
+    pub(crate) prefill: Option<ClassificationRulePrefill>,
 }
 
 impl fmt::Debug for RuleEditorSession {
@@ -66,6 +68,30 @@ impl RuleEditorSession {
                 key.as_str()
             }
         }
+    }
+
+    /// Existing set a prefilled rule is being appended to; `None` when it starts a new set or the
+    /// session has no prefilled rule.
+    #[must_use]
+    pub(crate) fn append_target(&self) -> Option<&str> {
+        match (&self.mode, &self.prefill) {
+            (RuleEditorMode::EditExisting { key, .. }, Some(_)) => Some(key.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Replaces the buffer with exported text, re-appending the prefilled rule as an unsaved edit.
+    pub(super) fn load_exported(&mut self, text: String) {
+        self.text = match &self.prefill {
+            Some(prefill) => append_prefilled_classification_rule(&text, prefill),
+            None => text.clone(),
+        };
+        self.dirty = if self.text == text {
+            DirtyState::Clean
+        } else {
+            DirtyState::Dirty
+        };
+        self.saved_text = text;
     }
 
     /// Expected base version sent in validate, preview, and edit requests (`0` for new sets).

@@ -772,6 +772,10 @@ rules.diag.category_suggestion:
   en: "Category “%{value}” does not exist; write “%{name}” instead."
 rules.diag.category_ambiguous:
   en: "Several categories are named “%{value}”; use its UUID instead, which you can copy from Available categories above."
+rules.editor.append_target:
+  en: "Add the new rule to (appended at the end of the text; fill in category, then save)"
+rules.editor.append_new_set:
+  en: "New rule set"
 rules.editor.category_references:
   en: "Available categories (click to copy the category value)"
 rules.diag.dup:

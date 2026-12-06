@@ -18,6 +18,8 @@ const DEFAULT_CLASSIFY_KEY_PREFIX: &str = "user.classify-";
 const FALLBACK_OVERRIDE_SLUG: &str = "rule";
 /// Fallback slug if an unclassified entity has no lowercase ASCII characters.
 const FALLBACK_CLASSIFY_SLUG: &str = "item";
+/// Default user classification set seeded next to the builtin family (rule-format.md).
+const DEFAULT_USER_CLASSIFICATION_SET: &str = "user.local.classification";
 /// Fallback display name in generated `[set]` headers when no slug is available yet.
 const DEFAULT_RULE_SET_NAME: &str = "Custom rules";
 /// Upper bound on numeric suffix attempts when deduplicating a suggested child key.
@@ -158,6 +160,21 @@ pub(super) fn suggested_user_key(
     fallback_slug: &str,
     tree: Option<&RuleTree>,
 ) -> String {
+    let candidate = format!("{prefix}{}", slugify(hint, fallback_slug));
+    if tree.is_none_or(|loaded| loaded.find(&candidate).is_none()) {
+        return candidate;
+    }
+    for suffix in 2..=MAX_KEY_DEDUP_ATTEMPTS {
+        let numbered = format!("{candidate}-{suffix}");
+        if tree.is_none_or(|loaded| loaded.find(&numbered).is_none()) {
+            return numbered;
+        }
+    }
+    candidate
+}
+
+/// Lowercase ASCII slug of `hint` joined by dashes, or `fallback` when nothing remains.
+fn slugify(hint: &str, fallback: &str) -> String {
     let mut slug = String::new();
     let mut last_was_dash = false;
     for ch in hint.chars() {
@@ -170,23 +187,74 @@ pub(super) fn suggested_user_key(
             last_was_dash = true;
         }
     }
-    let trimmed_slug = slug.trim_matches('-');
-    let base_slug = if trimmed_slug.is_empty() {
-        fallback_slug
+    let trimmed = slug.trim_matches('-');
+    if trimmed.is_empty() {
+        fallback.to_owned()
     } else {
-        trimmed_slug
+        trimmed.to_owned()
+    }
+}
+
+/// User classification sets a prefilled rule can be appended to, in tree order.
+#[must_use]
+pub(crate) fn classification_append_targets(tree: Option<&RuleTree>) -> Vec<String> {
+    tree.map_or_else(Vec::new, |loaded| {
+        valid_parents_for_kind(loaded, wire::rules::AuthoredRuleKind::Classification)
+            .into_iter()
+            .filter(|option| option.source == wire::rules::RuleSetSource::User)
+            .map(|option| option.key)
+            .collect()
+    })
+}
+
+/// Default set for appending a prefilled rule: the last set appended to, then the default user
+/// classification set, then the first user classification set; `None` creates a new set.
+#[must_use]
+pub(crate) fn default_append_target(
+    tree: Option<&RuleTree>,
+    last_target: Option<&str>,
+) -> Option<String> {
+    let targets = classification_append_targets(tree);
+    [last_target, Some(DEFAULT_USER_CLASSIFICATION_SET)]
+        .into_iter()
+        .flatten()
+        .find_map(|preferred| targets.iter().find(|key| *key == preferred).cloned())
+        .or_else(|| targets.into_iter().next())
+}
+
+/// Appends a `[[rule]]` matching an unclassified entity to an existing set's text, giving it an
+/// identifier no other entry in that text uses.
+#[must_use]
+pub(crate) fn append_prefilled_classification_rule(
+    existing: &str,
+    prefill: &ClassificationRulePrefill,
+) -> String {
+    let used = entry_ids(existing);
+    let base = format!(
+        "match-{}",
+        slugify(&prefill.slug_hint, FALLBACK_CLASSIFY_SLUG)
+    );
+    let id = std::iter::once(base.clone())
+        .chain((2..=MAX_KEY_DEDUP_ATTEMPTS).map(|suffix| format!("{base}-{suffix}")))
+        .find(|candidate| !used.contains(candidate))
+        .unwrap_or(base);
+    let mut text = existing.trim_end().to_owned();
+    text.push_str("\n\n");
+    text.push_str(&prefilled_classification_rule(&id, prefill));
+    text
+}
+
+/// Every `id` of a `[[rule]]`, `[[override]]` or `[[disable]]` entry in parseable rule text.
+fn entry_ids(text: &str) -> std::collections::BTreeSet<String> {
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return std::collections::BTreeSet::new();
     };
-    let candidate = format!("{prefix}{base_slug}");
-    if tree.is_none_or(|loaded| loaded.find(&candidate).is_none()) {
-        return candidate;
-    }
-    for suffix in 2..=MAX_KEY_DEDUP_ATTEMPTS {
-        let numbered = format!("{candidate}-{suffix}");
-        if tree.is_none_or(|loaded| loaded.find(&numbered).is_none()) {
-            return numbered;
-        }
-    }
-    candidate
+    ["rule", "override", "disable"]
+        .into_iter()
+        .filter_map(|section| table.get(section)?.as_array())
+        .flatten()
+        .filter_map(|entry| entry.get("id")?.as_str().map(str::to_owned))
+        .collect()
 }
 
 /// Builds a `quartz-rules/1` classification template matching an unclassified entity with
@@ -204,17 +272,25 @@ pub(crate) fn prefilled_classification_template(
         &display_name,
         parent,
     );
+    text.push('\n');
+    text.push_str(&prefilled_classification_rule("match-entity", prefill));
+    text
+}
+
+/// One `[[rule]]` block matching an unclassified entity with `category` left empty.
+fn prefilled_classification_rule(id: &str, prefill: &ClassificationRulePrefill) -> String {
+    let escaped_id = toml_basic_string(id);
     let escaped_label = toml_basic_string(&prefill.rule_label);
-    text.push_str(&format!(
-        "\n[[rule]]\n\
-         id = \"match-entity\"\n\
+    let mut text = format!(
+        "[[rule]]\n\
+         id = {escaped_id}\n\
          label = {escaped_label}\n\
          # Pick a category (e.g. builtin:development, builtin:learning, builtin:communication, builtin:entertainment, builtin:system, or a custom category name)\n\
          category = \"\"\n\
          priority = 50\n\
          match = \"all\"\n\
          when = [\n"
-    ));
+    );
     for condition in &prefill.conditions {
         let escaped_field = toml_basic_string(condition.field);
         let escaped_op = toml_basic_string(condition.op);

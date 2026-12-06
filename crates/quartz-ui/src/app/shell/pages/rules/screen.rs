@@ -520,6 +520,18 @@ impl RulesScreen {
         cx.notify();
     }
 
+    pub(super) fn retarget_prefilled_classification(
+        &mut self,
+        target: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let effect = self
+            .state
+            .retarget_prefilled_classification(target.as_deref());
+        self.run_rule_editor_effect(effect, cx);
+        cx.notify();
+    }
+
     pub(super) fn set_rule_editor_parent(
         &mut self,
         parent: Option<String>,

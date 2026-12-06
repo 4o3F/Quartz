@@ -257,6 +257,8 @@ pub(crate) struct RuleEditor {
     buffer: RuleBuffer,
     load_generation: EditorGeneration,
     save_generation: EditorGeneration,
+    /// User classification set the last prefilled rule was saved into.
+    last_append_target: Option<String>,
 }
 
 impl RuleEditor {
@@ -329,6 +331,7 @@ impl RuleEditor {
             saving: MutationActivity::Idle,
             save_error: None,
             leave_confirm: LeaveConfirmation::Idle,
+            prefill: None,
         });
         RuleEditorEffect::ExportText {
             key: request_key,
@@ -369,6 +372,7 @@ impl RuleEditor {
             saving: MutationActivity::Idle,
             save_error: None,
             leave_confirm: LeaveConfirmation::Idle,
+            prefill: None,
         });
     }
 
@@ -457,6 +461,7 @@ preset = "title_hidden"
             saving: MutationActivity::Idle,
             save_error: None,
             leave_confirm: LeaveConfirmation::Idle,
+            prefill: None,
         });
         match request {
             Some(request) => RuleEditorEffect::Validate {
@@ -467,10 +472,60 @@ preset = "title_hidden"
         }
     }
 
-    /// Opens the editor in create mode for a classification rule set prefilled with conditions
-    /// matching an unclassified entity, leaving `category` empty for the user to choose.
+    /// Opens the editor with a classification rule matching an unclassified entity, leaving
+    /// `category` empty for the user to choose. The rule is appended to an existing user
+    /// classification set when one exists, otherwise it starts a new set.
     #[must_use]
     pub(crate) fn open_prefilled_classification(
+        &mut self,
+        prefill: ClassificationRulePrefill,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        let target = default_append_target(tree, self.last_append_target.as_deref());
+        self.open_prefilled_into(prefill, target.as_deref(), tree)
+    }
+
+    /// Moves the prefilled rule of the open session to another user classification set, or to a
+    /// new set when `target` is `None`, regenerating the editor text.
+    #[must_use]
+    pub(crate) fn retarget_prefilled_classification(
+        &mut self,
+        target: Option<&str>,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        let Some(session) = &self.buffer.session else {
+            return RuleEditorEffect::None;
+        };
+        if session.saving == MutationActivity::Busy || target == session.append_target() {
+            return RuleEditorEffect::None;
+        }
+        let Some(prefill) = session.prefill.clone() else {
+            return RuleEditorEffect::None;
+        };
+        self.open_prefilled_into(prefill, target, tree)
+    }
+
+    fn open_prefilled_into(
+        &mut self,
+        prefill: ClassificationRulePrefill,
+        target: Option<&str>,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        let Some(node) = target.and_then(|key| tree?.find(key)) else {
+            return self.open_prefilled_new_set(prefill, tree);
+        };
+        let effect = self.open_edit(
+            node.key.clone(),
+            wire::rules::AuthoredRuleKind::Classification,
+            node.version,
+        );
+        if let Some(session) = &mut self.buffer.session {
+            session.prefill = Some(prefill);
+        }
+        effect
+    }
+
+    fn open_prefilled_new_set(
         &mut self,
         prefill: ClassificationRulePrefill,
         tree: Option<&RuleTree>,
@@ -504,7 +559,7 @@ preset = "title_hidden"
                 parent,
                 key_error,
                 template_sync: TemplateSync::Auto,
-                template_source: CreateTemplateSource::PrefilledClassification(prefill),
+                template_source: CreateTemplateSource::PrefilledClassification(prefill.clone()),
             },
             load_state: EditorLoadState::Ready,
             text: template.clone(),
@@ -516,6 +571,7 @@ preset = "title_hidden"
             saving: MutationActivity::Idle,
             save_error: None,
             leave_confirm: LeaveConfirmation::Idle,
+            prefill: Some(prefill),
         });
         match request {
             Some(request) => RuleEditorEffect::Validate {
@@ -541,9 +597,7 @@ preset = "title_hidden"
         };
         match result {
             Ok(response) => {
-                session.text = response.text.clone();
-                session.saved_text = response.text;
-                session.dirty = DirtyState::Clean;
+                session.load_exported(response.text);
                 session.load_state = EditorLoadState::Ready;
                 self.buffer.stale_notice = None;
                 session.save_error = None;
@@ -744,6 +798,9 @@ preset = "title_hidden"
         match result {
             Ok(_) => {
                 let saved_key = session.key().to_owned();
+                if session.prefill.is_some() {
+                    self.last_append_target = Some(saved_key.clone());
+                }
                 self.buffer.session = None;
                 self.buffer.stale_notice = None;
                 SaveOutcome::Saved { key: saved_key }
@@ -832,9 +889,7 @@ preset = "title_hidden"
                 if let RuleEditorMode::EditExisting { base_version, .. } = &mut session.mode {
                     *base_version = version;
                 }
-                session.text = response.text.clone();
-                session.saved_text = response.text;
-                session.dirty = DirtyState::Clean;
+                session.load_exported(response.text);
                 session.load_state = EditorLoadState::Ready;
                 self.buffer.stale_notice = None;
                 session.save_error = None;

@@ -772,6 +772,10 @@ rules.diag.category_suggestion:
   zh-CN: "类别“%{value}”不存在，应写成“%{name}”。"
 rules.diag.category_ambiguous:
   zh-CN: "有多个类别名为“%{value}”，请改用 UUID；可点击上方“可用类别”复制。"
+rules.editor.append_target:
+  zh-CN: "新规则追加到（已添加在文本末尾，填好 category 后保存）"
+rules.editor.append_new_set:
+  zh-CN: "新建规则集"
 rules.editor.category_references:
   zh-CN: "可用类别（点击复制 category 的写法）"
 rules.diag.dup:
