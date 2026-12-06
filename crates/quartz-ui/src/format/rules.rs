@@ -224,6 +224,15 @@ impl RulesFormat for Formatter {
                 &[Arg::Field.with("web.domian")],
             );
         }
+        if diagnostic.code == "E-RULE-SET"
+            && diagnostic
+                .params
+                .get("reason")
+                .is_some_and(|reason| reason == "key_changed")
+        {
+            let key = diagnostic.params.get("key").map_or("", String::as_str);
+            return self.text_with(Msg::RulesDiagKeyChanged, &[Arg::Value.with(key)]);
+        }
         let params_text = format_diagnostic_params(&diagnostic.params);
         let msg = match DiagnosticCodeKind::parse(&diagnostic.code) {
             DiagnosticCodeKind::Format => Msg::RulesDiagFormat,
@@ -665,6 +674,27 @@ mod tests {
         assert!(
             EN.rule_diagnostic_message(&diagnostic)
                 .starts_with(&EN.text(Msg::RulesDiagField))
+        );
+    }
+
+    #[test]
+    fn changed_set_keys_explain_that_the_key_is_fixed() {
+        let diagnostic = quartz_schema::rules::RuleDiagnostic {
+            code: "E-RULE-SET".into(),
+            path: "set.key".into(),
+            location: None,
+            params: std::collections::BTreeMap::from([
+                ("reason".into(), "key_changed".into()),
+                ("key".into(), "user.classify-overwatch".into()),
+            ]),
+        };
+        assert!(
+            ZH.rule_diagnostic_message(&diagnostic)
+                .contains("“user.classify-overwatch”")
+        );
+        assert!(
+            EN.rule_diagnostic_message(&diagnostic)
+                .contains("“user.classify-overwatch”")
         );
     }
 

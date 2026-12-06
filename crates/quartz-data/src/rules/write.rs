@@ -349,8 +349,23 @@ impl MutationTargets {
                 DecideRegistryCommandError::Snapshot { source } => {
                     return WriteFailure::rule_snapshot(&source).into_data_error();
                 }
+                // The key names the edited set; a different header key would silently fork it.
+                DecideRegistryCommandError::IdentityMismatch => {
+                    DataErrorKind::RuleValidationFailed {
+                        diagnostics: vec![wire::rules::RuleDiagnostic {
+                            code: domain::DiagnosticCode::Set.as_str().into(),
+                            path: "set.key".into(),
+                            location: None,
+                            params: [
+                                ("reason".to_owned(), "key_changed".to_owned()),
+                                ("key".to_owned(), key),
+                            ]
+                            .into(),
+                        }],
+                        truncated: false,
+                    }
+                }
                 DecideRegistryCommandError::Identity { .. }
-                | DecideRegistryCommandError::IdentityMismatch
                 | DecideRegistryCommandError::RevisionConflict
                 | DecideRegistryCommandError::InvalidBuiltin => DataErrorKind::BadRequest,
             },
@@ -709,12 +724,26 @@ mod tests {
                 ..
             }
         ));
+        let mismatch = fixture
+            .validate("user.other", 0, text)
+            .expect("key mismatch is a diagnostic");
+        assert!(!mismatch.valid);
+        assert_eq!(mismatch.diagnostics.len(), 1);
+        assert_eq!(mismatch.diagnostics[0].code, "E-RULE-SET");
+        assert_eq!(mismatch.diagnostics[0].path, "set.key");
         assert_eq!(
-            fixture
-                .validate("user.other", 0, text)
-                .expect_err("key mismatch")
-                .kind,
-            DataErrorKind::BadRequest
+            mismatch.diagnostics[0]
+                .params
+                .get("reason")
+                .map(String::as_str),
+            Some("key_changed")
+        );
+        assert_eq!(
+            mismatch.diagnostics[0]
+                .params
+                .get("key")
+                .map(String::as_str),
+            Some("user.other")
         );
         assert_eq!(
             fixture

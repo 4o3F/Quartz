@@ -764,6 +764,8 @@ rules.diag.regex:
   en: "Regular expression failed to compile, exceeded size limit, or uses unsupported syntax."
 rules.diag.ref:
   en: "Referenced category does not exist or display name is ambiguous."
+rules.diag.key_changed:
+  en: "A rule set’s key cannot change after creation; keep it as “%{value}”. To rename it, edit name; to use a new key, create a new rule set and delete this one."
 rules.diag.category_missing:
   en: "Category “%{value}” does not exist. Write built-in categories as builtin:<key> (for example builtin:development) and custom categories by name; click an entry under Available categories above to copy it."
 rules.diag.category_suggestion:

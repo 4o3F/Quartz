@@ -764,6 +764,8 @@ rules.diag.regex:
   zh-CN: "正则表达式无法编译、超出大小限制，或使用了不支持的语法。"
 rules.diag.ref:
   zh-CN: "引用的分类不存在，或分类显示名称存在歧义。"
+rules.diag.key_changed:
+  zh-CN: "规则集的 key 创建后不能修改，这里应保持为“%{value}”。只想改显示名称请改 name；需要新 key 请新建规则集，再删除旧的。"
 rules.diag.category_missing:
   zh-CN: "类别“%{value}”不存在。内置类别写 builtin:键名（如 builtin:development），自定义类别写它的名称；可点击上方“可用类别”复制写法。"
 rules.diag.category_suggestion:

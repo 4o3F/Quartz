@@ -756,6 +756,7 @@ messages! {
     RulesDiagValue => "rules.diag.value",
     RulesDiagRegex => "rules.diag.regex",
     RulesDiagRef => "rules.diag.ref",
+    RulesDiagKeyChanged => "rules.diag.key_changed" [Value],
     RulesDiagCategoryMissing => "rules.diag.category_missing" [Value],
     RulesDiagCategorySuggestion => "rules.diag.category_suggestion" [Value, Name],
     RulesDiagCategoryAmbiguous => "rules.diag.category_ambiguous" [Value],
