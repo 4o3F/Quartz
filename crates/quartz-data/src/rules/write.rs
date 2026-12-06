@@ -993,4 +993,58 @@ mod tests {
                 .contains_key(&"user.identity".parse().expect("key"))
         );
     }
+
+    #[test]
+    fn a_deleted_set_can_be_recreated_under_a_new_parent_and_kind() {
+        let mut fixture = ValidationFixture::new();
+        let text = "format='quartz-rules/1'\n[set]\nkey='user.draft'\nkind='classification'\nname='Draft'\n";
+        fixture.edit("user.draft", 0, text);
+        RuleMutation::Delete(wire::rules::RuleSetsDeleteRequest {
+            key: "user.draft".into(),
+            base_version: std::num::NonZeroU32::new(1).expect("nonzero"),
+        })
+        .execute(
+            &mut fixture.registry,
+            &mut fixture.store,
+            UtcInstant::try_from(0).expect("UTC"),
+            crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
+        )
+        .expect("delete");
+        fixture.edit(
+            "user.draft",
+            0,
+            &format!("{text}parent='builtin.classification'\n"),
+        );
+        let key = "user.draft".parse().expect("key");
+        let stored = fixture.store.rule_sets().load().expect("stored state");
+        let entry = stored.sets().get(&key).expect("recreated rule set");
+        assert_eq!(entry.deletion, RuleSetDeletion::Active);
+        assert_eq!(entry.current.version, 3);
+        assert_eq!(
+            entry.current.set.header.parent.as_deref(),
+            Some("builtin.classification")
+        );
+        fixture.edit(
+            "user.draft",
+            3,
+            &format!("{text}parent='builtin.classification'\n")
+                .replace("name='Draft'", "name='Again'"),
+        );
+        RuleMutation::Delete(wire::rules::RuleSetsDeleteRequest {
+            key: "user.draft".into(),
+            base_version: std::num::NonZeroU32::new(4).expect("nonzero"),
+        })
+        .execute(
+            &mut fixture.registry,
+            &mut fixture.store,
+            UtcInstant::try_from(0).expect("UTC"),
+            crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes,
+        )
+        .expect("second delete");
+        fixture.edit("user.draft", 0, &text.replace("classification", "privacy"));
+        let stored = fixture.store.rule_sets().load().expect("stored state");
+        let entry = stored.sets().get(&key).expect("recreated rule set");
+        assert_eq!(entry.current.set.header.kind, domain::RuleKind::Privacy);
+        assert_eq!(entry.current.set.header.parent, None);
+    }
 }

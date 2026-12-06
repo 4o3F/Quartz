@@ -6,7 +6,7 @@ use super::{
     schema::{categories, rule_set_versions, rule_sets},
 };
 use diesel::{
-    SqliteConnection, SqliteExpressionMethods,
+    BoolExpressionMethods, SqliteConnection, SqliteExpressionMethods,
     prelude::{
         Connection, ExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl, SelectableHelper,
     },
@@ -454,13 +454,19 @@ impl<'connection> RuleSetTransaction<'connection> {
                     rule_sets::table
                         .filter(rule_sets::key.eq(update.key.as_str()))
                         .filter(rule_sets::current_version.eq(i64::from(expected)))
-                        .filter(rule_sets::kind.eq(super::enums::SqlCode(kind)))
-                        .filter(rule_sets::parent_id.is(parent_id))
+                        // Deleted rows may be recreated under a new parent or kind.
+                        .filter(
+                            rule_sets::deleted_utc_ms.is_not_null().or(rule_sets::kind
+                                .eq(super::enums::SqlCode(kind))
+                                .and(rule_sets::parent_id.is(parent_id))),
+                        )
                         .filter(rule_sets::source.eq(super::enums::SqlCode(source)))
                         .filter(rule_sets::chain_id.is(chain_id))
                         .filter(rule_sets::chain_generation.is(chain_generation)),
                 )
                 .set((
+                    rule_sets::kind.eq(super::enums::SqlCode(kind)),
+                    rule_sets::parent_id.eq(parent_id),
                     rule_sets::builtin_revision.eq(builtin_revision),
                     rule_sets::name.eq(&update.set.header.name),
                     rule_sets::enabled.eq(enabled),
