@@ -107,8 +107,7 @@ pub(crate) use unclassified::UnclassifiedEntityLabel;
 #[cfg(windows)]
 pub(crate) use unclassified::{
     UNCLASSIFIED_DEBOUNCE_DELAY, UnclassifiedEffect, UnclassifiedEntityKind, UnclassifiedList,
-    UnclassifiedQueue, UnclassifiedRow, ValidateUnclassifiedSearchError,
-    unclassified_last_seven_days,
+    UnclassifiedQueue, UnclassifiedRow, UnclassifiedSpan, ValidateUnclassifiedSearchError,
 };
 #[cfg(windows)]
 pub(crate) use week::{

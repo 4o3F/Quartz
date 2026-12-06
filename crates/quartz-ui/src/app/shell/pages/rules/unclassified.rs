@@ -26,8 +26,8 @@ use crate::{
     format::{Arg, Msg},
     model::{
         LoadState, ProgressUpdate, RulesTab, UNCLASSIFIED_DEBOUNCE_DELAY, UnclassifiedEffect,
-        UnclassifiedEntityKind, UnclassifiedList, UnclassifiedRow, ValidateUnclassifiedSearchError,
-        unclassified_last_seven_days,
+        UnclassifiedEntityKind, UnclassifiedList, UnclassifiedRow, UnclassifiedSpan,
+        ValidateUnclassifiedSearchError,
     },
     request::{LoadDataError, RequestCoreError},
 };
@@ -94,6 +94,17 @@ impl RulesScreen {
         self.run_unclassified_effect(effect, cx);
     }
 
+    /// Opens the unclassified queue on one day, such as the day shown on Today.
+    pub(in crate::app::shell) fn open_unclassified_for_day(
+        &mut self,
+        day: LocalDate,
+        cx: &mut Context<Self>,
+    ) {
+        let today = self.context.env.read(cx).today;
+        let effect = self.state.open_unclassified_for_day(day, today);
+        self.run_unclassified_effect(effect, cx);
+    }
+
     /// Reloads the unclassified queue on explicit user request.
     pub(in crate::app::shell) fn reload_unclassified(&mut self, cx: &mut Context<Self>) {
         let shell_today = self.context.env.read(cx).today;
@@ -113,6 +124,14 @@ impl RulesScreen {
 
         let today = shell_today;
         let effect = self.state.set_unclassified_group_by(group_by, today);
+        self.run_unclassified_effect(effect, cx);
+        cx.notify();
+    }
+
+    pub(super) fn set_unclassified_span(&mut self, span: UnclassifiedSpan, cx: &mut Context<Self>) {
+        let today = self.context.env.read(cx).today;
+        self.state.unclassified_query_task = None;
+        let effect = self.state.unclassified.set_span(span, today);
         self.run_unclassified_effect(effect, cx);
         cx.notify();
     }
@@ -245,14 +264,49 @@ impl RulesScreen {
             .state
             .unclassified
             .loaded_range()
-            .or_else(|| unclassified_last_seven_days(shell_today));
+            .or_else(|| self.state.unclassified.range(shell_today));
         let range_label = match range {
             Some((start, end)) => {
                 let last_day = end.yesterday().unwrap_or(end);
-                shell_formatter.week_range(start, last_day)
+                if start == last_day {
+                    shell_formatter.date(start)
+                } else {
+                    shell_formatter.week_range(start, last_day)
+                }
             }
             None => String::new(),
         };
+
+        let span_toggle = ui.segmented_in_state(
+            "unclassified-span",
+            [
+                Segment {
+                    id: "unclassified-span-day",
+                    label: shell_formatter.text(Msg::RulesUnclassifiedSpanDay),
+                    value: UnclassifiedSpan::Day,
+                },
+                Segment {
+                    id: "unclassified-span-week",
+                    label: shell_formatter.text(Msg::RulesUnclassifiedSpanWeek),
+                    value: UnclassifiedSpan::Week,
+                },
+                Segment {
+                    id: "unclassified-span-month",
+                    label: shell_formatter.text(Msg::RulesUnclassifiedSpanMonth),
+                    value: UnclassifiedSpan::Month,
+                },
+            ],
+            self.state.unclassified.span(),
+            crate::app::widgets::SegmentOptions {
+                density: Density::Compact,
+                ..Default::default()
+            },
+            |span| {
+                cx.listener(move |this, _, _, cx| {
+                    this.set_unclassified_span(span, cx);
+                })
+            },
+        );
 
         let group_toggle = ui.segmented_in_state(
             "unclassified-group-by",
@@ -446,11 +500,9 @@ impl RulesScreen {
                             .flex_1()
                             .ramp(ui, Ramp::Body)
                             .text_color(palette.text_secondary)
-                            .child(shell_formatter.text_with(
-                                Msg::RulesUnclassifiedRange,
-                                &[Arg::Range.with(&range_label)],
-                            )),
+                            .child(range_label),
                     )
+                    .child(span_toggle)
                     .child(toolbar),
             )
             .children(progress)

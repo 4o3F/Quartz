@@ -52,7 +52,8 @@ pub(in crate::app::shell) enum TodayEvent {
     OpenPanel(TodayPanelAction),
     Panel(Option<SidePanel>),
     Navigate(Page),
-    OpenUnclassified,
+    /// Opens the Rules page unclassified queue on the shown day.
+    OpenUnclassified(quartz_schema::topic::LocalDate),
     EnsureCategories,
     ReloadCategories,
     RulesMutated,
@@ -65,7 +66,7 @@ impl std::fmt::Debug for TodayEvent {
             Self::OpenPanel(action) => f.debug_tuple("OpenPanel").field(action).finish(),
             Self::Panel(panel) => f.debug_tuple("Panel").field(panel).finish(),
             Self::Navigate(page) => f.debug_tuple("Navigate").field(page).finish(),
-            Self::OpenUnclassified => f.write_str("OpenUnclassified"),
+            Self::OpenUnclassified(day) => f.debug_tuple("OpenUnclassified").field(day).finish(),
             Self::EnsureCategories => f.write_str("EnsureCategories"),
             Self::ReloadCategories => f.write_str("ReloadCategories"),
             Self::RulesMutated => f.write_str("RulesMutated"),

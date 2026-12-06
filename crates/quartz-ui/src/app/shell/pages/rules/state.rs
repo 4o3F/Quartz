@@ -162,6 +162,16 @@ impl RulesState {
         self.unclassified.open(today)
     }
 
+    pub(in crate::app::shell) fn open_unclassified_for_day(
+        &mut self,
+        day: LocalDate,
+        today: LocalDate,
+    ) -> UnclassifiedEffect {
+        self.unclassified_query_task = None;
+        self.unclassified_search_input.mark_dirty();
+        self.unclassified.open_for_day(day, today)
+    }
+
     pub(in crate::app::shell) fn reload_unclassified(
         &mut self,
         today: LocalDate,

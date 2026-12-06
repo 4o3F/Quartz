@@ -614,9 +614,11 @@ impl TodayScreen {
                 element
                     .id("today-unclassified-stat")
                     .cursor_pointer()
-                    .on_click(cx.listener(|_, _, _, cx| {
+                    .on_click(cx.listener(|this, _, _, cx| {
                         cx.emit(
-                            crate::app::shell::pages::today::host::TodayEvent::OpenUnclassified,
+                            crate::app::shell::pages::today::host::TodayEvent::OpenUnclassified(
+                                this.state.day.date(),
+                            ),
                         );
                     })),
             )

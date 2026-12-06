@@ -854,8 +854,12 @@ rules.import.failed.generic:
   zh-CN: "导入规则集失败，请重试。"
 rules.tab.unclassified:
   zh-CN: "未分类"
-rules.unclassified.range:
-  zh-CN: "%{range} · 最近 7 天"
+rules.unclassified.span.day:
+  zh-CN: "当天"
+rules.unclassified.span.week:
+  zh-CN: "近 7 天"
+rules.unclassified.span.month:
+  zh-CN: "近 30 天"
 rules.unclassified.group.app:
   zh-CN: "按应用"
 rules.unclassified.group.website:

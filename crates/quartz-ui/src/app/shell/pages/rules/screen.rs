@@ -153,11 +153,15 @@ impl Render for RulesScreen {
 }
 
 impl RulesScreen {
-    pub(in crate::app::shell) fn show_unclassified(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app::shell) fn show_unclassified(
+        &mut self,
+        day: quartz_schema::topic::LocalDate,
+        cx: &mut Context<Self>,
+    ) {
         self.state
             .rules
             .set_active_tab(crate::model::RulesTab::Unclassified);
-        self.open_unclassified_tab(cx);
+        self.open_unclassified_for_day(day, cx);
         cx.notify();
     }
     pub(super) fn prepare_hide(&mut self) {

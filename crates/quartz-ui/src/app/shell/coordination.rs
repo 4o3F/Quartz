@@ -272,10 +272,11 @@ impl AppShell {
                 }
             }
             TodayEvent::Navigate(page) => self.set_page(*page, cx),
-            TodayEvent::OpenUnclassified => {
+            TodayEvent::OpenUnclassified(day) => {
+                let day = *day;
                 self.set_page(Page::Rules, cx);
                 self.rules_page().update(cx, |page, cx| {
-                    page.show_unclassified(cx);
+                    page.show_unclassified(day, cx);
                 });
             }
             TodayEvent::EnsureCategories => self.ensure_rules_categories(cx),

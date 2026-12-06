@@ -854,8 +854,12 @@ rules.import.failed.generic:
   en: "Could not import rule set. Try again."
 rules.tab.unclassified:
   en: "Unclassified"
-rules.unclassified.range:
-  en: "%{range} · Last 7 days"
+rules.unclassified.span.day:
+  en: "That day"
+rules.unclassified.span.week:
+  en: "7 days"
+rules.unclassified.span.month:
+  en: "30 days"
 rules.unclassified.group.app:
   en: "Applications"
 rules.unclassified.group.website:
