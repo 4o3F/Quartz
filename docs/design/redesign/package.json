@@ -20,7 +20,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.0.0",
-    "oxfmt": "^0.81.0",
+    "oxfmt": "^0.82.0",
     "playwright-core": "^1.65.1",
     "tailwindcss": "^4.0.0",
     "typescript": "^7.0.0",
