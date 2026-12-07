@@ -1428,6 +1428,72 @@ selfreg.page.history_judgment:
   en: "Judgment recorded"
 selfreg.page.history_record:
   en: "Activity recorded"
+selfreg.page.history_chain_created:
+  en: "Chain created"
+selfreg.page.history_chain_updated:
+  en: "Chain updated"
+selfreg.page.history_chain_archived:
+  en: "Chain archived"
+selfreg.page.history_reservation_created:
+  en: "Reservation created"
+selfreg.page.history_reservation_updated:
+  en: "Reservation updated"
+selfreg.page.history_reservation_archived:
+  en: "Reservation archived"
+selfreg.page.history_session_started:
+  en: "Session started"
+selfreg.page.history_session_abandoned:
+  en: "Session abandoned"
+selfreg.page.history_reservation_made:
+  en: "Reservation made"
+selfreg.page.history_reservation_advanced:
+  en: "Reservation advanced"
+selfreg.page.history_reservation_fulfilled:
+  en: "Reservation fulfilled"
+selfreg.page.history_reservation_expired:
+  en: "Reservation expired"
+selfreg.page.history_violation_suspected:
+  en: "Violation suspected"
+selfreg.page.history_judged_allow:
+  en: "Judged allowed"
+selfreg.page.history_judged_fail:
+  en: "Judged failed"
+selfreg.page.history_chain_reset:
+  en: "Chain reset"
+selfreg.page.history_policy_created:
+  en: "Policy created"
+selfreg.page.history_policy_updated:
+  en: "Policy updated"
+selfreg.page.history_policy_lit:
+  en: "Policy lit"
+selfreg.page.history_policies_extinguished:
+  en: "Policies extinguished"
+selfreg.page.history_evidence_recorded:
+  en: "Evidence recorded"
+selfreg.page.history_settlement_deferred:
+  en: "Settlement deferred"
+selfreg.page.history_policy_settled:
+  en: "Policy settled"
+selfreg.page.history_redacted:
+  en: "History redacted"
+selfreg.page.history_policy_strengthened:
+  en: "Policy strengthened"
+selfreg.page.history_policy_frozen:
+  en: "Policy frozen"
+selfreg.page.history_policy_unfrozen:
+  en: "Policy unfrozen"
+selfreg.page.history_policy_strength_reset:
+  en: "Policy strength reset"
+selfreg.page.history_policy_group_created:
+  en: "Policy group created"
+selfreg.page.history_policy_group_member_failed:
+  en: "Policy group member failed"
+selfreg.page.history_policy_group_member_relit:
+  en: "Policy group member relit"
+selfreg.page.history_show_config:
+  en: "Show setup & maintenance (%{count})"
+selfreg.page.history_hide_config:
+  en: "Hide setup & maintenance (%{count})"
 selfreg.page.settlement_progress:
   en: "Policies settled: %{count}/%{total}"
 selfreg.page.settle:
@@ -1438,6 +1504,12 @@ selfreg.page.source_external:
   en: "External source"
 selfreg.page.source_user:
   en: "Your report or action"
+selfreg.page.source_hotkey:
+  en: "Hotkey"
+selfreg.page.source_tray:
+  en: "Tray"
+selfreg.page.source_cli:
+  en: "CLI"
 selfreg.page.form_name:
   en: "Name"
 selfreg.page.form_marker:

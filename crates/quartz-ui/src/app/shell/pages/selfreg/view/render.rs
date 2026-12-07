@@ -443,6 +443,7 @@ impl SelfRegScreen {
                         ButtonContent::Label(day.date.to_string()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selfreg_view.show_config_history = false;
                         this.selfreg
                             .policies_mut()
                             .set_review_day(Some(day.clone()));
@@ -451,38 +452,64 @@ impl SelfRegScreen {
                 )
             }
             card = card.child(choices);
-            for (index, event) in history
-                .events
-                .iter()
-                .filter(|e| {
-                    self.selfreg
-                        .policies()
-                        .review_day()
-                        .as_ref()
-                        .is_some_and(|d| e.logical_day == *d)
-                })
-                .enumerate()
-            {
-                let kind = match event.payload.kind() {
-                    Some(wire::selfreg::ProtocolEventKind::SessionCompleted) => {
-                        Msg::SelfregHistoryComplete
-                    }
-                    Some(wire::selfreg::ProtocolEventKind::JudgedAllow)
-                    | Some(wire::selfreg::ProtocolEventKind::JudgedFail) => {
-                        Msg::SelfregHistoryJudgment
-                    }
-                    _ => Msg::SelfregHistoryRecord,
-                };
-                card = card.child(
-                    div()
-                        .id(("selfreg-history", index))
-                        .flex()
-                        .flex_wrap()
-                        .gap(space.s)
-                        .child(self.deadline_time(event.at, cx))
-                        .child(shell_formatter.text(kind))
-                        .child(shell_formatter.text(source_msg(&event.source))),
+            let mut primary_events = Vec::new();
+            let mut config_events = Vec::new();
+            for event in history.events.iter().filter(|e| {
+                self.selfreg
+                    .policies()
+                    .review_day()
+                    .as_ref()
+                    .is_some_and(|d| e.logical_day == *d)
+            }) {
+                if is_config_history_event(event.payload.kind()) {
+                    config_events.push(event);
+                } else {
+                    primary_events.push(event);
+                }
+            }
+            for (index, event) in primary_events.into_iter().enumerate() {
+                card = card.child(self.render_history_row(
+                    ("selfreg-history", index),
+                    event,
+                    shell_formatter,
+                    space.s,
+                    cx,
+                ));
+            }
+            if !config_events.is_empty() {
+                let count = config_events.len().to_string();
+                let expanded = self.selfreg_view.show_config_history;
+                let toggle_label = shell_formatter.text_with(
+                    if expanded {
+                        Msg::SelfregHistoryHideConfig
+                    } else {
+                        Msg::SelfregHistoryShowConfig
+                    },
+                    &[Arg::Count.with(&count)],
                 );
+                card = card.child(
+                    ui.button(
+                        "selfreg-history-config-toggle",
+                        Density::Compact,
+                        ButtonContent::Label(toggle_label),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.selfreg_view.show_config_history =
+                            !this.selfreg_view.show_config_history;
+                        cx.notify();
+                    })),
+                );
+                if expanded {
+                    for (index, event) in config_events.into_iter().enumerate() {
+                        card = card.child(self.render_history_row(
+                            ("selfreg-history-config", index),
+                            event,
+                            shell_formatter,
+                            space.s,
+                            cx,
+                        ));
+                    }
+                }
             }
         }
         if let Some(review) = &self.selfreg.review() {
@@ -580,15 +607,151 @@ impl SelfRegScreen {
             ui.disabled_button(id, Density::Compact, label)
         }
     }
+    fn selfreg_object_name(&self, id: &wire::selfreg::ProtocolObjectId) -> Option<&str> {
+        for state in self.selfreg.chains() {
+            match &state.definition {
+                wire::selfreg::FocusDefinitionView::Chain { definition }
+                    if definition.id == *id =>
+                {
+                    return Some(definition.name.as_str());
+                }
+                wire::selfreg::FocusDefinitionView::Reservation { definition }
+                    if definition.id == *id =>
+                {
+                    return self.selfreg.chains().iter().find_map(|candidate| {
+                        let wire::selfreg::FocusDefinitionView::Chain { definition: chain } =
+                            &candidate.definition
+                        else {
+                            return None;
+                        };
+                        (chain.id == definition.target_chain).then_some(chain.name.as_str())
+                    });
+                }
+                _ => {}
+            }
+        }
+        if let Some(policy) = self
+            .selfreg
+            .policies()
+            .library()
+            .iter()
+            .find(|policy| policy.definition.id == *id)
+        {
+            return Some(policy.definition.name.as_str());
+        }
+        if let Some(row) = self
+            .selfreg
+            .policies()
+            .rows()
+            .iter()
+            .find(|row| row.policy.definition.id == *id)
+        {
+            return Some(row.policy.definition.name.as_str());
+        }
+        if let Some(review) = self.selfreg.review()
+            && let Some(entry) = review
+                .policies
+                .iter()
+                .find(|entry| entry.policy.definition.id == *id)
+        {
+            return Some(entry.policy.definition.name.as_str());
+        }
+        None
+    }
+
+    fn render_history_row(
+        &self,
+        id: impl Into<ElementId>,
+        event: &wire::selfreg::SelfregEventRecord,
+        formatter: crate::format::Formatter,
+        gap: gpui_kit::Pixels,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut row = div()
+            .id(id)
+            .flex()
+            .flex_wrap()
+            .gap(gap)
+            .child(self.deadline_time(event.at, cx))
+            .child(formatter.text(history_event_msg(event.payload.kind())));
+        if let Some(name) = self.selfreg_object_name(&event.object) {
+            row = row.child(name.to_owned());
+        }
+        if let Some(source) = history_source_msg(&event.source) {
+            row = row.child(formatter.text(source));
+        }
+        row
+    }
 }
-fn source_msg(source: &wire::selfreg::SelfregSignalSource) -> Msg {
+pub(super) fn history_event_msg(kind: Option<wire::selfreg::ProtocolEventKind>) -> Msg {
+    use wire::selfreg::ProtocolEventKind;
+    match kind {
+        Some(ProtocolEventKind::ChainCreated) => Msg::SelfregHistoryChainCreated,
+        Some(ProtocolEventKind::ChainUpdated) => Msg::SelfregHistoryChainUpdated,
+        Some(ProtocolEventKind::ChainArchived) => Msg::SelfregHistoryChainArchived,
+        Some(ProtocolEventKind::ReservationCreated) => Msg::SelfregHistoryReservationCreated,
+        Some(ProtocolEventKind::ReservationUpdated) => Msg::SelfregHistoryReservationUpdated,
+        Some(ProtocolEventKind::ReservationArchived) => Msg::SelfregHistoryReservationArchived,
+        Some(ProtocolEventKind::SessionStarted) => Msg::SelfregHistorySessionStarted,
+        Some(ProtocolEventKind::SessionCompleted) => Msg::SelfregHistoryComplete,
+        Some(ProtocolEventKind::SessionAbandoned) => Msg::SelfregHistorySessionAbandoned,
+        Some(ProtocolEventKind::ReservationMade) => Msg::SelfregHistoryReservationMade,
+        Some(ProtocolEventKind::ReservationAdvanced) => Msg::SelfregHistoryReservationAdvanced,
+        Some(ProtocolEventKind::ReservationFulfilled) => Msg::SelfregHistoryReservationFulfilled,
+        Some(ProtocolEventKind::ReservationExpired) => Msg::SelfregHistoryReservationExpired,
+        Some(ProtocolEventKind::ViolationSuspected) => Msg::SelfregHistoryViolationSuspected,
+        Some(ProtocolEventKind::JudgedAllow) => Msg::SelfregHistoryJudgedAllow,
+        Some(ProtocolEventKind::JudgedFail) => Msg::SelfregHistoryJudgedFail,
+        Some(ProtocolEventKind::ChainReset) => Msg::SelfregHistoryChainReset,
+        Some(ProtocolEventKind::PolicyCreated) => Msg::SelfregHistoryPolicyCreated,
+        Some(ProtocolEventKind::PolicyUpdated) => Msg::SelfregHistoryPolicyUpdated,
+        Some(ProtocolEventKind::PolicyLit) => Msg::SelfregHistoryPolicyLit,
+        Some(ProtocolEventKind::PoliciesExtinguished) => Msg::SelfregHistoryPoliciesExtinguished,
+        Some(ProtocolEventKind::EvidenceRecorded) => Msg::SelfregHistoryEvidenceRecorded,
+        Some(ProtocolEventKind::SettlementDeferred) => Msg::SelfregHistorySettlementDeferred,
+        Some(ProtocolEventKind::PolicySettled) => Msg::SelfregHistoryPolicySettled,
+        Some(ProtocolEventKind::HistoryRedacted) => Msg::SelfregHistoryRedacted,
+        Some(ProtocolEventKind::PolicyStrengthened) => Msg::SelfregHistoryPolicyStrengthened,
+        Some(ProtocolEventKind::PolicyFrozen) => Msg::SelfregHistoryPolicyFrozen,
+        Some(ProtocolEventKind::PolicyUnfrozen) => Msg::SelfregHistoryPolicyUnfrozen,
+        Some(ProtocolEventKind::PolicyStrengthReset) => Msg::SelfregHistoryPolicyStrengthReset,
+        Some(ProtocolEventKind::PolicyGroupCreated) => Msg::SelfregHistoryPolicyGroupCreated,
+        Some(ProtocolEventKind::PolicyGroupMemberFailed) => {
+            Msg::SelfregHistoryPolicyGroupMemberFailed
+        }
+        Some(ProtocolEventKind::PolicyGroupMemberRelit) => {
+            Msg::SelfregHistoryPolicyGroupMemberRelit
+        }
+        None => Msg::SelfregHistoryRecord,
+    }
+}
+pub(super) fn is_config_history_event(kind: Option<wire::selfreg::ProtocolEventKind>) -> bool {
+    use wire::selfreg::ProtocolEventKind;
+    matches!(
+        kind,
+        Some(
+            ProtocolEventKind::ChainCreated
+                | ProtocolEventKind::ChainUpdated
+                | ProtocolEventKind::ChainArchived
+                | ProtocolEventKind::ReservationCreated
+                | ProtocolEventKind::ReservationUpdated
+                | ProtocolEventKind::ReservationArchived
+                | ProtocolEventKind::PolicyCreated
+                | ProtocolEventKind::PolicyUpdated
+                | ProtocolEventKind::PolicyGroupCreated
+                | ProtocolEventKind::EvidenceRecorded
+                | ProtocolEventKind::HistoryRedacted
+        )
+    )
+}
+pub(super) fn history_source_msg(source: &wire::selfreg::SelfregSignalSource) -> Option<Msg> {
     match source {
-        wire::selfreg::SelfregSignalSource::Monitor => Msg::SelfregSourceMonitor,
-        wire::selfreg::SelfregSignalSource::External { .. } => Msg::SelfregSourceExternal,
-        wire::selfreg::SelfregSignalSource::User
-        | wire::selfreg::SelfregSignalSource::Cli
-        | wire::selfreg::SelfregSignalSource::Tray
-        | wire::selfreg::SelfregSignalSource::Hotkey => Msg::SelfregSourceUser,
+        wire::selfreg::SelfregSignalSource::User => None,
+        wire::selfreg::SelfregSignalSource::Hotkey => Some(Msg::SelfregSourceHotkey),
+        wire::selfreg::SelfregSignalSource::Tray => Some(Msg::SelfregSourceTray),
+        wire::selfreg::SelfregSignalSource::Cli => Some(Msg::SelfregSourceCli),
+        wire::selfreg::SelfregSignalSource::Monitor => Some(Msg::SelfregSourceMonitor),
+        wire::selfreg::SelfregSignalSource::External { .. } => Some(Msg::SelfregSourceExternal),
     }
 }
 

@@ -42,6 +42,7 @@ pub(in crate::app::shell) struct View {
     pub task_times: BTreeMap<wire::selfreg::ProtocolObjectId, i64>,
     pub pending_labels: BTreeMap<wire::selfreg::ProtocolObjectId, String>,
     pub review_timeline: Option<ReviewTimeline>,
+    pub show_config_history: bool,
     pub start_flyout: Option<wire::selfreg::ProtocolObjectId>,
     pub menu: Option<wire::selfreg::ProtocolObjectId>,
     pub forms: super::form_panel::FormPanel,

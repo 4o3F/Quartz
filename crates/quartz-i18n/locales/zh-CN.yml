@@ -1428,6 +1428,72 @@ selfreg.page.history_judgment:
   zh-CN: "裁决记录"
 selfreg.page.history_record:
   zh-CN: "协议记录"
+selfreg.page.history_chain_created:
+  zh-CN: "创建链"
+selfreg.page.history_chain_updated:
+  zh-CN: "更新链"
+selfreg.page.history_chain_archived:
+  zh-CN: "归档链"
+selfreg.page.history_reservation_created:
+  zh-CN: "创建预约"
+selfreg.page.history_reservation_updated:
+  zh-CN: "更新预约"
+selfreg.page.history_reservation_archived:
+  zh-CN: "归档预约"
+selfreg.page.history_session_started:
+  zh-CN: "开始专注"
+selfreg.page.history_session_abandoned:
+  zh-CN: "放弃专注"
+selfreg.page.history_reservation_made:
+  zh-CN: "发起预约"
+selfreg.page.history_reservation_advanced:
+  zh-CN: "预约推进"
+selfreg.page.history_reservation_fulfilled:
+  zh-CN: "预约履约"
+selfreg.page.history_reservation_expired:
+  zh-CN: "预约过期"
+selfreg.page.history_violation_suspected:
+  zh-CN: "疑似违规"
+selfreg.page.history_judged_allow:
+  zh-CN: "判定允许"
+selfreg.page.history_judged_fail:
+  zh-CN: "判定失败"
+selfreg.page.history_chain_reset:
+  zh-CN: "重置主链"
+selfreg.page.history_policy_created:
+  zh-CN: "创建国策"
+selfreg.page.history_policy_updated:
+  zh-CN: "更新国策"
+selfreg.page.history_policy_lit:
+  zh-CN: "点亮国策"
+selfreg.page.history_policies_extinguished:
+  zh-CN: "熄灭国策"
+selfreg.page.history_evidence_recorded:
+  zh-CN: "记录证据"
+selfreg.page.history_settlement_deferred:
+  zh-CN: "推迟结算"
+selfreg.page.history_policy_settled:
+  zh-CN: "国策结算"
+selfreg.page.history_redacted:
+  zh-CN: "历史已清除"
+selfreg.page.history_policy_strengthened:
+  zh-CN: "强化国策"
+selfreg.page.history_policy_frozen:
+  zh-CN: "冻结国策"
+selfreg.page.history_policy_unfrozen:
+  zh-CN: "解冻国策"
+selfreg.page.history_policy_strength_reset:
+  zh-CN: "重置国策强度"
+selfreg.page.history_policy_group_created:
+  zh-CN: "创建国策组"
+selfreg.page.history_policy_group_member_failed:
+  zh-CN: "国策组成员失败"
+selfreg.page.history_policy_group_member_relit:
+  zh-CN: "国策组成员重燃"
+selfreg.page.history_show_config:
+  zh-CN: "展开配置与维护记录（%{count}）"
+selfreg.page.history_hide_config:
+  zh-CN: "收起配置与维护记录（%{count}）"
 selfreg.page.settlement_progress:
   zh-CN: "国策已结算：%{count}/%{total}"
 selfreg.page.settle:
@@ -1438,6 +1504,12 @@ selfreg.page.source_external:
   zh-CN: "外部源"
 selfreg.page.source_user:
   zh-CN: "你的报告或操作"
+selfreg.page.source_hotkey:
+  zh-CN: "快捷键"
+selfreg.page.source_tray:
+  zh-CN: "托盘"
+selfreg.page.source_cli:
+  zh-CN: "命令行"
 selfreg.page.form_name:
   zh-CN: "名称"
 selfreg.page.form_marker:

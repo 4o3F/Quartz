@@ -255,3 +255,48 @@ fn review_debug_does_not_expose_entry_text() {
     assert!(!debug.contains("private"));
     assert!(debug.contains("entries: 1"));
 }
+
+#[test]
+fn daily_review_history_labels_split_config_events_and_omit_redundant_user_source() {
+    use strum::VariantArray as _;
+    for &kind in wire::selfreg::ProtocolEventKind::VARIANTS {
+        assert_ne!(
+            render::history_event_msg(Some(kind)),
+            Msg::SelfregHistoryRecord,
+            "every known event kind should have a dedicated label: {kind:?}"
+        );
+    }
+    assert_eq!(render::history_event_msg(None), Msg::SelfregHistoryRecord);
+    assert!(render::is_config_history_event(Some(
+        wire::selfreg::ProtocolEventKind::ChainCreated
+    )));
+    assert!(render::is_config_history_event(Some(
+        wire::selfreg::ProtocolEventKind::PolicyUpdated
+    )));
+    assert!(!render::is_config_history_event(Some(
+        wire::selfreg::ProtocolEventKind::SessionStarted
+    )));
+    assert!(!render::is_config_history_event(Some(
+        wire::selfreg::ProtocolEventKind::PolicySettled
+    )));
+    assert_eq!(
+        render::history_source_msg(&wire::selfreg::SelfregSignalSource::User),
+        None
+    );
+    assert_eq!(
+        render::history_source_msg(&wire::selfreg::SelfregSignalSource::Hotkey),
+        Some(Msg::SelfregSourceHotkey)
+    );
+    assert_eq!(
+        render::history_source_msg(&wire::selfreg::SelfregSignalSource::Tray),
+        Some(Msg::SelfregSourceTray)
+    );
+    assert_eq!(
+        render::history_source_msg(&wire::selfreg::SelfregSignalSource::Cli),
+        Some(Msg::SelfregSourceCli)
+    );
+    assert_eq!(
+        render::history_source_msg(&wire::selfreg::SelfregSignalSource::Monitor),
+        Some(Msg::SelfregSourceMonitor)
+    );
+}
