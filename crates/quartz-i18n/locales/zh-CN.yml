@@ -1644,6 +1644,8 @@ rules.match.any:
   zh-CN: "任一满足"
 rules.field.domain:
   zh-CN: "网站域名"
+rules.field.web_kind:
+  zh-CN: "网页类型"
 rules.field.app:
   zh-CN: "应用程序"
 rules.op.equals:

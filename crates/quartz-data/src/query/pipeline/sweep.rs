@@ -114,8 +114,12 @@ impl Pipeline {
                     .get(&row.interval_id)
                     .copied()
                     .map(|foreground| {
-                        let domain = self.classifier.parse_domain(&row.domain);
-                        WebContext { foreground, domain }
+                        let parsed = self.classifier.parse_web_host(&row.domain);
+                        WebContext {
+                            foreground,
+                            domain: parsed.domain,
+                            web_kind: parsed.web_kind,
+                        }
                     })
             }
             _ => None,
@@ -143,7 +147,7 @@ impl Pipeline {
         staged.classification = match &staged.input {
             InputRow::Foreground(row) => {
                 self.classifier
-                    .classify(row, staged.extraction.as_deref(), None)
+                    .classify_with_web(row, staged.extraction.as_deref(), None, None)
             }
             InputRow::Annotation(annotation) => self.classifier.annotation(annotation),
             InputRow::Web(_) => staged
@@ -153,10 +157,11 @@ impl Pipeline {
                     let Some(row) = arena::fact(&self.rows, web.foreground.0).foreground() else {
                         return ClassificationId::UNCLASSIFIED;
                     };
-                    self.classifier.classify(
+                    self.classifier.classify_with_web(
                         row,
                         staged.extraction.as_deref(),
                         web.domain.as_deref(),
+                        web.web_kind,
                     )
                 }),
             _ => ClassificationId::UNCLASSIFIED,

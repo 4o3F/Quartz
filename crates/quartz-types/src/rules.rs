@@ -56,6 +56,8 @@ text_enum! {
         Profile => "doc.profile",
         /// Validated IDNA ASCII domain of the associated web page.
         Domain => "web.domain",
+        /// Structural kind of the associated browser page: website, local_file, or internal.
+        WebKind => "web.kind",
         /// Title of the associated browser tab.
         TabTitle => "web.tab_title",
         /// User-assigned browser profile label.
@@ -83,6 +85,17 @@ text_enum! {
         Regex => "regex",
         /// Matches a domain or its subdomains at a complete label boundary.
         DomainSuffix => "domain_suffix",
+    }
+}
+text_enum! {
+    /// Structural kind of an associated browser page for `web.kind` rules.
+    pub enum WebPageKind {
+        /// A real HTTP/HTTPS website with a validated hostname.
+        Website => "website",
+        /// A local `file://` page reported as `(local-file)`.
+        LocalFile => "local_file",
+        /// A browser internal page reported as `(internal)`.
+        Internal => "internal",
     }
 }
 

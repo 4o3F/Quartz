@@ -73,6 +73,7 @@ pub(crate) enum ValidateUnclassifiedSearchError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum UnclassifiedEntityLabel {
     Visible(String),
+    LocalFile,
     HiddenApp,
     HiddenDocument,
 }
@@ -174,11 +175,14 @@ impl UnclassifiedRow {
                 };
                 (UnclassifiedEntityKind::Document, label, secondary)
             }
-            wire::query::WorkEntity::Website { domain } => (
-                UnclassifiedEntityKind::Website,
-                UnclassifiedEntityLabel::Visible(domain),
-                None,
-            ),
+            wire::query::WorkEntity::Website { domain } => {
+                let label = if domain == wire::browser::LOCAL_FILE_BROWSER_DOMAIN {
+                    UnclassifiedEntityLabel::LocalFile
+                } else {
+                    UnclassifiedEntityLabel::Visible(domain)
+                };
+                (UnclassifiedEntityKind::Website, label, None)
+            }
         };
 
         Self {
@@ -199,6 +203,21 @@ pub(crate) fn real_domain(domain: &str) -> Option<&str> {
             wire::browser::INTERNAL_BROWSER_DOMAIN | wire::browser::LOCAL_FILE_BROWSER_DOMAIN
         ))
     .then_some(domain)
+}
+
+pub(crate) fn prefill_for_website(domain: &str) -> Option<ClassificationRulePrefill> {
+    if domain == wire::browser::LOCAL_FILE_BROWSER_DOMAIN {
+        return Some(ClassificationRulePrefill {
+            slug_hint: "local-file".to_owned(),
+            rule_label: wire::browser::LOCAL_FILE_BROWSER_DOMAIN.to_owned(),
+            conditions: vec![PrefilledCondition {
+                field: "web.kind",
+                op: "equals",
+                value: wire::WebPageKind::LocalFile.as_str().to_owned(),
+            }],
+        });
+    }
+    prefill_for_domain(domain)
 }
 
 pub(crate) fn prefill_for_domain(domain: &str) -> Option<ClassificationRulePrefill> {
@@ -266,7 +285,7 @@ pub(crate) fn prefill_from_work_entity(
     entity: &wire::query::WorkEntity,
 ) -> Option<ClassificationRulePrefill> {
     match entity {
-        wire::query::WorkEntity::Website { domain } => prefill_for_domain(domain),
+        wire::query::WorkEntity::Website { domain } => prefill_for_website(domain),
         wire::query::WorkEntity::App {
             exe_name,
             display_name,

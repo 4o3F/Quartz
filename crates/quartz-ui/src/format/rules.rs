@@ -85,6 +85,7 @@ impl RulesFormat for Formatter {
     fn unclassified_entity_label(&self, label: &UnclassifiedEntityLabel) -> String {
         match label {
             UnclassifiedEntityLabel::Visible(text) => text.clone(),
+            UnclassifiedEntityLabel::LocalFile => self.text(Msg::WebsitesLocalFile),
             UnclassifiedEntityLabel::HiddenApp => self.text(Msg::RulesUnclassifiedHiddenApp),
             UnclassifiedEntityLabel::HiddenDocument => {
                 self.text(Msg::RulesUnclassifiedHiddenDocument)
@@ -114,6 +115,7 @@ impl RulesFormat for Formatter {
         let raw = item.field.as_str().to_owned();
         let field = match item.field {
             RuleField::Domain => self.text(Msg::RulesFieldDomain),
+            RuleField::WebKind => self.text(Msg::RulesFieldWebKind),
             RuleField::ExeName => self.text(Msg::RulesFieldApp),
             _ => raw.clone(),
         };

@@ -1,7 +1,7 @@
 //! Privacy-aware field projection and normalized observation snapshots.
 
 use super::extract::Extraction;
-use crate::rules::Field;
+use crate::rules::{Field, WebPageKind};
 use crate::{domain_name::DomainName, text::NfcText};
 use std::collections::BTreeMap;
 
@@ -32,7 +32,7 @@ impl FieldSnapshot {
     ) -> Self {
         Self::from_foreground_with_domain(row, required, extraction, None)
     }
-    /// Projects requested foreground fields and a retained webpage domain.
+    /// Projects requested foreground and domain fields, deriving `web.kind = website` when present.
     #[must_use]
     pub fn from_foreground_with_domain(
         row: &crate::facts::Foreground,
@@ -40,11 +40,29 @@ impl FieldSnapshot {
         extraction: Option<&Extraction>,
         domain: Option<&DomainName>,
     ) -> Self {
+        Self::from_foreground_with_web(
+            row,
+            required,
+            extraction,
+            domain,
+            domain.map(|_| WebPageKind::Website),
+        )
+    }
+    /// Projects requested foreground, domain, and browser page-kind fields.
+    #[must_use]
+    pub fn from_foreground_with_web(
+        row: &crate::facts::Foreground,
+        required: impl IntoIterator<Item = Field>,
+        extraction: Option<&Extraction>,
+        domain: Option<&DomainName>,
+        web_kind: Option<WebPageKind>,
+    ) -> Self {
         let mut snapshot = Self::default();
         let values = ForegroundFields {
             row,
             extraction,
             domain,
+            web_kind,
         };
         for field in required {
             if field == Field::Domain {
@@ -84,6 +102,7 @@ pub(super) struct ForegroundFields<'row> {
     pub(super) row: &'row crate::facts::Foreground,
     pub(super) extraction: Option<&'row Extraction>,
     pub(super) domain: Option<&'row DomainName>,
+    pub(super) web_kind: Option<WebPageKind>,
 }
 impl ReadFields for ForegroundFields<'_> {
     fn text(&self, field: Field) -> Option<FieldText<'_>> {
@@ -109,6 +128,10 @@ impl ReadFields for ForegroundFields<'_> {
             Field::Project => extraction.and_then(|value| value.project.as_deref()),
             Field::Profile => extraction.and_then(|value| value.profile.as_deref()),
             Field::Domain => self.domain().map(DomainName::as_ascii),
+            Field::WebKind => self
+                .web_kind
+                .filter(|_| self.row.is_retained_window())
+                .map(WebPageKind::as_str),
             Field::TabTitle
             | Field::BrowserProfile
             | Field::Category

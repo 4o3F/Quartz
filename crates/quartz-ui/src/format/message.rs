@@ -271,6 +271,7 @@ messages! {
     RulesMatchAll => "rules.match.all",
     RulesMatchAny => "rules.match.any",
     RulesFieldDomain => "rules.field.domain",
+    RulesFieldWebKind => "rules.field.web_kind",
     RulesFieldApp => "rules.field.app",
     RulesOpEquals => "rules.op.equals",
     RulesOpContains => "rules.op.contains",

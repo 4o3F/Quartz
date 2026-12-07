@@ -101,8 +101,10 @@ impl Rule {
                             && condition.field != Field::Domain)
                         || (matches!(
                             condition.field,
-                            Field::Category | Field::Tendency | Field::Activity
+                            Field::WebKind | Field::Category | Field::Tendency | Field::Activity
                         ) && condition.op != Operator::Equals)
+                        || (condition.field == Field::WebKind
+                            && crate::rules::WebPageKind::parse(&condition.value).is_none())
                 })
             {
                 return Err(CompileRulesError::KindMismatch);

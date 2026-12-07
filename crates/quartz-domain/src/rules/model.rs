@@ -1,6 +1,6 @@
 use super::{ContentHash, SourceLocation};
 use quartz_types::ChainId;
-pub use quartz_types::{RuleField as Field, RuleOperator as Operator};
+pub use quartz_types::{RuleField as Field, RuleOperator as Operator, WebPageKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -34,6 +34,7 @@ pub(super) const fn field_allows(field: Field, kind: RuleKind) -> bool {
                         | Field::Project
                         | Field::Profile
                         | Field::Domain
+                        | Field::WebKind
                 )
         }
         RuleKind::Privacy => {
@@ -43,6 +44,7 @@ pub(super) const fn field_allows(field: Field, kind: RuleKind) -> bool {
                     Field::WindowClass
                         | Field::RawTitle
                         | Field::Domain
+                        | Field::WebKind
                         | Field::TabTitle
                         | Field::BrowserProfile
                 )
@@ -126,7 +128,7 @@ impl PrivacyAction {
             && conditions.iter().any(|condition| {
                 matches!(
                     condition.field,
-                    Field::Domain | Field::TabTitle | Field::BrowserProfile
+                    Field::Domain | Field::WebKind | Field::TabTitle | Field::BrowserProfile
                 )
             })
         {

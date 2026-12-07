@@ -153,7 +153,10 @@ impl CompiledRules {
                         && when.iter().any(|condition| {
                             matches!(
                                 condition.field,
-                                Field::Domain | Field::TabTitle | Field::BrowserProfile
+                                Field::Domain
+                                    | Field::WebKind
+                                    | Field::TabTitle
+                                    | Field::BrowserProfile
                             )
                         })
                 }

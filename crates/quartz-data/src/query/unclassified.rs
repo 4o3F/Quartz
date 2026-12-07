@@ -5,16 +5,22 @@ use super::{
     documents::{DocumentIdentity, DocumentReference},
     pipeline::{DerivedSegment, SegmentFacts},
 };
-use quartz_domain::{domain_name::DomainName, text::FoldedKey};
-use quartz_schema::query::{
-    ApplicationId, CategoryRef, QueryUnclassifiedRequest, QueryVersions, ReferenceRange,
-    UNCLASSIFIED_MAX_SAMPLES, UnclassifiedGroupBy, UnclassifiedItem, UnclassifiedSampleRange,
-    WorkEntity,
+use quartz_domain::{domain_name::DomainName, rules::WebPageKind, text::FoldedKey};
+use quartz_schema::{
+    browser::LOCAL_FILE_BROWSER_DOMAIN,
+    query::{
+        ApplicationId, CategoryRef, QueryUnclassifiedRequest, QueryVersions, ReferenceRange,
+        UNCLASSIFIED_MAX_SAMPLES, UnclassifiedGroupBy, UnclassifiedItem, UnclassifiedSampleRange,
+        WorkEntity,
+    },
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct WebsiteIdentity(DomainName);
+enum WebsiteIdentity {
+    Domain(DomainName),
+    LocalFile,
+}
 impl std::fmt::Debug for WebsiteIdentity {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("WebsiteIdentity([redacted])")
@@ -47,8 +53,11 @@ impl VisibleEntity {
                 project: identity.project,
                 profile: identity.profile,
             },
-            Self::Website(identity) => WorkEntity::Website {
-                domain: identity.0.as_ascii().to_owned(),
+            Self::Website(WebsiteIdentity::Domain(domain)) => WorkEntity::Website {
+                domain: domain.as_ascii().to_owned(),
+            },
+            Self::Website(WebsiteIdentity::LocalFile) => WorkEntity::Website {
+                domain: LOCAL_FILE_BROWSER_DOMAIN.to_owned(),
             },
         })
     }
@@ -145,10 +154,14 @@ impl UnclassifiedAccumulator {
                 if !segment.activity.is_captured_active() {
                     return;
                 }
-                let Some(domain) = facts.domain(segment) else {
+                let identity = if let Some(domain) = facts.domain(segment) {
+                    WebsiteIdentity::Domain(domain.clone())
+                } else if facts.web_kind(segment) == Some(WebPageKind::LocalFile) {
+                    WebsiteIdentity::LocalFile
+                } else {
                     return;
                 };
-                VisibleEntity::Website(WebsiteIdentity(domain.clone()))
+                VisibleEntity::Website(identity)
             }
         };
         let identity = match &entity {
@@ -191,8 +204,11 @@ impl UnclassifiedAccumulator {
                         .as_deref()
                         .is_some_and(|name| self.matches(name))
             }
-            VisibleEntity::Website(identity) => {
-                self.matches(identity.0.as_ascii()) || self.matches(&identity.0.to_unicode())
+            VisibleEntity::Website(WebsiteIdentity::Domain(domain)) => {
+                self.matches(domain.as_ascii()) || self.matches(&domain.to_unicode())
+            }
+            VisibleEntity::Website(WebsiteIdentity::LocalFile) => {
+                self.matches(LOCAL_FILE_BROWSER_DOMAIN) || self.matches("file://")
             }
         };
         if !matches {
@@ -466,9 +482,79 @@ mod tests {
         let mut accumulator = UnclassifiedAccumulator::new(&request(None));
         fold(&mut accumulator, &derived);
         let items = page(&accumulator).0;
-        assert_eq!(items.len(), 1);
+        assert_eq!(items.len(), 2);
         assert_eq!(domain(&items[0]), "github.com");
         assert_eq!(items[0].active_ms, 350);
+        assert_eq!(domain(&items[1]), LOCAL_FILE_BROWSER_DOMAIN);
+        assert_eq!(items[1].active_ms, 100);
+    }
+
+    #[test]
+    fn unclassified_local_file_matches_search_and_leaves_after_web_kind_classification() {
+        let mut fixture = QueryFixture::new(2);
+        fixture.insert_web_interval(
+            1,
+            1,
+            0,
+            WebIntervalEnd::Closed(1_000),
+            Some(LOCAL_FILE_BROWSER_DOMAIN),
+        );
+        fixture.insert_web_interval(
+            2,
+            2,
+            1_000,
+            WebIntervalEnd::Closed(2_000),
+            Some("github.com"),
+        );
+        let mut req = request(None);
+        req.end_date = "2025-01-05".parse().expect("end");
+        let QueryResponse::Unclassified(before) = fixture
+            .run(QueryRequest::Unclassified(req.clone()))
+            .expect("before")
+        else {
+            panic!("queue")
+        };
+        assert_eq!(before.items.len(), 2);
+        assert!(
+            before
+                .items
+                .iter()
+                .any(|item| domain(item) == LOCAL_FILE_BROWSER_DOMAIN && item.active_ms == 1_000)
+        );
+        for search in ["file://", LOCAL_FILE_BROWSER_DOMAIN] {
+            let mut filtered = req.clone();
+            filtered.search = Some(search.into());
+            let QueryResponse::Unclassified(found) = fixture
+                .run(QueryRequest::Unclassified(filtered))
+                .expect("search")
+            else {
+                panic!("queue")
+            };
+            assert_eq!(found.items.len(), 1, "search: {search}");
+            assert_eq!(domain(&found.items[0]), LOCAL_FILE_BROWSER_DOMAIN);
+        }
+        let now = quartz_domain::capture::UtcInstant::try_from(0).expect("UTC");
+        let mut registry =
+            crate::rules::registry::RegistryShell::open(&mut fixture.store, now).expect("registry");
+        registry
+            .run(
+                &mut fixture.store,
+                now,
+                quartz_domain::rules::registry::RegistryCommand::Apply {
+                    key: "user.local-file".parse().expect("key"),
+                    file: "local-file.toml".into(),
+                    base_version: 0,
+                    text: "format='quartz-rules/1'\n[set]\nkey='user.local-file'\nkind='classification'\nname='Local Files'\n[[rule]]\nid='local-file'\nlabel='Local files'\ncategory='builtin:learning'\nwhen=[{field='web.kind',op='equals',value='local_file'}]\n".into(),
+                },
+            )
+            .expect("local-file rule");
+        let QueryResponse::Unclassified(after) =
+            fixture.run(QueryRequest::Unclassified(req)).expect("after")
+        else {
+            panic!("queue")
+        };
+        assert_eq!(after.items.len(), 1);
+        assert_eq!(domain(&after.items[0]), "github.com");
     }
 
     #[test]

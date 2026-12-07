@@ -10,6 +10,7 @@ use quartz_domain::{
     capture::{GapReason, StopReason},
     domain_name::DomainName,
     facts::{ClockSegmentId, Foreground, SpanDuration},
+    rules::WebPageKind,
 };
 use quartz_schema::query::CategoryRef;
 use std::{
@@ -171,11 +172,12 @@ impl SegmentFacts {
         let extraction = segment
             .retained_foreground
             .and_then(|index| fact(&self.rows, index.0).extraction.as_deref());
-        quartz_domain::rules::FieldSnapshot::from_foreground_with_domain(
+        quartz_domain::rules::FieldSnapshot::from_foreground_with_web(
             row,
             required,
             extraction.map(|value| &value.fields),
             self.domain(segment),
+            self.web_kind(segment),
         )
     }
     pub(in crate::query) fn domain(&self, segment: &DerivedSegment) -> Option<&DomainName> {
@@ -187,6 +189,12 @@ impl SegmentFacts {
             .as_ref()?
             .domain
             .as_deref()
+    }
+    pub(in crate::query) fn web_kind(&self, segment: &DerivedSegment) -> Option<WebPageKind> {
+        if !self.retained_foreground(segment)?.is_retained_window() {
+            return None;
+        }
+        fact(&self.rows, segment.web?.0).web.as_ref()?.web_kind
     }
     pub(in crate::query) fn display_domain(&self, segment: &DerivedSegment) -> Option<&str> {
         if !segment.activity.is_captured_active() || !self.foreground(segment)?.is_retained_window()
@@ -296,6 +304,7 @@ pub(in crate::query) struct ClassifiedInput {
 pub(super) struct WebContext {
     pub(super) foreground: ForegroundIndex,
     pub(super) domain: Option<Arc<DomainName>>,
+    pub(super) web_kind: Option<WebPageKind>,
 }
 impl std::fmt::Debug for WebContext {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -303,6 +312,7 @@ impl std::fmt::Debug for WebContext {
             .debug_struct("WebContext")
             .field("foreground", &self.foreground)
             .field("domain", &self.domain.as_ref().map(|_| "[redacted]"))
+            .field("web_kind", &self.web_kind)
             .finish()
     }
 }

@@ -189,8 +189,10 @@ impl Check<'_> {
             let negate = self.boolean(entry, "negate", &path);
             if let (Some(field), Some(op), Some(value)) = (field, op, value.as_mut()) {
                 if (op == Operator::DomainSuffix && field != Field::Domain)
-                    || (matches!(field, Field::Category | Field::Tendency | Field::Activity)
-                        && op != Operator::Equals)
+                    || (matches!(
+                        field,
+                        Field::WebKind | Field::Category | Field::Tendency | Field::Activity
+                    ) && op != Operator::Equals)
                 {
                     self.error(
                         DiagnosticCode::Op,
@@ -211,8 +213,9 @@ impl Check<'_> {
                         ),
                     }
                 }
-                if field == Field::Tendency
-                    && !["focus", "neutral", "distraction"].contains(&value.as_str())
+                if field == Field::WebKind && crate::rules::WebPageKind::parse(value).is_none()
+                    || field == Field::Tendency
+                        && !["focus", "neutral", "distraction"].contains(&value.as_str())
                     || field == Field::Activity
                         && !["active", "idle", "locked", "suspended", "no_foreground"]
                             .contains(&value.as_str())

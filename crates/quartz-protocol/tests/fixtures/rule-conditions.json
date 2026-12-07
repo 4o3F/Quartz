@@ -10,6 +10,7 @@
     "doc.project",
     "doc.profile",
     "web.domain",
+    "web.kind",
     "web.tab_title",
     "browser.profile_label",
     "category",

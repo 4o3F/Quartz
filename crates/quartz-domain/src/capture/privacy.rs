@@ -279,11 +279,24 @@ impl WindowFacts {
             if let Some(tab_title) = tab.title.text() {
                 fields.text.insert(Field::TabTitle, NfcText::new(tab_title));
             }
-            if let Some(raw_domain) = tab.domain.as_deref()
-                && !is_special_browser_domain(raw_domain)
-                && let Ok(domain) = DomainName::parse(raw_domain)
-            {
-                fields.domain = Some(domain);
+            if let Some(raw_domain) = tab.domain.as_deref() {
+                if raw_domain == INTERNAL_BROWSER_DOMAIN {
+                    fields.text.insert(
+                        Field::WebKind,
+                        NfcText::new(crate::rules::WebPageKind::Internal.as_str()),
+                    );
+                } else if raw_domain == LOCAL_FILE_BROWSER_DOMAIN {
+                    fields.text.insert(
+                        Field::WebKind,
+                        NfcText::new(crate::rules::WebPageKind::LocalFile.as_str()),
+                    );
+                } else if let Ok(domain) = DomainName::parse(raw_domain) {
+                    fields.text.insert(
+                        Field::WebKind,
+                        NfcText::new(crate::rules::WebPageKind::Website.as_str()),
+                    );
+                    fields.domain = Some(domain);
+                }
             }
         }
         fields

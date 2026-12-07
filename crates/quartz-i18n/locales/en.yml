@@ -1644,6 +1644,8 @@ rules.match.any:
   en: "Any of"
 rules.field.domain:
   en: "Website domain"
+rules.field.web_kind:
+  en: "Web page kind"
 rules.field.app:
   en: "Application"
 rules.op.equals:

@@ -165,6 +165,7 @@ fn rule_wire_snapshots_pin_every_field_and_operator() {
             RuleField::Project,
             RuleField::Profile,
             RuleField::Domain,
+            RuleField::WebKind,
             RuleField::TabTitle,
             RuleField::BrowserProfile,
             RuleField::Category,

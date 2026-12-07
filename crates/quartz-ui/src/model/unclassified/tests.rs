@@ -33,11 +33,7 @@ fn unclassified_website_maps_without_application_and_prefills_domain_rule() {
     let template = prefilled_classification_template("user.website", None, &prefill);
     assert!(template.contains("web.domain"));
     assert!(template.contains("domain_suffix"));
-    for domain in [
-        "",
-        wire::browser::INTERNAL_BROWSER_DOMAIN,
-        wire::browser::LOCAL_FILE_BROWSER_DOMAIN,
-    ] {
+    for domain in ["", wire::browser::INTERNAL_BROWSER_DOMAIN] {
         assert!(
             prefill_from_work_entity(&WorkEntity::Website {
                 domain: domain.into()
@@ -45,6 +41,28 @@ fn unclassified_website_maps_without_application_and_prefills_domain_rule() {
             .is_none()
         );
     }
+    let local_file = UnclassifiedRow::from_protocol(UnclassifiedItem {
+        entity: WorkEntity::Website {
+            domain: wire::browser::LOCAL_FILE_BROWSER_DOMAIN.into(),
+        },
+        active_ms: 500,
+        sample_ranges: Vec::new(),
+    });
+    assert_eq!(local_file.kind, UnclassifiedEntityKind::Website);
+    assert!(local_file.app_id.is_none());
+    assert_eq!(local_file.label, UnclassifiedEntityLabel::LocalFile);
+    let local_prefill = local_file.prefill.expect("local-file prefill");
+    assert_eq!(local_prefill.conditions.len(), 1);
+    let local_condition = local_prefill
+        .conditions
+        .first()
+        .expect("web.kind condition");
+    assert_eq!(local_condition.field, "web.kind");
+    assert_eq!(local_condition.op, "equals");
+    assert_eq!(local_condition.value, "local_file");
+    let local_template = prefilled_classification_template("user.local-file", None, &local_prefill);
+    assert!(local_template.contains("web.kind"));
+    assert!(local_template.contains("local_file"));
     let today = "2025-01-02".parse().expect("date");
     let mut queue = UnclassifiedQueue::new();
     let UnclassifiedEffect::Query { request, .. } =

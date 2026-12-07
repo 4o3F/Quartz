@@ -38,7 +38,8 @@ pub use fact_kind::FactKind;
 pub use protocol_event_kind::ProtocolEventKind;
 pub use rules::{
     Action, BUILTIN_RULE_SET_KEY_PREFIX, ExtractionStatus, MatchMode, RULE_FORMAT_VERSION,
-    RuleField, RuleKind, RuleOperator, RuleSetSource, WebAction, is_valid_rule_set_key,
+    RuleField, RuleKind, RuleOperator, RuleSetSource, WebAction, WebPageKind,
+    is_valid_rule_set_key,
 };
 pub use settings::{
     FirstDayOfWeekSetting, HotkeyBinding, HourCycle, HourCycleSetting, ParseLanguageError,

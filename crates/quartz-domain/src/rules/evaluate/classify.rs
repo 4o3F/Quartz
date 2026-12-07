@@ -59,10 +59,27 @@ impl PreparedClassifier {
         extraction: Option<&Extraction>,
         domain: Option<&DomainName>,
     ) -> Option<ClassificationMatch> {
+        self.classify_foreground_with_web(
+            row,
+            extraction,
+            domain,
+            domain.map(|_| crate::rules::WebPageKind::Website),
+        )
+    }
+    /// Reads requested foreground, domain, and browser page-kind fields for retained candidate rules.
+    #[must_use]
+    pub fn classify_foreground_with_web(
+        &self,
+        row: &crate::facts::Foreground,
+        extraction: Option<&Extraction>,
+        domain: Option<&DomainName>,
+        web_kind: Option<crate::rules::WebPageKind>,
+    ) -> Option<ClassificationMatch> {
         self.classify_fields(&ForegroundFields {
             row,
             extraction,
             domain,
+            web_kind,
         })
     }
     fn classify_fields(&self, snapshot: &impl ReadFields) -> Option<ClassificationMatch> {
@@ -171,10 +188,27 @@ impl CompiledRules {
         extraction: Option<&Extraction>,
         domain: Option<&DomainName>,
     ) -> Option<ClassificationMatch> {
+        self.classify_foreground_with_web(
+            row,
+            extraction,
+            domain,
+            domain.map(|_| crate::rules::WebPageKind::Website),
+        )
+    }
+    /// Evaluates foreground, retained domain, and browser page-kind fields in effective rule order.
+    #[must_use]
+    pub fn classify_foreground_with_web(
+        &self,
+        row: &crate::facts::Foreground,
+        extraction: Option<&Extraction>,
+        domain: Option<&DomainName>,
+        web_kind: Option<crate::rules::WebPageKind>,
+    ) -> Option<ClassificationMatch> {
         self.classify_fields(&ForegroundFields {
             row,
             extraction,
             domain,
+            web_kind,
         })
     }
     fn classify_fields(&self, snapshot: &impl ReadFields) -> Option<ClassificationMatch> {

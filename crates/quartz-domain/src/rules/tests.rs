@@ -1805,3 +1805,83 @@ fn precedent_caps_round_trip_normalize_and_affect_hash_without_changing_old_entr
         );
     }
 }
+
+#[test]
+fn web_kind_field_validates_equals_only_and_matches_classification_and_privacy() {
+    let invalid_op = RuleSet::parse(
+        "bad-op.toml",
+        "format='quartz-rules/1'\n[set]\nkey='user.web-kind-op'\nkind='classification'\nname='Bad op'\n[[rule]]\nid='r'\nlabel='Bad op'\ncategory='builtin:learning'\nwhen=[{field='web.kind',op='contains',value='local_file'}]\n",
+        ParseContext {
+            origin: RuleOrigin::User,
+            references: &catalog(),
+        },
+    )
+    .expect_err("non-equals operator must be rejected");
+    assert!(
+        invalid_op
+            .diagnostics()
+            .iter()
+            .any(|d| d.code == DiagnosticCode::Op)
+    );
+
+    let invalid_value = RuleSet::parse(
+        "bad-val.toml",
+        "format='quartz-rules/1'\n[set]\nkey='user.web-kind-val'\nkind='classification'\nname='Bad value'\n[[rule]]\nid='r'\nlabel='Bad value'\ncategory='builtin:learning'\nwhen=[{field='web.kind',op='equals',value='file'}]\n",
+        ParseContext {
+            origin: RuleOrigin::User,
+            references: &catalog(),
+        },
+    )
+    .expect_err("unknown web.kind enum value must be rejected");
+    assert!(
+        invalid_value
+            .diagnostics()
+            .iter()
+            .any(|d| d.code == DiagnosticCode::Value)
+    );
+
+    let set = user(
+        "format='quartz-rules/1'\n[set]\nkey='user.web-kind'\nkind='classification'\nname='Local files'\n[[rule]]\nid='local'\nlabel='Local files'\ncategory='builtin:learning'\nwhen=[{field='web.kind',op='equals',value='local_file'}]\n",
+    );
+    let compiled = Resolution::resolve(&[installed(set)], RuleKind::Classification)
+        .effective
+        .compile()
+        .expect("compiled web.kind classification rule");
+    let row = crate::facts::Foreground::new(
+        crate::facts::FactSpan {
+            id: crate::facts::FactId::from(1_i64),
+            segment: crate::facts::ClockSegmentId(1),
+            start_utc_ms: 0,
+            end_utc_ms: 1_000,
+            start_mono_ms: 0,
+            end_mono_ms: 1_000,
+        },
+        crate::facts::ForegroundKind::Window,
+        crate::facts::CaptureLevel::Full,
+        crate::facts::ForegroundContent::default(),
+    );
+    assert!(
+        compiled
+            .classify_foreground_with_web(&row, None, None, Some(WebPageKind::LocalFile))
+            .is_some()
+    );
+    assert!(
+        compiled
+            .classify_foreground_with_web(&row, None, None, Some(WebPageKind::Internal))
+            .is_none()
+    );
+    assert!(
+        compiled
+            .classify_foreground_with_web(&row, None, None, None)
+            .is_none()
+    );
+
+    let privacy = user(
+        "format='quartz-rules/1'\n[set]\nkey='user.web-kind-privacy'\nkind='privacy'\nname='Hide local file titles'\n[[rule]]\nid='hide-local'\nlabel='Hide local file titles'\npreset='title_hidden'\nwhen=[{field='web.kind',op='equals',value='local_file'}]\n",
+    );
+    let compiled_privacy = Resolution::resolve(&[installed(privacy)], RuleKind::Privacy)
+        .effective
+        .compile()
+        .expect("compiled web.kind privacy rule");
+    assert!(compiled_privacy.requires_web_privacy());
+}

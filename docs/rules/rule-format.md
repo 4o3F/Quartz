@@ -138,6 +138,7 @@ when = [
 | `doc.project` | 提取出的项目名 | `Quartz` |
 | `doc.profile` | 提取出的配置文件或浏览器 profile 后缀 | `工作` |
 | `web.domain` | 当前网页域名，小写，不含端口 | `github.com` |
+| `web.kind` | 当前网页类型（仅用于 `equals`）：真实网站、本地 `file://` 页面或浏览器内部页 | `website`、`local_file`、`internal` |
 | `web.tab_title` | 当前网页标签标题 | `Pull requests · 4o3F/Quartz` |
 | `browser.profile_label` | 用户为浏览器 profile 设置的名称 | `个人` |
 | `category` | 片段所属分类的名称，内置分类也可写 `builtin:<键>` | `开发`、`builtin:entertainment` |
@@ -148,8 +149,8 @@ when = [
 
 | 规则类型 | 可用字段 | 原因 |
 |---|---|---|
-| `classification` | `app.identity_key`、`app.exe_name`、`app.display_name`、`window.class`、`title.raw`、`title.normalized`、`doc.document`、`doc.project`、`doc.profile`、`web.domain` | 使用当前分类输入，按规则顺序选择首条命中 |
-| `privacy` | `app.*`、`window.class`、`title.raw`、`web.domain`、`web.tab_title`、`browser.profile_label` | 隐私规则在入库前求值，只能用采集时就有的字段 |
+| `classification` | `app.identity_key`、`app.exe_name`、`app.display_name`、`window.class`、`title.raw`、`title.normalized`、`doc.document`、`doc.project`、`doc.profile`、`web.domain`、`web.kind` | 使用当前分类输入，按规则顺序选择首条命中 |
+| `privacy` | `app.*`、`window.class`、`title.raw`、`web.domain`、`web.kind`、`web.tab_title`、`browser.profile_label` | 隐私规则在入库前求值，只能用采集时就有的字段 |
 
 先提取再分类，窗口类名取自已保留的窗口实例；标题隐藏时 `title.raw`、`title.normalized` 与 `doc.*` 缺失，已保留的域名仍可用于分类。查询管线按关联网页边界切分所属前台区间，将前台字段与按 IDNA 规范化的 `web.domain` 联合求值；网站规则参与历史汇总、时间轴、未分类队列、详情、规则预览与自律历史检查的分类。`web.tab_title` 与 `browser.profile_label` 用于分类时返回 `E-RULE-FIELD`，诊断说明该字段尚不支持分类规则。
 
@@ -171,7 +172,7 @@ when = [
 - `case_sensitive = false`（默认）时，全角与半角字母数字、大小写、兼容字符都视为相同，例如 `ＶＳ` 与 `vs` 相同。
 - `regex` 不受 `case_sensitive` 影响，忽略大小写请在正则开头写 `(?i)`。
 - `web.domain` 的 `equals` 和 `domain_suffix` 使用完整域名规范化：非过渡 UTS #46 转为小写 ASCII，Unicode 标签转为 Punycode，并去掉末尾的根点。`contains`、`starts_with`、`ends_with` 使用片段规范化：按域名分隔点逐段进行同样的 UTS #46 转换，保留首尾和连续分隔点，Unicode 分隔点统一为 `.`；比较对象为规范化后的 ASCII 域名。例如 `op = "starts_with", value = "docs."` 只匹配 `docs.` 开头，`ends_with` 的值 `.example.com` 只匹配带该后缀的子域名。片段中的非 ASCII 部分按标签编码后比较。规范化后为空的值（包括只含 UTS #46 忽略字符的片段）返回 `E-RULE-VALUE`。
-- `category`、`category.tendency`、`activity` 只能用 `equals`。
+- `web.kind`、`category`、`category.tendency`、`activity` 只能用 `equals`。
 
 ## 3. 规则类型
 

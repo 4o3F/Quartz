@@ -25,6 +25,6 @@ pub use handshake::{
 };
 pub use quartz_types::{
     BuiltinCategory, CategoryColor, CategoryTendency, GenerateUuidError, PaletteSlot,
-    ParseUuidError, RuleField, RuleOperator, Uuid,
+    ParseUuidError, RuleField, RuleOperator, Uuid, WebPageKind,
 };
 pub use version::RuleSetVersion;

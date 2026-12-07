@@ -31,7 +31,7 @@ pub use identity::{
 pub use model::{
     Action, BuiltinMetadata, CaseSensitivity, CategoryReference, Condition, Content, Disable,
     EntryPosition, Field, MatchMode, Operator, Override, PrivacyAction, Rule, RuleBody,
-    RuleEntryKind, RuleKind, RuleOrigin, RuleSet, SetHeader, WebAction,
+    RuleEntryKind, RuleKind, RuleOrigin, RuleSet, SetHeader, WebAction, WebPageKind,
 };
 pub use parse::{ParseContext, ParseRuleSetError, ReferenceCatalog, ResolveCategoryReferenceError};
 pub use resolve::{

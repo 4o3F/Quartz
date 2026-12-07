@@ -5,7 +5,10 @@ use quartz_domain::{
     categories::{Category, CategoryUuid},
     domain_name::DomainName,
     facts::{ApplicationId, CaptureLevel, Foreground, ForegroundKind, TitleId},
-    rules::{Field, FieldSnapshot, PreparedClassifier, PreparedExtractor, registry::RuleSnapshot},
+    rules::{
+        Field, FieldSnapshot, PreparedClassifier, PreparedExtractor, WebPageKind,
+        registry::RuleSnapshot,
+    },
 };
 use quartz_schema::query::CategoryRef;
 use std::{
@@ -83,6 +86,7 @@ struct MatchKey<'key> {
     title: Option<TitleId>,
     window_class: Option<Cow<'key, str>>,
     domain: Option<Cow<'key, DomainName>>,
+    web_kind: Option<WebPageKind>,
     level: CaptureLevel,
 }
 impl std::fmt::Debug for MatchKey<'_> {
@@ -93,6 +97,7 @@ impl std::fmt::Debug for MatchKey<'_> {
             .field("title", &self.title)
             .field("window_class", &self.window_class)
             .field("domain", &self.domain.as_ref().map(|_| "[redacted]"))
+            .field("web_kind", &self.web_kind)
             .field("level", &self.level)
             .finish()
     }
@@ -105,6 +110,7 @@ impl MatchKey<'_> {
             level: self.level,
             window_class: self.window_class.map(|text| Cow::Owned(text.into_owned())),
             domain: self.domain.map(|domain| Cow::Owned(domain.into_owned())),
+            web_kind: self.web_kind,
         }
     }
 }
@@ -116,6 +122,7 @@ struct ClassificationPlan {
     title: bool,
     window_class: bool,
     domain: bool,
+    web_kind: bool,
 }
 impl ClassificationPlan {
     fn new(classifier: PreparedClassifier) -> Self {
@@ -124,6 +131,7 @@ impl ClassificationPlan {
             title: false,
             window_class: false,
             domain: false,
+            web_kind: false,
         };
         for field in plan.classifier.fields() {
             match field {
@@ -134,6 +142,7 @@ impl ClassificationPlan {
                 | Field::Profile => plan.title = true,
                 Field::WindowClass => plan.window_class = true,
                 Field::Domain => plan.domain = true,
+                Field::WebKind => plan.web_kind = true,
                 _ => {}
             }
         }
@@ -141,9 +150,14 @@ impl ClassificationPlan {
     }
 }
 
+#[derive(Clone, Default)]
+pub(super) struct ParsedWebHost {
+    pub(super) domain: Option<Arc<DomainName>>,
+    pub(super) web_kind: Option<WebPageKind>,
+}
 #[derive(Default)]
 #[cfg_attr(test, derive(Clone))]
-struct ParsedDomains(HashMap<Arc<str>, Option<Arc<DomainName>>>);
+struct ParsedDomains(HashMap<Arc<str>, ParsedWebHost>);
 impl std::fmt::Debug for ParsedDomains {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -246,21 +260,33 @@ impl Classifier {
             self.classifiers.shrink_to(MAX_APPLICATION_PLANS);
         }
     }
-    pub(super) fn parse_domain(&mut self, host: &Arc<str>) -> Option<Arc<DomainName>> {
-        if let Some(domain) = self.domains.0.get(host.as_ref()) {
-            return domain.clone();
+    pub(super) fn parse_web_host(&mut self, host: &Arc<str>) -> ParsedWebHost {
+        if let Some(parsed) = self.domains.0.get(host.as_ref()) {
+            return parsed.clone();
         }
-        let domain = if matches!(
-            host.as_ref(),
-            quartz_schema::browser::INTERNAL_BROWSER_DOMAIN
-                | quartz_schema::browser::LOCAL_FILE_BROWSER_DOMAIN
-        ) {
-            None
-        } else {
-            DomainName::parse(host).ok().map(Arc::new)
+        let parsed = match host.as_ref() {
+            quartz_schema::browser::INTERNAL_BROWSER_DOMAIN => ParsedWebHost {
+                domain: None,
+                web_kind: Some(WebPageKind::Internal),
+            },
+            quartz_schema::browser::LOCAL_FILE_BROWSER_DOMAIN => ParsedWebHost {
+                domain: None,
+                web_kind: Some(WebPageKind::LocalFile),
+            },
+            raw => match DomainName::parse(raw) {
+                Ok(domain) => ParsedWebHost {
+                    domain: Some(Arc::new(domain)),
+                    web_kind: Some(WebPageKind::Website),
+                },
+                Err(_) => ParsedWebHost::default(),
+            },
         };
-        self.domains.0.insert(host.clone(), domain.clone());
-        domain
+        self.domains.0.insert(host.clone(), parsed.clone());
+        parsed
+    }
+    #[cfg(test)]
+    pub(super) fn parse_domain(&mut self, host: &Arc<str>) -> Option<Arc<DomainName>> {
+        self.parse_web_host(host).domain
     }
     pub(super) fn annotation(
         &mut self,
@@ -351,11 +377,26 @@ impl Classifier {
         });
         Some((extracted.title.clone(), extracted.document.clone()))
     }
+    #[cfg(test)]
     pub(super) fn classify(
         &mut self,
         row: &Foreground,
         extraction: Option<&ExtractedTitle>,
         domain: Option<&DomainName>,
+    ) -> ClassificationId {
+        self.classify_with_web(
+            row,
+            extraction,
+            domain,
+            domain.map(|_| WebPageKind::Website),
+        )
+    }
+    pub(super) fn classify_with_web(
+        &mut self,
+        row: &Foreground,
+        extraction: Option<&ExtractedTitle>,
+        domain: Option<&DomainName>,
+        web_kind: Option<WebPageKind>,
     ) -> ClassificationId {
         if !row.is_retained_window() {
             return ClassificationId::UNCLASSIFIED;
@@ -388,12 +429,13 @@ impl Classifier {
             } else {
                 None
             },
+            web_kind: if plan.web_kind { web_kind } else { None },
             level: row.capture_level(),
         };
         if let Some(result) = self.cache.get(&key) {
             return *result;
         }
-        let result = self.evaluate(row, extraction, domain);
+        let result = self.evaluate(row, extraction, domain, web_kind);
         let id = if matches!(&result.category, CategoryRef::Unclassified) {
             ClassificationId::UNCLASSIFIED
         } else {
@@ -415,6 +457,7 @@ impl Classifier {
         row: &Foreground,
         extraction: Option<&ExtractedTitle>,
         domain: Option<&DomainName>,
+        web_kind: Option<WebPageKind>,
     ) -> Classification {
         let app = row.visible_app().map(|app| app.id);
         match self
@@ -422,8 +465,12 @@ impl Classifier {
             .get(&app)
             .expect("application classification is prepared before evaluation")
             .classifier
-            .classify_foreground_with_domain(row, extraction.map(|value| &value.fields), domain)
-        {
+            .classify_foreground_with_web(
+                row,
+                extraction.map(|value| &value.fields),
+                domain,
+                web_kind,
+            ) {
             None => Classification::unclassified(),
             Some(matched) => match self.active_category(&matched.category) {
                 Some(category) => Classification {

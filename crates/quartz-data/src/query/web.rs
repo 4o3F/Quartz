@@ -15,5 +15,5 @@ pub(super) fn needs_web_rows(
     purpose == WebPurpose::WebsiteOutput
         || required_fields
             .into_iter()
-            .any(|field| field == Field::Domain)
+            .any(|field| matches!(field, Field::Domain | Field::WebKind))
 }
