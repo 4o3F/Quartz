@@ -666,7 +666,7 @@ impl SelfRegScreen {
         formatter: crate::format::Formatter,
         gap: gpui_kit::Pixels,
         cx: &Context<Self>,
-    ) -> Div {
+    ) -> gpui_kit::Stateful<Div> {
         let mut row = div()
             .id(id)
             .flex()
