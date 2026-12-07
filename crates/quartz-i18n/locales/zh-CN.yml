@@ -1489,9 +1489,9 @@ selfreg.page.history_policy_group_member_failed:
 selfreg.page.history_policy_group_member_relit:
   zh-CN: "国策组成员重燃"
 selfreg.page.history_show_config:
-  zh-CN: "展开配置与维护记录（%{count}）"
+  zh-CN: "显示配置与维护记录（%{count}）"
 selfreg.page.history_hide_config:
-  zh-CN: "收起配置与维护记录（%{count}）"
+  zh-CN: "隐藏配置与维护记录（%{count}）"
 selfreg.page.settlement_progress:
   zh-CN: "国策已结算：%{count}/%{total}"
 selfreg.page.settle:

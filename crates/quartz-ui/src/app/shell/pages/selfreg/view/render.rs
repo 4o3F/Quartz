@@ -451,43 +451,33 @@ impl SelfRegScreen {
                     })),
                 )
             }
-            card = card.child(choices);
-            let mut primary_events = Vec::new();
-            let mut config_events = Vec::new();
-            for event in history.events.iter().filter(|e| {
-                self.selfreg
-                    .policies()
-                    .review_day()
-                    .as_ref()
-                    .is_some_and(|d| e.logical_day == *d)
-            }) {
-                if is_config_history_event(event.payload.kind()) {
-                    config_events.push(event);
-                } else {
-                    primary_events.push(event);
-                }
-            }
-            for (index, event) in primary_events.into_iter().enumerate() {
-                card = card.child(self.render_history_row(
-                    ("selfreg-history", index),
-                    event,
-                    shell_formatter,
-                    space.s,
-                    cx,
-                ));
-            }
-            if !config_events.is_empty() {
-                let count = config_events.len().to_string();
-                let expanded = self.selfreg_view.show_config_history;
+            let day_events: Vec<_> = history
+                .events
+                .iter()
+                .filter(|e| {
+                    self.selfreg
+                        .policies()
+                        .review_day()
+                        .as_ref()
+                        .is_some_and(|d| e.logical_day == *d)
+                })
+                .collect();
+            let config_count = day_events
+                .iter()
+                .filter(|event| is_config_history_event(event.payload.kind()))
+                .count();
+            let show_config = self.selfreg_view.show_config_history;
+            if config_count > 0 {
+                let count = config_count.to_string();
                 let toggle_label = shell_formatter.text_with(
-                    if expanded {
+                    if show_config {
                         Msg::SelfregHistoryHideConfig
                     } else {
                         Msg::SelfregHistoryShowConfig
                     },
                     &[Arg::Count.with(&count)],
                 );
-                card = card.child(
+                choices = choices.child(
                     ui.button(
                         "selfreg-history-config-toggle",
                         Density::Compact,
@@ -499,17 +489,20 @@ impl SelfRegScreen {
                         cx.notify();
                     })),
                 );
-                if expanded {
-                    for (index, event) in config_events.into_iter().enumerate() {
-                        card = card.child(self.render_history_row(
-                            ("selfreg-history-config", index),
-                            event,
-                            shell_formatter,
-                            space.s,
-                            cx,
-                        ));
-                    }
-                }
+            }
+            card = card.child(choices);
+            for (index, event) in day_events
+                .into_iter()
+                .filter(|event| show_config || !is_config_history_event(event.payload.kind()))
+                .enumerate()
+            {
+                card = card.child(self.render_history_row(
+                    ("selfreg-history", index),
+                    event,
+                    shell_formatter,
+                    space.s,
+                    cx,
+                ));
             }
         }
         if let Some(review) = &self.selfreg.review() {
