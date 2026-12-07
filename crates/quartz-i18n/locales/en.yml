@@ -1424,8 +1424,6 @@ selfreg.page.daily_review:
   en: "Daily review"
 selfreg.page.history_complete:
   en: "Node completed"
-selfreg.page.history_judgment:
-  en: "Judgment recorded"
 selfreg.page.history_record:
   en: "Activity recorded"
 selfreg.page.history_chain_created:

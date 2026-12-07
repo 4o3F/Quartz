@@ -69,7 +69,7 @@ impl SelfRegScreen {
                     ),
                     (
                         "17:40",
-                        Msg::SelfregHistoryJudgment,
+                        Msg::SelfregHistoryJudgedAllow,
                         crate::format::preview::Msg::SampleFocusReviewRuling,
                         crate::format::preview::Msg::SampleFocusReviewUser,
                     ),

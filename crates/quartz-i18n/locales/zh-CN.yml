@@ -1424,8 +1424,6 @@ selfreg.page.daily_review:
   zh-CN: "当日复盘"
 selfreg.page.history_complete:
   zh-CN: "完成节点"
-selfreg.page.history_judgment:
-  zh-CN: "裁决记录"
 selfreg.page.history_record:
   zh-CN: "协议记录"
 selfreg.page.history_chain_created:

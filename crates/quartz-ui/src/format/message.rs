@@ -338,7 +338,6 @@ messages! {
     SelfregDeadline => "selfreg.page.deadline" [End, Minutes],
     SelfregDailyReview => "selfreg.page.daily_review",
     SelfregHistoryComplete => "selfreg.page.history_complete",
-    SelfregHistoryJudgment => "selfreg.page.history_judgment",
     SelfregHistoryRecord => "selfreg.page.history_record",
     SelfregHistoryChainCreated => "selfreg.page.history_chain_created",
     SelfregHistoryChainUpdated => "selfreg.page.history_chain_updated",
