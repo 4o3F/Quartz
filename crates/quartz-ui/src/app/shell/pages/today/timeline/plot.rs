@@ -92,14 +92,20 @@ impl TimelineView<'_> {
         &self,
         ui: &Widgets<'_>,
         cx: &mut Context<TodayScreen>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let line_height = ui.line_height(Ramp::Body);
         div()
+            .id("timeline-plot")
             .relative()
             .flex_1()
             .min_w(px(0.))
             .h(self.plot_height(ui))
             .overflow_hidden()
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !*hovered {
+                    this.clear_pointer_x(cx);
+                }
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
@@ -197,6 +203,8 @@ impl TimelineView<'_> {
                 .size_full()
                 .children(self.gridlines(ui, &geometry))
                 .child(rows)
+                .children(self.now_line(ui, view, &geometry))
+                .children(self.crosshair_overlay(ui, measure, &geometry, cx))
                 .children(self.selection_overlay(ui, view, &geometry, cx))
                 .children(self.drag_selection_overlay(ui, view, &geometry, layer))
                 .into_any_element()
@@ -243,6 +251,78 @@ impl TimelineView<'_> {
                 .child(tick.label.clone())
         });
         div().relative().h(Self::axis_height(ui)).children(labels)
+    }
+
+    pub(in crate::app::shell::pages::today) fn now_line(
+        &self,
+        ui: &Widgets<'_>,
+        view: View,
+        geometry: &PlotGeometry,
+    ) -> Option<Div> {
+        let now_utc = self.today_clamp_now_utc_ms()?;
+        let ctx = self.day.live_time_context()?;
+        if now_utc < ctx.bounds.start || now_utc > ctx.bounds.end {
+            return None;
+        }
+        let elapsed = u32::try_from(now_utc.checked_sub(ctx.bounds.start)?).ok()?;
+        let now_time = TimeOfDay::from_elapsed_millis(elapsed);
+        if now_time < view.span().start() || now_time > view.span().end() {
+            return None;
+        }
+        let x = geometry.grid.snap(view.fraction(now_time));
+        Some(
+            div()
+                .absolute()
+                .top(Self::axis_height(ui))
+                .bottom(px(0.))
+                .left(px(x))
+                .w(px(1.5))
+                .bg(ui.palette.accent_fill),
+        )
+    }
+
+    pub(in crate::app::shell::pages::today) fn crosshair_overlay(
+        &self,
+        ui: &Widgets<'_>,
+        measure: &TextMeasure<'_>,
+        geometry: &PlotGeometry,
+        cx: &gpui_kit::App,
+    ) -> Vec<Div> {
+        let Some(pointer_x) = self.canvas.pointer_x() else {
+            return Vec::new();
+        };
+        let Some((fraction, time)) = self.canvas.time_at_x(self.day, pointer_x) else {
+            return Vec::new();
+        };
+        let snapped = geometry.grid.snap(fraction);
+        let label = self.clock_label(time, cx);
+        let pad = f32::from(ui.metrics.space.xs);
+        let label_width = measure.width(&label, Ramp::Caption) + 2. * pad;
+        let pill_left =
+            (snapped - label_width / 2.).clamp(0., (geometry.width - label_width).max(0.));
+        vec![
+            div()
+                .absolute()
+                .top(Self::axis_height(ui))
+                .bottom(px(0.))
+                .left(px(snapped))
+                .w(ui.metrics.layout.divider)
+                .bg(ui.palette.stroke_control_strong),
+            div()
+                .absolute()
+                .top(px(1.))
+                .left(px(pill_left))
+                .px(ui.metrics.space.xs)
+                .rounded(ui.metrics.radius.narrow)
+                .bg(ui.palette.fill_card_secondary)
+                .border_1()
+                .border_color(ui.palette.stroke_control)
+                .ramp(ui, Ramp::Caption)
+                .tabular_figures()
+                .whitespace_nowrap()
+                .text_color(ui.palette.text_primary)
+                .child(label),
+        ]
     }
 
     pub(in crate::app::shell::pages::today) fn selection_overlay(

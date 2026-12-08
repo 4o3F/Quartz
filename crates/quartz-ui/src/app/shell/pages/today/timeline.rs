@@ -262,6 +262,7 @@ pub(super) struct TimelineCanvas {
     hovered_lane: Option<crate::model::AppId>,
     range: RangeChoice,
     hover: Option<crate::app::shell::Hover>,
+    pointer_x: Option<f32>,
     plot_origin_x: Option<f32>,
     plot_origin_y: Option<Pixels>,
     plot_width: Option<f32>,
@@ -298,10 +299,12 @@ impl TimelineCanvas {
         self.selection_summary = None;
         self.hover = None;
         self.hovered_lane = None;
+        self.pointer_x = None;
     }
     pub(super) fn clear_pointer_hover(&mut self) {
         self.hover = None;
         self.hovered_lane = None;
+        self.pointer_x = None;
     }
     pub(super) fn clear_drag(&mut self) {
         self.pan = None;
@@ -359,6 +362,7 @@ impl TimelineCanvas {
             hovered_lane: None,
             range,
             hover: None,
+            pointer_x: None,
             plot_origin_x: None,
             plot_origin_y: None,
             plot_width: None,
@@ -380,6 +384,7 @@ impl TimelineCanvas {
         self.selection_summary = None;
         self.hover = None;
         self.hovered_lane = None;
+        self.pointer_x = None;
         self.lanes_expanded = false;
         self.pan = None;
         self.range_select = None;
@@ -408,6 +413,37 @@ impl TimelineCanvas {
             (Some(origin), Some(width)) if width > 0. => ((x - origin) / width).clamp(0., 1.),
             _ => 0.5,
         }
+    }
+
+    pub(super) fn set_pointer_x(&mut self, x: f32) -> bool {
+        if self.pointer_x.is_none_or(|prev| (prev - x).abs() >= 0.5) {
+            self.pointer_x = Some(x);
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn clear_pointer_x(&mut self) -> bool {
+        self.pointer_x.take().is_some()
+    }
+
+    pub(super) fn pointer_x(&self) -> Option<f32> {
+        self.pointer_x
+    }
+
+    pub(super) fn time_at_x(&self, day: &crate::model::Day, x: f32) -> Option<(f32, TimeOfDay)> {
+        use num_traits::ToPrimitive as _;
+        let origin = self.plot_origin_x?;
+        let width = self.plot_width.filter(|w| *w > 0.)?;
+        if x < origin || x > origin + width {
+            return None;
+        }
+        let fraction = ((x - origin) / width).clamp(0., 1.);
+        let span = self.view(day).span();
+        let length = span.end().millis() - span.start().millis();
+        let offset = (f64::from(length) * f64::from(fraction)).round().to_u32()?;
+        let time = TimeOfDay::from_elapsed_millis(span.start().millis().saturating_add(offset));
+        Some((fraction, time))
     }
 
     #[cfg(any(test, feature = "preview"))]

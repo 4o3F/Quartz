@@ -76,12 +76,22 @@ impl TodayScreen {
         event: &MouseMoveEvent,
         cx: &mut Context<Self>,
     ) {
-        if self
+        let pointer_changed = self
+            .state
+            .timeline
+            .set_pointer_x(f32::from(event.position.x));
+        let gesture_changed = self
             .state
             .timeline
             .timeline_input(&self.state.day, TimelineInput::Move(event))
-            == TimelineEffect::Redraw
-        {
+            == TimelineEffect::Redraw;
+        if pointer_changed || gesture_changed {
+            cx.notify();
+        }
+    }
+
+    pub(in crate::app::shell::pages::today) fn clear_pointer_x(&mut self, cx: &mut Context<Self>) {
+        if self.state.timeline.clear_pointer_x() {
             cx.notify();
         }
     }
