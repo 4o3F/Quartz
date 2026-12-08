@@ -143,24 +143,6 @@ fn live_segment_retains_website_subject_for_details_actions() {
 }
 
 #[test]
-fn wide_timeline_requests_app_detail_and_zoomed_requests_raw() {
-    let wide = quartz_schema::query::MillisecondsPerPixel(
-        std::num::NonZeroU64::new(crate::link::RAW_DETAIL_MAX_MS_PER_PIXEL + 1).expect("nonzero"),
-    );
-    let zoomed = quartz_schema::query::MillisecondsPerPixel(
-        std::num::NonZeroU64::new(crate::link::RAW_DETAIL_MAX_MS_PER_PIXEL).expect("nonzero"),
-    );
-    assert_eq!(
-        crate::link::DayRequest::lane_detail(wide),
-        wire::query::TimelineDetail::App
-    );
-    assert_eq!(
-        crate::link::DayRequest::lane_detail(zoomed),
-        wire::query::TimelineDetail::Raw
-    );
-}
-
-#[test]
 fn projected_titles_have_no_label_or_tooltip_title_row() {
     let mut input = data();
     input.raw.first_mut().expect("raw").title = None;

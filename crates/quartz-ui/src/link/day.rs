@@ -496,4 +496,22 @@ mod tests {
                 .accepts(DayGeneration::default())
         );
     }
+
+    #[test]
+    fn wide_timeline_requests_app_detail_and_zoomed_requests_raw() {
+        let wide = MillisecondsPerPixel(
+            std::num::NonZeroU64::new(RAW_DETAIL_MAX_MS_PER_PIXEL + 1).expect("nonzero"),
+        );
+        let zoomed = MillisecondsPerPixel(
+            std::num::NonZeroU64::new(RAW_DETAIL_MAX_MS_PER_PIXEL).expect("nonzero"),
+        );
+        assert_eq!(
+            DayRequest::lane_detail(wide),
+            quartz_schema::query::TimelineDetail::App
+        );
+        assert_eq!(
+            DayRequest::lane_detail(zoomed),
+            quartz_schema::query::TimelineDetail::Raw
+        );
+    }
 }
