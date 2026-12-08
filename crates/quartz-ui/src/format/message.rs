@@ -596,6 +596,8 @@ messages! {
     TimelineClassifyCreateRule => "timeline.classify.create_rule" [Name],
     TimelineLanesApps => "timeline.lanes.apps",
     TimelineLanesCategory => "timeline.lanes.category",
+    TimelineShowMoreLanes => "timeline.lanes.show_more" [Count],
+    TimelineShowFewerLanes => "timeline.lanes.show_fewer",
     TimelineFullDay => "timeline.full_day",
     TimelineFitActivity => "timeline.fit_activity",
     TimelineStateLabel => "timeline.state_label" [State, Duration],

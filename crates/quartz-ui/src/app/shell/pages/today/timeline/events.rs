@@ -156,6 +156,34 @@ impl TodayScreen {
         cx.notify();
     }
 
+    pub(in crate::app::shell::pages::today) fn toggle_lanes_expanded(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.timeline.toggle_lanes_expanded();
+        cx.notify();
+    }
+
+    pub(in crate::app::shell::pages::today) fn set_hovered_lane(
+        &mut self,
+        app: crate::model::AppId,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.timeline.set_hovered_lane(app) {
+            cx.notify();
+        }
+    }
+
+    pub(in crate::app::shell::pages::today) fn clear_hovered_lane(
+        &mut self,
+        app: crate::model::AppId,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.timeline.clear_hovered_lane(app) {
+            cx.notify();
+        }
+    }
+
     pub(in crate::app::shell::pages::today) fn timeline_view(&self) -> super::TimelineView<'_> {
         super::TimelineView {
             canvas: &self.state.timeline,

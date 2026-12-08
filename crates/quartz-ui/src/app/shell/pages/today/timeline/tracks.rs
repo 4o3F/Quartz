@@ -202,9 +202,10 @@ impl TimelineView<'_> {
         measure: &TextMeasure<'_>,
         view: View,
         geometry: &PlotGeometry,
+        lane_index: usize,
         lane: &Lane,
         layer: &LayerCx<'_>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let cx = layer.app;
         let mut intervals = Vec::new();
         for segment in self.day.lane_segments(lane) {
@@ -283,10 +284,29 @@ impl TimelineView<'_> {
                 ),
             });
         }
+        let app_id = lane.app;
+        let is_hovered = self.canvas.hovered_lane() == Some(app_id);
+        let backdrop = if is_hovered {
+            ui.palette.fill_subtle_hover
+        } else if ui.palette.contrast == crate::app::tokens::ContrastMode::High {
+            ui.palette.bg_base
+        } else {
+            ui.palette.fill_subtle_hover.opacity(0.45)
+        };
         div()
+            .id(("lane-row", lane_index))
             .relative()
             .mt(ui.metrics.timeline.lane_gap)
             .h(Self::lane_height(ui))
+            .rounded(ui.metrics.radius.narrow)
+            .bg(backdrop)
+            .on_hover(layer.listen(move |this, hovered: &bool, _, cx| {
+                if *hovered {
+                    this.set_hovered_lane(app_id, cx);
+                } else {
+                    this.clear_hovered_lane(app_id, cx);
+                }
+            }))
             .children(RowTiles::arrange(intervals).into_paint_order())
     }
 

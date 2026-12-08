@@ -63,6 +63,8 @@ const TOOLTIP_MAX_WIDTH: f32 = 320.;
 const CHIP_HEIGHT: f32 = 20.;
 /// Border thickness of the active drag-selection band left and right rails (today-annotate.html).
 const SELECTION_BAND_BORDER_WIDTH: f32 = 2.;
+/// Default number of application swimlanes shown before collapsing overflow apps.
+pub(super) const DEFAULT_VISIBLE_LANES: usize = 8;
 #[derive(Debug)]
 pub(in crate::app::shell) struct SelectionInputs {
     start: gpui_kit::Entity<InputState>,
@@ -256,6 +258,8 @@ pub(super) struct SelectionSummary {
 
 pub(super) struct TimelineCanvas {
     lanes: LaneMode,
+    lanes_expanded: bool,
+    hovered_lane: Option<crate::model::AppId>,
     range: RangeChoice,
     hover: Option<crate::app::shell::Hover>,
     plot_origin_x: Option<f32>,
@@ -293,9 +297,11 @@ impl TimelineCanvas {
     pub(super) fn invalidate_day_derived_state(&mut self) {
         self.selection_summary = None;
         self.hover = None;
+        self.hovered_lane = None;
     }
     pub(super) fn clear_pointer_hover(&mut self) {
         self.hover = None;
+        self.hovered_lane = None;
     }
     pub(super) fn clear_drag(&mut self) {
         self.pan = None;
@@ -349,6 +355,8 @@ impl TimelineCanvas {
     pub(super) fn new(range: RangeChoice) -> Self {
         Self {
             lanes: LaneMode::Swimlanes,
+            lanes_expanded: false,
+            hovered_lane: None,
             range,
             hover: None,
             plot_origin_x: None,
@@ -371,6 +379,8 @@ impl TimelineCanvas {
     pub(super) fn reset_navigation(&mut self) {
         self.selection_summary = None;
         self.hover = None;
+        self.hovered_lane = None;
+        self.lanes_expanded = false;
         self.pan = None;
         self.range_select = None;
         self.segment_menu = None;
@@ -461,7 +471,43 @@ impl TimelineCanvas {
 
     pub(in crate::app::shell) fn set_lanes(&mut self, lanes: LaneMode) {
         self.lanes = lanes;
+        self.lanes_expanded = false;
+        self.hovered_lane = None;
         self.hover = None;
+    }
+
+    pub(super) fn toggle_lanes_expanded(&mut self) {
+        self.lanes_expanded = !self.lanes_expanded;
+        self.hovered_lane = None;
+        self.hover = None;
+    }
+
+    pub(super) fn set_hovered_lane(&mut self, app: crate::model::AppId) -> bool {
+        if self.hovered_lane != Some(app) {
+            self.hovered_lane = Some(app);
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn clear_hovered_lane(&mut self, app: crate::model::AppId) -> bool {
+        if self.hovered_lane == Some(app) {
+            self.hovered_lane = None;
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn hovered_lane(&self) -> Option<crate::model::AppId> {
+        self.hovered_lane
+    }
+
+    pub(super) fn hidden_lane_count(&self, day: &crate::model::Day) -> usize {
+        if self.lanes == LaneMode::Swimlanes && !self.lanes_expanded {
+            day.lanes().len().saturating_sub(DEFAULT_VISIBLE_LANES)
+        } else {
+            0
+        }
     }
 
     pub(in crate::app::shell) fn visible_lanes<'a>(
@@ -469,7 +515,8 @@ impl TimelineCanvas {
         day: &'a crate::model::Day,
     ) -> Vec<&'a Lane> {
         match self.lanes {
-            LaneMode::Swimlanes => day.lanes().iter().collect(),
+            LaneMode::Swimlanes if self.lanes_expanded => day.lanes().iter().collect(),
+            LaneMode::Swimlanes => day.lanes().iter().take(DEFAULT_VISIBLE_LANES).collect(),
             LaneMode::CategoryOnly => Vec::new(),
         }
     }
@@ -776,6 +823,7 @@ impl TimelineView<'_> {
                     .child(self.label_column(ui, label_width, cx))
                     .child(self.plot(ui, cx)),
             )
+            .children(self.lane_overflow_toggle(ui, cx))
             .child(self.timeline_legend(ui, cx))
             .when(self.day.timeline_truncated(), |col| {
                 let shell_formatter = self.context.env.read(cx).formatter;
@@ -801,7 +849,8 @@ impl TimelineView<'_> {
 
         let main = measure.width(&shell_formatter.text(Msg::TimelineMainTrack), Ramp::Caption);
         let icon = f32::from(ui.metrics.density(Density::Compact).icon_size)
-            + f32::from(ui.metrics.space.s);
+            + f32::from(ui.metrics.space.s)
+            + 2. * f32::from(ui.metrics.space.xs);
         let lanes =
             self.canvas.visible_lanes(self.day).into_iter().map(|lane| {
                 icon + measure.width(&self.day.app(lane.app).short_name, Ramp::Caption)
@@ -925,6 +974,40 @@ impl TimelineView<'_> {
                     cx.notify();
                 })),
             )
+    }
+
+    pub(super) fn lane_overflow_toggle(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &mut Context<TodayScreen>,
+    ) -> Option<Div> {
+        if self.canvas.lanes() != LaneMode::Swimlanes
+            || self.day.lanes().len() <= DEFAULT_VISIBLE_LANES
+        {
+            return None;
+        }
+        let shell_formatter = self.context.env.read(cx).formatter;
+        let hidden = self.canvas.hidden_lane_count(self.day);
+        let label = if hidden > 0 {
+            shell_formatter.text_with(
+                Msg::TimelineShowMoreLanes,
+                &[Arg::Count.with(&hidden.to_string())],
+            )
+        } else {
+            shell_formatter.text(Msg::TimelineShowFewerLanes)
+        };
+        Some(
+            div().flex().justify_start().child(
+                ui.button_in_state(
+                    "timeline-lanes-toggle",
+                    Density::Compact,
+                    ButtonContent::Label(label),
+                    crate::app::widgets::ButtonStyle::Subtle,
+                    crate::app::widgets::ControlState::Rest,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_lanes_expanded(cx))),
+            ),
+        )
     }
 
     pub(super) fn timeline_legend(&self, ui: &Widgets<'_>, cx: &gpui_kit::App) -> Div {

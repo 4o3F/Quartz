@@ -109,6 +109,10 @@ timeline.lanes.apps:
   zh-CN: "应用泳道"
 timeline.lanes.category:
   zh-CN: "仅分类"
+timeline.lanes.show_more:
+  zh-CN: "展开其余 %{count} 个应用"
+timeline.lanes.show_fewer:
+  zh-CN: "收起应用泳道"
 timeline.full_day:
   zh-CN: "整 24 小时"
 timeline.fit_activity:

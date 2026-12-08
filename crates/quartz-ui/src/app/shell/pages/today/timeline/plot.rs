@@ -5,7 +5,7 @@ impl TimelineView<'_> {
         &self,
         ui: &Widgets<'_>,
         width: f32,
-        cx: &Context<TodayScreen>,
+        cx: &mut Context<TodayScreen>,
     ) -> Div {
         let shell_formatter = self.context.env.read(cx).formatter;
 
@@ -26,34 +26,64 @@ impl TimelineView<'_> {
                     .text_color(palette.text_secondary)
                     .child(shell_formatter.text(Msg::TimelineMainTrack)),
             )
-            .children(self.canvas.visible_lanes(self.day).into_iter().map(|lane| {
-                let app = self.day.app(lane.app);
-                div()
-                    .h(Self::lane_height(ui))
-                    .mt(sizes.lane_gap)
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(ui.metrics.space.s)
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
-                    .child(div().flex_shrink_0().child(self.application_icon(
-                        ui,
-                        self.day.protocol_app(app.id),
-                        app.glyph.into(),
-                        Density::Compact,
-                        palette.text_secondary,
-                        cx,
-                    )))
-                    .child(
+            .children(
+                self.canvas
+                    .visible_lanes(self.day)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, lane)| {
+                        let app = self.day.app(lane.app);
+                        let app_id = lane.app;
+                        let is_hovered = self.canvas.hovered_lane() == Some(app_id);
                         div()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(app.short_name.clone()),
-                    )
-            }))
+                            .id(("lane-label", index))
+                            .h(Self::lane_height(ui))
+                            .mt(sizes.lane_gap)
+                            .px(ui.metrics.space.xs)
+                            .rounded(ui.metrics.radius.control)
+                            .when(is_hovered, |row| {
+                                row.bg(palette.fill_subtle_hover)
+                                    .text_color(palette.text_primary)
+                            })
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(ui.metrics.space.s)
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(if is_hovered {
+                                palette.text_primary
+                            } else {
+                                palette.text_secondary
+                            })
+                            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                                if *hovered {
+                                    this.set_hovered_lane(app_id, cx);
+                                } else {
+                                    this.clear_hovered_lane(app_id, cx);
+                                }
+                            }))
+                            .child(div().flex_shrink_0().child(self.application_icon(
+                                ui,
+                                self.day.protocol_app(app.id),
+                                app.glyph.into(),
+                                Density::Compact,
+                                if is_hovered {
+                                    palette.text_primary
+                                } else {
+                                    palette.text_secondary
+                                },
+                                cx,
+                            )))
+                            .child(
+                                div()
+                                    .min_w(px(0.))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(app.short_name.clone()),
+                            )
+                    }),
+            )
     }
 
     /// The plot box. Its content is built from the bounds the layout gives the box in this
@@ -157,7 +187,10 @@ impl TimelineView<'_> {
                     self.canvas
                         .visible_lanes(self.day)
                         .into_iter()
-                        .map(|lane| self.lane_row(ui, measure, view, &geometry, lane, layer)),
+                        .enumerate()
+                        .map(|(index, lane)| {
+                            self.lane_row(ui, measure, view, &geometry, index, lane, layer)
+                        }),
                 );
             div()
                 .relative()

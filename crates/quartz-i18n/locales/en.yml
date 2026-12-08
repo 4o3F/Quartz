@@ -109,6 +109,10 @@ timeline.lanes.apps:
   en: "App lanes"
 timeline.lanes.category:
   en: "Category only"
+timeline.lanes.show_more:
+  en: "Show %{count} more apps"
+timeline.lanes.show_fewer:
+  en: "Show fewer apps"
 timeline.full_day:
   en: "Full 24 h"
 timeline.fit_activity:
