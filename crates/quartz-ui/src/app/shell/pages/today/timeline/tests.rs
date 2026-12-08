@@ -160,6 +160,7 @@ pub(in crate::app::shell::pages::today) fn live_day_for_test(
         documents: Vec::new(),
         websites: Vec::new(),
         truncated: false,
+        timeline_truncated: false,
         categories: Vec::new(),
         raw: Vec::new(),
         pending: Vec::new(),

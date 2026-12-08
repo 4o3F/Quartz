@@ -122,6 +122,7 @@ pub struct DayData {
     pub documents: Vec<DocumentRank>,
     pub websites: Vec<WebsiteRank>,
     pub truncated: bool,
+    pub timeline_truncated: bool,
     pub categories: Vec<TimelineSegment>,
     pub raw: Vec<TimelineSegment>,
     pub pending: Vec<PendingAway>,

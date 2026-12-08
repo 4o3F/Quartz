@@ -28,6 +28,9 @@ pub const ZOOM_SETTLE_DELAY: Duration = Duration::from_millis(180);
 /// Fast refreshes leave the date bar unchanged.
 #[cfg(windows)]
 pub const REFRESH_INDICATOR_DELAY: Duration = Duration::from_millis(300);
+/// Resolution threshold below which the swimlane timeline requests raw window titles.
+/// Wider views use `TimelineDetail::App` so frequent switching does not overflow the frame budget.
+pub const RAW_DETAIL_MAX_MS_PER_PIXEL: u64 = 5_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DayView {
     WholeDay,
@@ -52,6 +55,14 @@ impl DayRequest {
         Ok(MillisecondsPerPixel(
             std::num::NonZeroU64::new(value).ok_or(LoadDataError::InvalidData)?,
         ))
+    }
+    #[cfg(any(windows, test))]
+    pub fn lane_detail(resolution: MillisecondsPerPixel) -> quartz_schema::query::TimelineDetail {
+        if resolution.0.get() <= RAW_DETAIL_MAX_MS_PER_PIXEL {
+            quartz_schema::query::TimelineDetail::Raw
+        } else {
+            quartz_schema::query::TimelineDetail::App
+        }
     }
     pub fn physical_width(logical: f32, scale: f32) -> Result<NonZeroU32, LoadDataError> {
         use num_traits::ToPrimitive as _;
@@ -94,6 +105,7 @@ impl DayCache {
                 documents: self.data.documents.clone(),
                 websites: self.data.websites.clone(),
                 truncated: self.data.truncated,
+                timeline_truncated: false,
                 pending: self.data.pending.clone(),
                 categories: Vec::new(),
                 raw: Vec::new(),
@@ -142,7 +154,7 @@ impl Link {
             .request(QueryTimelineRequest {
                 start_utc_ms: visible.start,
                 end_utc_ms: visible.end,
-                detail: TimelineDetail::Raw,
+                detail: DayRequest::lane_detail(resolution),
                 ms_per_pixel: resolution,
             })
             .await?;
@@ -184,6 +196,7 @@ impl Link {
                 documents: day.documents,
                 websites: day.websites,
                 truncated: day.truncated,
+                timeline_truncated: categories.truncated || raw.truncated,
                 categories: categories.segments,
                 raw: raw.segments,
                 pending: pending.ranges,
@@ -230,7 +243,7 @@ impl Link {
             .request(QueryTimelineRequest {
                 start_utc_ms: visible.start,
                 end_utc_ms: visible.end,
-                detail: TimelineDetail::Raw,
+                detail: DayRequest::lane_detail(resolution),
                 ms_per_pixel: resolution,
             })
             .await?;
@@ -241,6 +254,7 @@ impl Link {
         }
         self.validate_cached_day(&cached).await?;
         cached.data.visible = visible;
+        cached.data.timeline_truncated = categories.truncated || raw.truncated;
         cached.data.categories = categories.segments;
         cached.data.raw = raw.segments;
         Ok(cached)

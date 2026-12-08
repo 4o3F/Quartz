@@ -123,6 +123,7 @@ fn data() -> DayData {
         documents: page.documents,
         websites: page.websites,
         truncated: page.truncated,
+        timeline_truncated: timeline.truncated,
         categories: timeline.segments.clone(),
         raw: timeline.segments,
         pending: Vec::new(),
@@ -132,10 +133,30 @@ fn data() -> DayData {
 fn live_segment_retains_website_subject_for_details_actions() {
     let mut input = data();
     input.raw.first_mut().expect("segment").domain = Some("example.org".into());
+    input.timeline_truncated = true;
     let day = Day::from_protocol(input).expect("day");
     assert_eq!(
         day.segments.first().expect("segment").domain.as_deref(),
         Some("example.org")
+    );
+    assert!(day.timeline_truncated());
+}
+
+#[test]
+fn wide_timeline_requests_app_detail_and_zoomed_requests_raw() {
+    let wide = quartz_schema::query::MillisecondsPerPixel(
+        std::num::NonZeroU64::new(crate::link::RAW_DETAIL_MAX_MS_PER_PIXEL + 1).expect("nonzero"),
+    );
+    let zoomed = quartz_schema::query::MillisecondsPerPixel(
+        std::num::NonZeroU64::new(crate::link::RAW_DETAIL_MAX_MS_PER_PIXEL).expect("nonzero"),
+    );
+    assert_eq!(
+        crate::link::DayRequest::lane_detail(wide),
+        wire::query::TimelineDetail::App
+    );
+    assert_eq!(
+        crate::link::DayRequest::lane_detail(zoomed),
+        wire::query::TimelineDetail::Raw
     );
 }
 

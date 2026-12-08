@@ -1634,6 +1634,9 @@ timeline.legend.gap:
 timeline.legend.clock:
   en: "Clock anomaly"
 
+timeline.truncated_hint:
+  en: "Too many segments in this view — zoom in to inspect full detail."
+
 today.write_failed.title:
   en: "Couldn’t write records"
 

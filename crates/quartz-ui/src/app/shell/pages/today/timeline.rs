@@ -703,6 +703,15 @@ impl TimelineView<'_> {
                     .child(self.plot(ui, cx)),
             )
             .child(self.timeline_legend(ui, cx))
+            .when(self.day.timeline_truncated(), |col| {
+                let shell_formatter = self.context.env.read(cx).formatter;
+                col.child(
+                    div()
+                        .ramp(ui, Ramp::Caption)
+                        .text_color(ui.palette.status_caution)
+                        .child(shell_formatter.text(Msg::TimelineTruncatedHint)),
+                )
+            })
             .children(self.selection_actions(ui, cx))
     }
 

@@ -128,7 +128,7 @@ impl DayHarness {
             )
             .await;
         let version = QueryVersions("day-v1".into());
-        for detail in [TimelineDetail::Category, TimelineDetail::Raw] {
+        for detail in [TimelineDetail::Category, TimelineDetail::App] {
             let query = self.core.request(Op::QueryTimeline).await;
             let parameters: QueryTimelineRequest =
                 serde_json::from_value(query.body.clone()).expect("timeline request");

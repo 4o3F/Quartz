@@ -1634,6 +1634,9 @@ timeline.legend.gap:
 timeline.legend.clock:
   zh-CN: "时钟异常"
 
+timeline.truncated_hint:
+  zh-CN: "当前范围片段过多已截断，请放大时间轴查看完整明细。"
+
 today.write_failed.title:
   zh-CN: "记录写入失败"
 

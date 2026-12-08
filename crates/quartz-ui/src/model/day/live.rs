@@ -48,6 +48,7 @@ pub(crate) struct LiveDay {
     pub(super) documents_ranking: Vec<RankRow>,
     pub(super) websites_ranking: Vec<RankRow>,
     pub(super) ranking_truncated: bool,
+    pub(super) timeline_truncated: bool,
     app_ids: BTreeMap<AppId, wire::query::ApplicationId>,
     documents: BTreeMap<DocumentId, LiveDocumentInfo>,
     reference_range: Option<wire::query::ReferenceRange>,
@@ -416,6 +417,7 @@ impl Day {
             documents_ranking,
             websites_ranking,
             ranking_truncated: data.truncated,
+            timeline_truncated: data.timeline_truncated,
             app_ids,
             documents,
             reference_range: data.reference_range,
@@ -429,6 +431,14 @@ impl Day {
     pub(crate) fn ranking_truncated(&self) -> bool {
         match &self.source {
             DaySource::Live(live) => live.ranking_truncated,
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => false,
+            DaySource::Loading => false,
+        }
+    }
+    pub(crate) fn timeline_truncated(&self) -> bool {
+        match &self.source {
+            DaySource::Live(live) => live.timeline_truncated,
             #[cfg(any(test, feature = "preview"))]
             DaySource::Fixture => false,
             DaySource::Loading => false,

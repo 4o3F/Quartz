@@ -582,6 +582,7 @@ messages! {
     TimelineLegendOff => "timeline.legend.off",
     TimelineLegendGap => "timeline.legend.gap",
     TimelineLegendClock => "timeline.legend.clock",
+    TimelineTruncatedHint => "timeline.truncated_hint",
     TodayWriteFailedTitle => "today.write_failed.title",
     TodayWriteFailedBody => "today.write_failed.body",
     PendingDescription => "today.pending.description",
