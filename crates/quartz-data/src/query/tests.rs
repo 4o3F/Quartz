@@ -3506,3 +3506,69 @@ fn repeated_extracted_titles_share_normalized_document_identity() {
         );
     }
 }
+
+#[test]
+fn pixel_compaction_merges_alternating_app_switches_and_preserves_durations() {
+    use quartz_schema::query::{
+        Activity, ApplicationId as WireAppId, ApplicationRef, CategoryRef, CategorySource,
+        TimelineSegment,
+    };
+
+    let app_a = ApplicationRef {
+        id: WireAppId(1),
+        exe_name: Some("code.exe".into()),
+        aumid: None,
+        display_name: "Code".into(),
+    };
+    let app_b = ApplicationRef {
+        id: WireAppId(2),
+        exe_name: Some("chrome.exe".into()),
+        aumid: None,
+        display_name: "Chrome".into(),
+    };
+
+    let mut segments = Vec::with_capacity(5_000);
+    // 5,000 alternating 5-second slices across ~7 hours (exceeds TIMELINE_MAX_SEGMENTS = 4,000).
+    for i in 0..5_000_i64 {
+        let start = i * 5_000;
+        let end = start + 5_000;
+        let is_a = i % 2 == 0;
+        segments.push(TimelineSegment {
+            start_utc_ms: start,
+            end_utc_ms: end,
+            duration_ms: 5_000,
+            clock_segment_id: Some(ClockSegmentId(1)),
+            activity: Activity::Active,
+            category: CategoryRef::Unclassified,
+            category_source: CategorySource::Unclassified,
+            app: Some(if is_a { app_a.clone() } else { app_b.clone() }),
+            window_instance: None,
+            domain: if is_a {
+                None
+            } else {
+                Some(format!("site-{i}.example"))
+            },
+            title: Some(format!("title-{i}")),
+            extraction: None,
+            document_ref: None,
+        });
+    }
+
+    let compacted = TimelineProjection::compact_by_pixel(segments, 60_000);
+    assert_eq!(
+        compacted.len(),
+        2,
+        "alternating 5s slices within 60s bucket collapse into one span per app"
+    );
+    assert!(compacted.iter().all(|s| s.title.is_none()));
+    assert_eq!(compacted[0].start_utc_ms, 0);
+    assert_eq!(compacted[0].end_utc_ms, 4_998 * 5_000 + 5_000);
+    assert_eq!(compacted[0].duration_ms, 2_500 * 5_000);
+    assert_eq!(compacted[1].start_utc_ms, 5_000);
+    assert_eq!(compacted[1].end_utc_ms, 4_999 * 5_000 + 5_000);
+    assert_eq!(compacted[1].duration_ms, 2_500 * 5_000);
+    assert!(
+        compacted[1].domain.is_none(),
+        "differing domains are cleared on compaction"
+    );
+}

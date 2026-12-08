@@ -29,7 +29,9 @@ mod unclassified;
 pub mod versions;
 mod web;
 
-use crate::budget::{fit_day_response, fit_range_response, fit_single_list, fit_two_lists};
+use crate::budget::{
+    JsonBytes, fit_day_response, fit_range_response, fit_single_list, fit_two_lists,
+};
 use crate::error::DataErrorKind;
 use crate::store::{ReadOnlyStore, Store, query::ReadSnapshot, query_error::ReadQueryError};
 use calendar::DayCalendar;
@@ -1016,29 +1018,67 @@ impl QueryJob {
             Aggregation::EntityDetail(detail) => {
                 QueryResponse::EntityDetail(detail.finish(self.versions.clone()))
             }
-            Aggregation::Timeline { projection, .. } => {
+            Aggregation::Timeline {
+                projection,
+                request,
+            } => {
+                const MAX_COMPACTION_ROUNDS: usize = 12;
+                const MAX_COMPACTION_BUCKET_MS: u64 = 3_600_000;
+
                 let mut segments = projection.into_segments();
                 let mut truncated = false;
-                if segments.len() > TIMELINE_MAX_SEGMENTS {
-                    segments.truncate(TIMELINE_MAX_SEGMENTS);
-                    truncated = true;
+
+                if segments.len() <= TIMELINE_MAX_SEGMENTS {
+                    let mut references = documents::PageDocumentReferences::new(
+                        quartz_schema::query::ReferenceRange {
+                            start_utc_ms: self.range.start,
+                            end_utc_ms: self.range.end,
+                        },
+                        &self.versions,
+                    );
+                    for segment in &mut segments {
+                        references.attach(segment)?;
+                    }
                 }
-                let mut references = documents::PageDocumentReferences::new(
-                    quartz_schema::query::ReferenceRange {
-                        start_utc_ms: self.range.start,
-                        end_utc_ms: self.range.end,
-                    },
-                    &self.versions,
-                );
-                for segment in &mut segments {
-                    references.attach(segment)?;
-                }
-                QueryResponse::Timeline(QueryTimelineResponse {
+
+                let mut response = QueryTimelineResponse {
                     reference_range: Some(self.reference_range()),
                     segments,
                     versions: self.versions.clone(),
                     truncated,
-                })
+                };
+
+                let needs_compaction = request.detail != quartz_schema::query::TimelineDetail::Raw
+                    && (response.segments.len() > TIMELINE_MAX_SEGMENTS
+                        || JsonBytes::measure(&response)? > self.limits.max_response_bytes);
+
+                if needs_compaction {
+                    let mut bucket_ms = request.ms_per_pixel.0.get().max(1_000);
+                    for _ in 0..MAX_COMPACTION_ROUNDS {
+                        let before_len = response.segments.len();
+                        let compacted = std::mem::take(&mut response.segments);
+                        response.segments =
+                            TimelineProjection::compact_by_pixel(compacted, bucket_ms);
+                        if response.segments.len() <= TIMELINE_MAX_SEGMENTS
+                            && JsonBytes::measure(&response)? <= self.limits.max_response_bytes
+                        {
+                            break;
+                        }
+                        if response.segments.len() == before_len
+                            && bucket_ms >= MAX_COMPACTION_BUCKET_MS
+                        {
+                            break;
+                        }
+                        bucket_ms = bucket_ms.saturating_mul(2);
+                    }
+                }
+
+                if response.segments.len() > TIMELINE_MAX_SEGMENTS {
+                    response.segments.truncate(TIMELINE_MAX_SEGMENTS);
+                    truncated = true;
+                }
+                response.truncated = truncated;
+                QueryResponse::Timeline(response)
             }
         })
     }

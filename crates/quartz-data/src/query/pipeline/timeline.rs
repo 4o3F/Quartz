@@ -203,4 +203,79 @@ impl TimelineProjection {
     pub(crate) fn into_segments(self) -> Vec<TimelineSegment> {
         self.segments
     }
+
+    /// Compacts overflowing timeline segments per `(clock_segment_id, app, category)` lane so
+    /// frequent switching across a wide view stays within response limits instead of truncating
+    /// the tail of the day. Preserves the sum of active `duration_ms` in each compacted span.
+    pub(crate) fn compact_by_pixel(
+        segments: Vec<TimelineSegment>,
+        bucket_ms: u64,
+    ) -> Vec<TimelineSegment> {
+        use std::collections::BTreeMap;
+
+        let gap_ms = i64::try_from(bucket_ms.max(1)).unwrap_or(i64::MAX);
+        let mut out: Vec<TimelineSegment> = Vec::with_capacity(segments.len());
+        let mut active_lanes: BTreeMap<
+            (
+                Option<quartz_domain::facts::ClockSegmentId>,
+                quartz_schema::query::ApplicationId,
+                Option<quartz_schema::query::CategoryId>,
+            ),
+            usize,
+        > = BTreeMap::new();
+
+        for mut segment in segments {
+            if matches!(segment.activity, quartz_schema::query::Activity::Active)
+                && let Some(app_id) = segment.app.as_ref().map(|app| app.id)
+            {
+                segment.title = None;
+                segment.extraction = None;
+                segment.document_ref = None;
+                let key = (segment.clock_segment_id, app_id, segment.category.id());
+                if let Some(&index) = active_lanes.get(&key)
+                    && let Some(previous) = out.get_mut(index)
+                    && segment.start_utc_ms <= previous.end_utc_ms.saturating_add(gap_ms)
+                    && segment.end_utc_ms >= previous.start_utc_ms
+                {
+                    previous.end_utc_ms = previous.end_utc_ms.max(segment.end_utc_ms);
+                    previous.duration_ms = previous.duration_ms.saturating_add(segment.duration_ms);
+                    if previous.category_source != segment.category_source {
+                        previous.category_source = quartz_schema::query::CategorySource::Mixed;
+                    }
+                    if previous.domain != segment.domain {
+                        previous.domain = None;
+                    }
+                    if previous.window_instance != segment.window_instance {
+                        previous.window_instance = None;
+                    }
+                    continue;
+                }
+                let index = out.len();
+                out.push(segment);
+                active_lanes.insert(key, index);
+                continue;
+            }
+
+            if let Some(previous) = out.last_mut()
+                && previous.app.is_none()
+                && segment.app.is_none()
+                && previous.clock_segment_id == segment.clock_segment_id
+                && previous.activity == segment.activity
+                && previous.category.id() == segment.category.id()
+                && segment.start_utc_ms <= previous.end_utc_ms.saturating_add(gap_ms)
+                && segment.end_utc_ms >= previous.start_utc_ms
+            {
+                previous.end_utc_ms = previous.end_utc_ms.max(segment.end_utc_ms);
+                previous.duration_ms = previous.duration_ms.saturating_add(segment.duration_ms);
+                if previous.category_source != segment.category_source {
+                    previous.category_source = quartz_schema::query::CategorySource::Mixed;
+                }
+                continue;
+            }
+            out.push(segment);
+        }
+
+        out.sort_by_key(|segment| (segment.start_utc_ms, segment.end_utc_ms));
+        out
+    }
 }
