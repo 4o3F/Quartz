@@ -204,7 +204,7 @@ impl TimelineView<'_> {
                         .into_iter()
                         .enumerate()
                         .map(|(index, lane)| {
-                            self.lane_row(ui, measure, view, &geometry, index, lane, layer)
+                            self.lane_row(ui, measure, &geometry, index, lane, layer)
                         }),
                 );
             div()

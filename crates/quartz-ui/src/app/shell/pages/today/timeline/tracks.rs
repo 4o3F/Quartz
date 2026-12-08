@@ -209,12 +209,12 @@ impl TimelineView<'_> {
         &self,
         ui: &Widgets<'_>,
         measure: &TextMeasure<'_>,
-        view: View,
         geometry: &PlotGeometry,
         lane_index: usize,
         lane: &Lane,
         layer: &LayerCx<'_>,
     ) -> Stateful<Div> {
+        let view = self.canvas.view(self.day);
         let cx = layer.app;
         let mut intervals = Vec::new();
         for segment in self.day.lane_segments(lane) {
