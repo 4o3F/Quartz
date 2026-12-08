@@ -63,7 +63,16 @@ impl TimelineView<'_> {
             let is_active_block = matches!(block, MainBlock::Active { .. });
             let body = match block {
                 MainBlock::Active { category, .. } => {
-                    ui.category_mark(body, self.day.category(*category).color)
+                    let cat = self.day.category(*category);
+                    let label = self.context.env.read(cx).formatter.category_name(&cat.name);
+                    let background = ui.palette.category(cat.color);
+                    let marked = ui.category_mark(body, cat.color);
+                    ui.block_text(
+                        marked,
+                        Self::track_height(ui),
+                        measure.fit_block_label(pixels, BLOCK_TEXT_PADDING, &label, &label),
+                        ui.palette.text_on(background),
+                    )
                 }
                 MainBlock::State(state) => self.state_block(ui, measure, body, state, pixels, cx),
             };

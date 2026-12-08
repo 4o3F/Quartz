@@ -101,6 +101,15 @@ impl TimelineView<'_> {
             .min_w(px(0.))
             .h(self.plot_height(ui))
             .overflow_hidden()
+            .map(|plot| {
+                if self.canvas.drag_mode() == TimelineDragMode::Select {
+                    plot.cursor_crosshair()
+                } else if self.canvas.is_panning() {
+                    plot.cursor_grabbing()
+                } else {
+                    plot.cursor_grab()
+                }
+            })
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !*hovered {
                     this.clear_pointer_x(cx);
@@ -425,6 +434,7 @@ impl TimelineView<'_> {
                     .bg(ui.palette.accent_fill)
                     .border_1()
                     .border_color(ui.palette.fill_layer)
+                    .cursor_ew_resize()
                     .on_mouse_down(
                         MouseButton::Left,
                         layer.listen(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {

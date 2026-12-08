@@ -431,6 +431,14 @@ impl TimelineCanvas {
         self.pointer_x
     }
 
+    pub(super) fn drag_mode(&self) -> TimelineDragMode {
+        self.drag_mode
+    }
+
+    pub(super) fn is_panning(&self) -> bool {
+        self.pan.is_some_and(|pan| !pan.selects())
+    }
+
     pub(super) fn time_at_x(&self, day: &crate::model::Day, x: f32) -> Option<(f32, TimeOfDay)> {
         use num_traits::ToPrimitive as _;
         let origin = self.plot_origin_x?;
