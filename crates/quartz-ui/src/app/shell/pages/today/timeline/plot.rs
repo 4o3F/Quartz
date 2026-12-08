@@ -218,15 +218,47 @@ impl TimelineView<'_> {
         view: View,
         geometry: &PlotGeometry,
         cx: &gpui_kit::App,
-    ) -> Option<Div> {
+    ) -> Vec<Div> {
         let shell_panel = self.context.nav.read(cx).panel;
-
-        let selected = self.details.as_ref()?.span(self.day)?;
-        let span = geometry.grid.span(view.place(selected)?);
         if shell_panel == Some(crate::app::shell::side_panel::SidePanel::Annotation) {
-            return None;
+            return Vec::new();
         }
-        Some(
+        let Some(details) = self.details else {
+            return Vec::new();
+        };
+        let Some(selected) = details.span(self.day) else {
+            return Vec::new();
+        };
+        let Some(placement) = view.place(selected) else {
+            return Vec::new();
+        };
+        let span = geometry.grid.span(placement);
+
+        if let DetailsSubject::Segment(id) = details.subject
+            && let Some(segment) = self.day.segment(id)
+            && let Some(lane_index) = self.visible_lane_index(segment.app)
+        {
+            return vec![
+                div()
+                    .absolute()
+                    .top(Self::axis_height(ui))
+                    .h(Self::track_height(ui))
+                    .left(px(span.left))
+                    .w(px(span.width))
+                    .border_1()
+                    .border_color(ui.palette.accent_fill),
+                div()
+                    .absolute()
+                    .top(Self::lane_row_top(ui, lane_index))
+                    .h(Self::lane_height(ui))
+                    .left(px(span.left))
+                    .w(px(span.width))
+                    .border(px(2.))
+                    .border_color(ui.palette.text_primary),
+            ];
+        }
+
+        vec![
             div()
                 .absolute()
                 .top(Self::axis_height(ui))
@@ -235,7 +267,7 @@ impl TimelineView<'_> {
                 .w(px(span.width))
                 .border(px(2.))
                 .border_color(ui.palette.text_primary),
-        )
+        ]
     }
 
     pub(in crate::app::shell::pages::today) fn drag_selection_overlay(

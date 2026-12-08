@@ -731,6 +731,22 @@ impl TimelineView<'_> {
             .max(ui.line_height(Ramp::Caption) + ui.metrics.space.xs)
     }
 
+    /// Vertical offset of swimlane `index` from the top of the plot.
+    pub(super) fn lane_row_top(ui: &Widgets<'_>, index: usize) -> Pixels {
+        let sizes = &ui.metrics.timeline;
+        let first_top = Self::axis_height(ui) + Self::track_height(ui) + sizes.lane_gap;
+        let step = sizes.lane_gap + Self::lane_height(ui);
+        std::iter::repeat_n(step, index).fold(first_top, |offset, row| offset + row)
+    }
+
+    /// Index of `app` in the currently visible swimlanes, if shown.
+    pub(super) fn visible_lane_index(&self, app: crate::model::AppId) -> Option<usize> {
+        self.canvas
+            .visible_lanes(self.day)
+            .iter()
+            .position(|lane| lane.app == app)
+    }
+
     /// The height of the plot box: the rows between the vertical plot padding.
     pub(super) fn plot_height(&self, ui: &Widgets<'_>) -> Pixels {
         let sizes = &ui.metrics.timeline;

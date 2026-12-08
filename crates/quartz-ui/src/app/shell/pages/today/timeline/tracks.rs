@@ -316,20 +316,31 @@ impl TimelineView<'_> {
             HoverTarget::Segment(id) => self.day.segment(id).map(|segment| segment.span),
             HoverTarget::MainBlock(start) => self.day.main_block_at(start).map(MainBlock::span),
         };
+        let row_bottom = match hover.target {
+            HoverTarget::Segment(id) => self
+                .day
+                .segment(id)
+                .and_then(|segment| self.visible_lane_index(segment.app))
+                .map(|index| Self::lane_row_top(ui, index) + Self::lane_height(ui)),
+            HoverTarget::MainBlock(_) => Some(Self::axis_height(ui) + Self::track_height(ui)),
+        };
         let anchor = span
             .and_then(|span| {
                 self.canvas
                     .plot_origin_x
                     .zip(self.canvas.plot_width)
                     .map(|(origin, width)| {
+                        let y = match (self.canvas.plot_origin_y, row_bottom) {
+                            (Some(origin_y), Some(bottom)) => {
+                                origin_y + bottom + ui.metrics.space.s
+                            }
+                            _ => hover.position.y + ui.metrics.space.s,
+                        };
                         point(
                             px(origin
                                 + self.canvas.view(self.day).fraction(span.start()).max(0.)
                                     * width),
-                            self.canvas.plot_origin_y.unwrap_or(hover.position.y)
-                                + Self::axis_height(ui)
-                                + Self::track_height(ui)
-                                + ui.metrics.space.s,
+                            y,
                         )
                     })
             })
