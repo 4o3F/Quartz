@@ -128,11 +128,16 @@ impl DayHarness {
             )
             .await;
         let version = QueryVersions("day-v1".into());
-        for detail in [TimelineDetail::Category, TimelineDetail::App] {
+        for is_lane in [false, true] {
             let query = self.core.request(Op::QueryTimeline).await;
             let parameters: QueryTimelineRequest =
                 serde_json::from_value(query.body.clone()).expect("timeline request");
-            assert_eq!(parameters.detail, detail);
+            let expected = if is_lane {
+                DayRequest::lane_detail(parameters.ms_per_pixel)
+            } else {
+                TimelineDetail::Category
+            };
+            assert_eq!(parameters.detail, expected);
             assert!(parameters.ms_per_pixel.0.get() > 0);
             self.core
                 .ok(
