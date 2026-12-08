@@ -54,6 +54,7 @@ impl Day {
             documents_ranking,
             websites_ranking,
             ranking_truncated: false,
+            timeline_truncated: false,
             app_ids,
             documents: BTreeMap::new(),
             reference_range,

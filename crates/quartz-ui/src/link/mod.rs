@@ -22,7 +22,6 @@ use crate::request::{
 };
 #[cfg(windows)]
 pub(crate) use annotation::AwayAction;
-pub(crate) use day::RAW_DETAIL_MAX_MS_PER_PIXEL;
 #[cfg(windows)]
 pub(crate) use day::REFRESH_INDICATOR_DELAY;
 pub use day::{DayLoad, DayRequest, DayView};
