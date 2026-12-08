@@ -100,15 +100,25 @@ impl TimelineView<'_> {
             .on_scroll(
                 cx.listener(move |this, event: &gpui_kit::ScrollEvent, _, cx| {
                     let delta = event.delta.pixel_delta(line_height);
-                    if delta.y != px(0.) {
-                        this.zoom(
-                            if delta.y > px(0.) {
-                                ZoomStep::In
-                            } else {
-                                ZoomStep::Out
-                            },
-                            cx,
-                        );
+                    if event.modifiers.control && delta.y != px(0.) {
+                        let step = if delta.y > px(0.) {
+                            ZoomStep::In
+                        } else {
+                            ZoomStep::Out
+                        };
+                        let anchor = this
+                            .state
+                            .timeline
+                            .fraction_at_x(f32::from(event.position.x));
+                        this.zoom_at(step, anchor, cx);
+                        cx.stop_propagation();
+                    } else if delta.x != px(0.) || (event.modifiers.shift && delta.y != px(0.)) {
+                        let horizontal = if delta.x != px(0.) {
+                            -f32::from(delta.x)
+                        } else {
+                            -f32::from(delta.y)
+                        };
+                        this.pan_by_pixels(horizontal, cx);
                         cx.stop_propagation();
                     }
                 }),

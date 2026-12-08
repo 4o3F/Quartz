@@ -106,6 +106,40 @@ impl TodayScreen {
         cx.notify();
     }
 
+    pub(in crate::app::shell::pages::today) fn zoom_at(
+        &mut self,
+        step: ZoomStep,
+        anchor: f32,
+        cx: &mut Context<Self>,
+    ) {
+        self.state
+            .timeline
+            .timeline_input(&self.state.day, TimelineInput::ZoomAt { step, anchor });
+        cx.notify();
+    }
+
+    pub(in crate::app::shell::pages::today) fn pan_by_pixels(
+        &mut self,
+        delta_px: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .state
+            .timeline
+            .timeline_input(&self.state.day, TimelineInput::PanPixels(delta_px))
+            == TimelineEffect::Redraw
+        {
+            cx.notify();
+        }
+    }
+
+    pub(in crate::app::shell::pages::today) fn reset_zoom(&mut self, cx: &mut Context<Self>) {
+        self.state
+            .timeline
+            .timeline_input(&self.state.day, TimelineInput::ResetZoom);
+        cx.notify();
+    }
+
     pub(in crate::app::shell::pages::today) fn toggle_full_day(&mut self, cx: &mut Context<Self>) {
         self.state
             .timeline

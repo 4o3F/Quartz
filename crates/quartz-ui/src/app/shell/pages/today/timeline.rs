@@ -227,6 +227,12 @@ pub(super) enum TimelineInput<'a> {
     },
     CancelDrag,
     Zoom(ZoomStep),
+    ZoomAt {
+        step: ZoomStep,
+        anchor: f32,
+    },
+    PanPixels(f32),
+    ResetZoom,
     ToggleFullDay,
     Activate {
         event: &'a ClickEvent,
@@ -385,6 +391,13 @@ impl TimelineCanvas {
 
     pub(super) fn plot_origin_x(&self) -> Option<f32> {
         self.plot_origin_x
+    }
+
+    pub(super) fn fraction_at_x(&self, x: f32) -> f32 {
+        match (self.plot_origin_x, self.plot_width) {
+            (Some(origin), Some(width)) if width > 0. => ((x - origin) / width).clamp(0., 1.),
+            _ => 0.5,
+        }
     }
 
     #[cfg(any(test, feature = "preview"))]
@@ -605,6 +618,51 @@ impl TimelineCanvas {
                 self.hover = None;
                 return TimelineEffect::Redraw;
             }
+            TimelineInput::ZoomAt { step, anchor } => {
+                self.pan = None;
+                self.range_select = None;
+                self.selected_range = None;
+                self.segment_menu = None;
+                self.range = RangeChoice::Zoomed(self.view(day).zoomed_around(
+                    step,
+                    anchor,
+                    day.full_span(),
+                ));
+                self.hover = None;
+                return TimelineEffect::Redraw;
+            }
+            TimelineInput::PanPixels(delta_px) => {
+                use num_traits::ToPrimitive as _;
+                let Some(width) = self.plot_width.filter(|w| *w > 0.) else {
+                    return TimelineEffect::None;
+                };
+                let current = self.view(day);
+                let delta_ms = f64::from(delta_px)
+                    * current.span().duration().as_secs_f64()
+                    * f64::from(crate::model::MILLIS_PER_SECOND)
+                    / f64::from(width);
+                let Some(delta_ms) = delta_ms.round().to_i64() else {
+                    return TimelineEffect::None;
+                };
+                let panned = current.panned(delta_ms, day.full_span());
+                if panned != current {
+                    self.pan = None;
+                    self.range_select = None;
+                    self.segment_menu = None;
+                    self.range = RangeChoice::Zoomed(panned);
+                    self.hover = None;
+                    return TimelineEffect::Redraw;
+                }
+            }
+            TimelineInput::ResetZoom => {
+                self.pan = None;
+                self.range_select = None;
+                self.selected_range = None;
+                self.segment_menu = None;
+                self.range = RangeChoice::Activity;
+                self.hover = None;
+                return TimelineEffect::Redraw;
+            }
             TimelineInput::ToggleFullDay => {
                 self.pan = None;
                 self.range_select = None;
@@ -817,6 +875,21 @@ impl TimelineView<'_> {
                         .border_color(ui.palette.stroke_control)
                         .on_click(cx.listener(|this, _, _, cx| this.zoom(ZoomStep::In, cx))),
                     ),
+            )
+            .when(
+                matches!(self.canvas.range, RangeChoice::Zoomed(_)),
+                |header| {
+                    header.child(
+                        ui.button_in_state(
+                            "zoom-reset",
+                            density,
+                            ButtonContent::Label(shell_formatter.text(Msg::TimelineResetZoom)),
+                            crate::app::widgets::ButtonStyle::Subtle,
+                            crate::app::widgets::ControlState::Rest,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.reset_zoom(cx))),
+                    )
+                },
             )
             .child(
                 ui.button(

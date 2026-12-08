@@ -558,6 +558,18 @@ impl View {
         self.zoomed_within(step, TimeSpan::DAY)
     }
     pub(crate) fn zoomed_within(self, step: ZoomStep, bounds: TimeSpan) -> Self {
+        self.zoomed_around(step, 0.5, bounds)
+    }
+
+    /// The view after one zoom step anchored at `anchor_fraction` (`0.0` = left edge, `1.0` = right
+    /// edge), keeping that time point at the same relative position inside `bounds`.
+    #[must_use]
+    pub(crate) fn zoomed_around(
+        self,
+        step: ZoomStep,
+        anchor_fraction: f32,
+        bounds: TimeSpan,
+    ) -> Self {
         let length = self.span.end().millis() - self.span.start().millis();
         let available = bounds.end().millis() - bounds.start().millis();
         let minimum = (MIN_ZOOM_MINUTES * SECONDS_PER_MINUTE * crate::model::MILLIS_PER_SECOND)
@@ -567,9 +579,18 @@ impl View {
             ZoomStep::Out => length.saturating_mul(2),
         }
         .clamp(minimum, available);
-        let center = self.span.start().millis() + length / 2;
-        let start = center
-            .saturating_sub(requested / 2)
+        let fraction = f64::from(anchor_fraction.clamp(0., 1.));
+        let anchor_offset = (f64::from(length) * fraction)
+            .round()
+            .to_u32()
+            .unwrap_or(length / 2);
+        let anchor = self.span.start().millis().saturating_add(anchor_offset);
+        let new_offset = (f64::from(requested) * fraction)
+            .round()
+            .to_u32()
+            .unwrap_or(requested / 2);
+        let start = anchor
+            .saturating_sub(new_offset)
             .clamp(bounds.start().millis(), bounds.end().millis() - requested);
         Self {
             span: TimeSpan::new(
@@ -1312,5 +1333,20 @@ mod tests {
         assert!(!drag.is_dragging());
         assert!(!drag.move_to(350.));
         assert_eq!(drag.resolve_range(100., 480., day_bounds, None), None);
+    }
+
+    #[test]
+    fn zoomed_around_keeps_anchor_time_fixed_within_bounds() {
+        let view = View::new(span((8, 0), (12, 0))).expect("view");
+        // Anchor at 25% (09:00): zooming in halves span to 2h, keeping 09:00 at 25% -> 08:30..10:30.
+        let zoomed_left = view.zoomed_around(ZoomStep::In, 0.25, TimeSpan::DAY);
+        assert_eq!(zoomed_left.span(), span((8, 30), (10, 30)));
+        // Anchor at 100% (12:00): zooming in keeps right edge pinned -> 10:00..12:00.
+        let zoomed_right = view.zoomed_around(ZoomStep::In, 1.0, TimeSpan::DAY);
+        assert_eq!(zoomed_right.span(), span((10, 0), (12, 0)));
+        // Anchor at 0% near midnight clamps cleanly to bounds start.
+        let early = View::new(span((0, 0), (2, 0))).expect("early");
+        let zoomed_out = early.zoomed_around(ZoomStep::Out, 0.0, TimeSpan::DAY);
+        assert_eq!(zoomed_out.span(), span((0, 0), (4, 0)));
     }
 }

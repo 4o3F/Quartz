@@ -1637,6 +1637,9 @@ timeline.legend.clock:
 timeline.truncated_hint:
   en: "Too many segments in this view — zoom in to inspect full detail."
 
+timeline.reset_zoom:
+  en: "Reset"
+
 today.write_failed.title:
   en: "Couldn’t write records"
 

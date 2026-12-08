@@ -583,6 +583,7 @@ messages! {
     TimelineLegendGap => "timeline.legend.gap",
     TimelineLegendClock => "timeline.legend.clock",
     TimelineTruncatedHint => "timeline.truncated_hint",
+    TimelineResetZoom => "timeline.reset_zoom",
     TodayWriteFailedTitle => "today.write_failed.title",
     TodayWriteFailedBody => "today.write_failed.body",
     PendingDescription => "today.pending.description",
