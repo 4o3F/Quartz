@@ -4,6 +4,27 @@ import { zipSync } from "fflate";
 import { githubOutput, repository, run, workspaceVersion } from "./common.ts";
 
 const binaries = ["quartz.exe", "quartz-host.exe", "quartz-mcp.exe"];
+const skillsSource = join(repository, "docs/mcp/skills");
+
+/** Reads every Agent Skill file below `root`, keyed by its archive path under `skills/`. */
+async function skillFiles(
+  root: string,
+): Promise<Array<[string, Uint8Array<ArrayBuffer>]>> {
+  const files: Array<[string, Uint8Array<ArrayBuffer>]> = [];
+  const visit = async (directory: string, prefix: string): Promise<void> => {
+    for await (const entry of Deno.readDir(directory)) {
+      const path = join(directory, entry.name);
+      const name = `${prefix}/${entry.name}`;
+      if (entry.isDirectory) await visit(path, name);
+      else if (entry.isFile) files.push([name, await Deno.readFile(path)]);
+    }
+  };
+  await visit(root, "skills");
+  if (files.length === 0) throw new Error(`No skill files found in ${root}`);
+  return files.sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0
+  );
+}
 
 async function hash(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -48,21 +69,30 @@ export async function packageBinaries(
   output: string,
   mode: "collect" | "release",
   version: string,
+  skills: string = skillsSource,
 ): Promise<{ archive: string; checksum: string } | undefined> {
   const entries: Record<string, Uint8Array<ArrayBuffer>> = {};
   const sums: string[] = [];
+  const inputs: Array<[string, Uint8Array<ArrayBuffer>]> = [];
   for (const binary of binaries) {
-    const bytes = await Deno.readFile(join(source, binary));
-    entries[binary] = bytes;
-    sums.push(`${await hash(bytes)}  ${binary}\n`);
+    inputs.push([binary, await Deno.readFile(join(source, binary))]);
+  }
+  inputs.push(...await skillFiles(skills));
+  for (const [name, bytes] of inputs) {
+    entries[name] = bytes;
+    sums.push(`${await hash(bytes)}  ${name}\n`);
   }
   entries.SHA256SUMS = new TextEncoder().encode(sums.join(""));
   await Deno.mkdir(output, { recursive: true });
   for (const [name, bytes] of Object.entries(entries)) {
-    await Deno.writeFile(join(output, name), bytes);
+    const path = join(output, ...name.split("/"));
+    await Deno.mkdir(join(path, ".."), { recursive: true });
+    await Deno.writeFile(path, bytes);
   }
   if (mode === "collect") {
-    console.log(`Collected release binaries and SHA256SUMS in ${output}`);
+    console.log(
+      `Collected release binaries, skills and SHA256SUMS in ${output}`,
+    );
     return;
   }
   const name = `quartz-${version}-x86_64-pc-windows-msvc.zip`;

@@ -87,7 +87,10 @@ fn after(value: &Option<String>) -> Result<(), ErrorData> {
 }
 pub(super) fn catalog() -> Vec<Tool> {
     vec![
-        definition::<Day>("selfreg_summary", "读取指定逻辑日的专注链、国策和复盘摘要"),
+        definition::<Day>(
+            "selfreg_summary",
+            "读取指定逻辑日的专注链、国策和复盘摘要；分析方法见资源 quartz://docs/selfreg-skill",
+        ),
         definition::<FocusList>(
             "list_focus_chains",
             "分页读取专注链，limit 默认 20，上限 100",
@@ -101,7 +104,10 @@ pub(super) fn catalog() -> Vec<Tool> {
             "list_policies",
             "读取国策库或国策树，limit 默认 20，上限 100；tree 的 after 为上一页对象 UUID",
         ),
-        definition::<Day>("policy_review", "读取指定逻辑日的国策复盘与未知原因"),
+        definition::<Day>(
+            "policy_review",
+            "读取指定逻辑日的国策复盘与未知原因；分析方法见资源 quartz://docs/selfreg-skill",
+        ),
         definition::<Evaluate>(
             "evaluate_policies",
             "只读评估指定逻辑日的国策，limit 默认 20，上限 100；建议交由用户裁决",

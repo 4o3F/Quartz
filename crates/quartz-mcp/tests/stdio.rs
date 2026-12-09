@@ -43,6 +43,15 @@ impl Session {
             )
             .await;
         assert!(init.get("error").is_none(), "{init}");
+        // Clients inject server instructions into the model context; they are how a caller learns
+        // that the self-regulation skill exists as a resource.
+        let instructions = init["result"]["instructions"]
+            .as_str()
+            .expect("instructions");
+        assert!(
+            instructions.contains("quartz://docs/selfreg-skill"),
+            "{instructions}"
+        );
         s.send(json!({
             "jsonrpc":"2.0",
             "method":"notifications/initialized",

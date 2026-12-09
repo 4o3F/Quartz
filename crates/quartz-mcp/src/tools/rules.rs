@@ -76,7 +76,7 @@ pub(super) fn catalog() -> Vec<Tool> {
         ),
         definition::<Validate>(
             "validate_rules",
-            "校验最多 64 KiB 的 quartz-rules/1 文本，返回诊断码、路径和行列，不保存",
+            "校验最多 64 KiB 的 quartz-rules/1 文本，返回诊断码、路径和行列，不保存；语法见 quartz://docs/rule-format，国策检查写法见 quartz://docs/policy-design",
         ),
     ]
 }

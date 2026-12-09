@@ -111,10 +111,12 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 
 [`skills/quartz-self-regulation/`](skills/quartz-self-regulation/SKILL.md) 是 Agent Skill 格式的技能目录，内容与上面三个 `selfreg-*`、`policy-design` 资源相同，供支持技能的客户端按需加载：
 
+发布包 zip 内的 `skills/quartz-self-regulation/` 即该目录的副本（已计入 `SHA256SUMS`）。
+
 - Claude Code：将整个 `quartz-self-regulation` 目录复制到 `%USERPROFILE%\.claude\skills\`（全部项目可用）或项目的 `.claude\skills\` 下。Claude 会在相关任务中自动加载，也可用 `/quartz-self-regulation` 手动调用。
 - Claude Desktop 或 claude.ai：将该目录打包为 zip，在设置中上传为自定义技能；入口以客户端当前版本为准。
 
-不支持技能的客户端可直接读取资源；`weekly_review` 与 `draft_policy` 提示模板已要求模型先读取这些资源。方法出自 edmond 的[《如何提高自制力？》](https://www.zhihu.com/question/19888447/answer/1930799480401293785)，原文按其文末声明可自由使用，使用时注明作者。
+不支持技能的客户端可直接读取资源：`initialize` 返回的服务端 instructions 会提示模型在复盘或起草国策前先读取 `quartz://docs/selfreg-skill`，`selfreg_summary`、`policy_review`、`validate_rules` 的工具说明也指向对应资源；`weekly_review` 与 `draft_policy` 提示模板已要求模型先读取这些资源。方法出自 edmond 的[《如何提高自制力？》](https://www.zhihu.com/question/19888447/answer/1930799480401293785)，原文按其文末声明可自由使用，使用时注明作者。
 
 ## 5. 起草与采纳国策
 
