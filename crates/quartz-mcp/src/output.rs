@@ -232,7 +232,11 @@ impl Projection {
             })
             .unwrap_or(self.rows.len());
         self.cap(limit);
-        let summary_bytes = wire_value_size(&self.summary)? - wire_value_size(&Value::Null)?;
+        // Metadata below is encoded with a `null` summary placeholder; swap its size for the
+        // real summary's. The placeholder is part of that encoding, so the subtraction cannot
+        // underflow even when the summary is shorter than `null` (for example `{}`).
+        let summary_bytes = wire_value_size(&self.summary)?;
+        let placeholder_bytes = wire_value_size(&Value::Null)?;
         let mut items_bytes = 0;
         let mut retained = None;
         for count in 0..=self.rows.len() {
@@ -266,6 +270,7 @@ impl Projection {
             let size = serde_json::to_vec(&metadata)
                 .map_err(|_| invalid("结果编码失败"))?
                 .len()
+                - placeholder_bytes
                 + summary_bytes
                 + items_bytes;
             if size <= budget {
