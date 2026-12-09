@@ -22,6 +22,8 @@ pub enum HelloRole {
     /// Command-line clients have no role-specific payload.
     Cli,
     External,
+    /// MCP clients have no role-specific payload.
+    Mcp,
     /// Browser host clients must declare their browser family and profile identity.
     Browser {
         /// Payload carried in the `browser` object.
@@ -37,6 +39,7 @@ impl HelloRole {
             Self::Ui { .. } => crate::Role::Ui,
             Self::Cli => crate::Role::Cli,
             Self::External => crate::Role::External,
+            Self::Mcp => crate::Role::Mcp,
             Self::Browser { .. } => crate::Role::Browser,
         }
     }
@@ -111,12 +114,14 @@ impl TryFrom<HelloWire> for Hello {
                 let ui = value.ui.ok_or(ParseHelloError::MissingUiPayload)?;
                 HelloRole::Ui { ui }
             }
-            crate::Role::Cli | crate::Role::External => {
+            crate::Role::Cli | crate::Role::External | crate::Role::Mcp => {
                 if matches!(value.browser, HelloJsonField::Present(_)) {
                     return Err(ParseHelloError::UnexpectedBrowserPayload);
                 }
                 if value.role == crate::Role::External {
                     HelloRole::External
+                } else if value.role == crate::Role::Mcp {
+                    HelloRole::Mcp
                 } else {
                     HelloRole::Cli
                 }
@@ -141,6 +146,31 @@ impl TryFrom<HelloWire> for Hello {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_hello_round_trips_without_role_payload() {
+        let wire = serde_json::json!({
+            "proto": {"min": 1, "max": 1},
+            "client_version": "0.1.0",
+            "role": "mcp"
+        });
+        let hello: Hello = serde_json::from_value(wire.clone()).expect("MCP hello");
+        assert_eq!(hello.role, HelloRole::Mcp);
+        assert_eq!(hello.role.role(), crate::Role::Mcp);
+        assert_eq!(
+            serde_json::to_value(&hello).expect("encode MCP hello"),
+            wire
+        );
+        assert_eq!(
+            serde_json::to_value(crate::Role::Mcp).expect("encode MCP role"),
+            serde_json::json!("mcp")
+        );
+        for browser in [serde_json::Value::Null, serde_json::json!({})] {
+            let mut invalid = wire.clone();
+            invalid["browser"] = browser;
+            assert!(serde_json::from_value::<Hello>(invalid).is_err());
+        }
+    }
 
     #[test]
     fn doc_ui_and_core_hello_examples_parse() {

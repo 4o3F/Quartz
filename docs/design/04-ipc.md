@@ -1,6 +1,6 @@
 # 04 IPC 协议
 
-核心是唯一的服务端，界面与 CLI（以及 M5 的 `quartz-host.exe`）均为客户端。请求、响应和事件正文以 `crates/quartz-schema/src/` 为准；消息信封、操作与角色授权、握手请求、错误码、分帧及请求绑定以 `crates/quartz-protocol/src/` 为准；本文记录传输与安全边界、协议不变量、角色权限、已实现操作及 M7 新增接口规范。
+核心是唯一的服务端，界面、CLI、`quartz-host.exe` 与 `quartz-mcp.exe` 均为客户端。请求、响应和事件正文以 `crates/quartz-schema/src/` 为准；消息信封、操作与角色授权、握手请求、错误码、分帧及请求绑定以 `crates/quartz-protocol/src/` 为准；本文记录传输与安全边界、协议不变量、角色权限、已实现操作及 M7 新增接口规范。
 
 ## 1. 传输
 
@@ -8,8 +8,8 @@
 - **模式与实例**：字节模式、双向，最多 8 个连接槽位；首个实例设置 `FILE_FLAG_FIRST_PIPE_INSTANCE` 防止抢注，所有实例设置 `PIPE_REJECT_REMOTE_CLIENTS`。
 - **安全描述符**：`D:P(A;;GA;;;SY)(A;;GA;;;<用户 SID>)`，仅授予 SYSTEM 与当前用户访问权限，不继承默认 DACL。
 - **双向身份校验**（实现见 `crates/quartz-pipe/` 与 `crates/quartz/src/platform/windows/ipc/`）：
-  - 服务端通过 `GetNamedPipeClientProcessId` 检查对端与核心同用户、同 Windows 会话，且经 `canonicalize` 规范化并忽略大小写序数比较（`CompareStringOrdinal`）后的完整可执行路径等于核心自身的 `current_exe()`（允许 `ui` / `cli`，M7 另允许经逐请求签名鉴权的 `external` 角色）或同目录的 `quartz-host.exe`（仅允许 `host` 角色）。
-  - 客户端通过 `GetNamedPipeServerProcessId` 反向验证服务端同用户、同会话且路径为自身 `current_exe()`。
+  - 服务端通过 `GetNamedPipeClientProcessId` 检查对端与核心同用户、同 Windows 会话，且经 `canonicalize` 规范化并忽略大小写序数比较（`CompareStringOrdinal`）后的完整可执行路径等于核心自身的 `current_exe()`（允许 `ui` / `cli`，M7 另允许经逐请求签名鉴权的 `external` 角色）、同目录的 `quartz-host.exe`（仅允许 `browser` 角色）或同目录的 `quartz-mcp.exe`（仅允许 `mcp` 角色）。
+  - 客户端通过 `GetNamedPipeServerProcessId` 反向验证服务端同用户、同会话；界面与 CLI 要求路径为自身 `current_exe()`，`quartz-host.exe` 与 `quartz-mcp.exe` 要求路径为各自同目录的 `quartz.exe`，均使用相同的路径规范化与忽略大小写序数比较。
   - 路径或身份查询失败直接关闭连接，日志只记 PID 与失败原因。路径校验用于排除误连；真正的安全边界是 Windows 用户账户。
 - **认证隔离**：对端身份校验在核心阻塞线程池中最多占用 1 个线程（为已认证连接的规则读取保留至少 1 个线程），并与完整 `hello` 共用连接后 5 秒期限。
 
@@ -99,8 +99,11 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 | `cli` | `hello`、`core.status`、`ui.open`、`query.*`、`settings.get`、`settings.set`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export`；M7 增加 `selfreg.page`、专注与国策读取、专注预约/即时信号/开始/报告/判失败（第 6.4、6.5 节） |
 | `browser` | `hello`、`browser.state` |
 | `external`（M7） | `hello` 仅握手；业务操作只放行 `signal.start`、`signal.reserve`、`signal.immediate`、`signal.report`、`signal.policy_evidence`、`signal.heartbeat`，每次均校验签名及作用域 |
+| `mcp` | `hello`、`core.status`、`query.day`、`query.range`、`query.timeline`、`query.unclassified`、`query.entity_detail`、`categories.list`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export`、`selfreg.page`、`focus.chains`、`focus.get`、`focus.evidence`、`focus.history`、`policy.library`、`policy.tree`、`policy.history`、`policy.review`、`policy.evaluate` |
 
 `browser` 角色只接受同目录 `quartz-host.exe` 的连接，帧上限 256 KiB，握手 `hello` 须带 `browser {browser, profile_instance_id}`（见 05-browser.md）。M7 的 `selfreg.page`、`focus.*`、`policy.*` 与 `selfreg` 主题不向 `browser` 开放。`external` 业务权限为信号种类与对象作用域的交集，不能调用裁决、清零、熄灭或源管理；用户裁决入口只接受 `ui` 或明确列入白名单的 `cli` 操作。
+
+`mcp` 角色只接受同目录 `quartz-mcp.exe` 的连接，`hello` 无角色专属载荷，操作按上表逐项授权。订阅与取消订阅仅允许 `ui`。
 
 M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户、会话和可执行文件路径校验；脚本与第三方检测器通过该适配器接入，不放宽现有进程身份边界。普通用户 CLI 操作继续使用 `cli` 角色。
 

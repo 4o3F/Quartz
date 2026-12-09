@@ -711,7 +711,13 @@ mod tests {
             crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("invalid-decode".into()));
         let status = publisher.subscribe();
         for &op in Op::VARIANTS {
-            for role in [Role::Ui, Role::Cli, Role::Browser, Role::External] {
+            for role in [
+                Role::Ui,
+                Role::Cli,
+                Role::Browser,
+                Role::External,
+                Role::Mcp,
+            ] {
                 let expected = if op == Op::Unknown {
                     ErrorKind::UnknownOp
                 } else if role.authorize(op).is_err() {

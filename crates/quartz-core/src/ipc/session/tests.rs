@@ -19,9 +19,14 @@ fn request(id: u64, op: Op, body: serde_json::Value) -> Envelope {
     })
 }
 fn ready(role: ReadyRole) -> ConnectionSession {
+    let allowed = match role {
+        ReadyRole::Ui { .. } | ReadyRole::Cli | ReadyRole::External => AllowedRoles::Quartz,
+        ReadyRole::Browser => AllowedRoles::Host,
+        ReadyRole::Mcp => AllowedRoles::Mcp,
+    };
     ConnectionSession {
         state: State::Ready(role),
-        allowed: AllowedRoles::Quartz,
+        allowed,
     }
 }
 #[test]
@@ -36,7 +41,12 @@ fn settings_typed_fields_preserve_authorization_before_validation() {
         serde_json::json!(false),
         serde_json::json!("invalid"),
     ] {
-        for role in [ReadyRole::Cli, ReadyRole::Browser, ReadyRole::External] {
+        for role in [
+            ReadyRole::Cli,
+            ReadyRole::Browser,
+            ReadyRole::External,
+            ReadyRole::Mcp,
+        ] {
             let body = serde_json::json!({"selfreg":selfreg,"autostart":null});
             assert_eq!(
                 ready(role)
@@ -153,7 +163,12 @@ fn positional_settings_body_enforces_selfreg_authorization() {
         serde_json::json!("invalid"),
     ] {
         let body = serde_json::json!([selfreg]);
-        for role in [ReadyRole::Cli, ReadyRole::Browser, ReadyRole::External] {
+        for role in [
+            ReadyRole::Cli,
+            ReadyRole::Browser,
+            ReadyRole::External,
+            ReadyRole::Mcp,
+        ] {
             assert_eq!(
                 ready(role)
                     .receive(
@@ -236,7 +251,7 @@ fn ui_open_typed_toast_preserves_body_contract_and_role_authorization() {
             );
         }
     }
-    for role in [ReadyRole::Browser, ReadyRole::External] {
+    for role in [ReadyRole::Browser, ReadyRole::External, ReadyRole::Mcp] {
         assert_eq!(
             ready(role)
                 .receive(
@@ -394,6 +409,7 @@ fn unknown_operation_precedes_authorization_for_every_ready_role() {
         ReadyRole::Cli,
         ReadyRole::Browser,
         ReadyRole::External,
+        ReadyRole::Mcp,
     ] {
         let mut session = ready(role);
         assert_eq!(
@@ -424,6 +440,7 @@ fn subscription_permissions_apply_to_every_topic_and_operation() {
         ReadyRole::Cli,
         ReadyRole::Browser,
         ReadyRole::External,
+        ReadyRole::Mcp,
     ] {
         for topic in ["state", "selfreg", "control", "day:2026-12-03"] {
             for op in [Op::Subscribe, Op::Unsubscribe] {
@@ -792,10 +809,143 @@ fn executable_roles_cannot_be_promoted() {
     for role in [Role::Ui, Role::Cli, Role::External] {
         assert!(AllowedRoles::Quartz.permits(role));
         assert!(!AllowedRoles::Host.permits(role));
+        assert!(!AllowedRoles::Mcp.permits(role));
     }
     assert!(!AllowedRoles::Quartz.permits(Role::Browser));
     assert!(AllowedRoles::Host.permits(Role::Browser));
+    assert!(!AllowedRoles::Mcp.permits(Role::Browser));
+    assert!(AllowedRoles::Mcp.permits(Role::Mcp));
+    assert!(!AllowedRoles::Quartz.permits(Role::Mcp));
+    assert!(!AllowedRoles::Host.permits(Role::Mcp));
 }
+
+#[test]
+fn mcp_executable_cannot_claim_other_roles() {
+    let publisher = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("mcp-roles".into()));
+    let receiver = publisher.subscribe();
+    for role in [
+        HelloRole::Ui {
+            ui: quartz_schema::UiHello {
+                state: UiState::Visible,
+            },
+        },
+        HelloRole::Cli,
+        HelloRole::External,
+        HelloRole::Browser {
+            browser: BrowserHello {
+                browser: quartz_schema::browser::BrowserKind::Chrome,
+                profile_instance_id: "a286737e-3855-43cb-98ee-c366344372d0"
+                    .parse()
+                    .expect("uuid"),
+            },
+        },
+    ] {
+        assert!(!AllowedRoles::Mcp.permits(role.role()));
+        let hello = Hello {
+            proto: ProtoRange::new(PROTOCOL_VERSION, PROTOCOL_VERSION).expect("protocol range"),
+            client_version: quartz_schema::ClientVersion("test".into()),
+            role,
+        };
+        let mut session = ConnectionSession::new(AllowedRoles::Mcp);
+        let response = session
+            .receive(
+                request(1, Op::Hello, serde_json::to_value(hello).expect("hello")),
+                &receiver.borrow().status,
+            )
+            .reply();
+        assert_eq!(response.id, Some(RequestId(1)));
+        assert_eq!(
+            response.outcome,
+            ResponseOutcome::Err {
+                error: ProtocolError::new(ErrorKind::Forbidden)
+            }
+        );
+        assert!(session.closing());
+        assert_eq!(session.role(), None);
+        assert!(session.peer(ProcessId::new(1)).is_none());
+    }
+}
+
+#[test]
+fn quartz_and_host_cannot_claim_mcp_role() {
+    let publisher = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("mcp-claim".into()));
+    let receiver = publisher.subscribe();
+    for allowed in [AllowedRoles::Quartz, AllowedRoles::Host] {
+        assert!(!allowed.permits(Role::Mcp));
+        let mut session = ConnectionSession::new(allowed);
+        let response = session
+            .receive(
+                request(
+                    1,
+                    Op::Hello,
+                    serde_json::json!({
+                        "proto":{"min":1,"max":1}, "client_version":"test", "role":"mcp"
+                    }),
+                ),
+                &receiver.borrow().status,
+            )
+            .reply();
+        assert_eq!(response.id, Some(RequestId(1)));
+        assert_eq!(
+            response.outcome,
+            ResponseOutcome::Err {
+                error: ProtocolError::new(ErrorKind::Forbidden)
+            }
+        );
+        assert!(session.closing());
+        assert_eq!(session.role(), None);
+        assert!(session.peer(ProcessId::new(1)).is_none());
+    }
+}
+
+#[test]
+fn mcp_hello_is_forbidden_until_access_settings_exist() {
+    use strum::VariantArray;
+
+    let publisher =
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("mcp-disabled".into()));
+    let receiver = publisher.subscribe();
+    let mut session = ConnectionSession::new(AllowedRoles::Mcp);
+    let response = session
+        .receive(
+            request(
+                1,
+                Op::Hello,
+                serde_json::json!({
+                    "proto":{"min":1,"max":1}, "client_version":"test", "role":"mcp"
+                }),
+            ),
+            &receiver.borrow().status,
+        )
+        .reply();
+    assert_eq!(response.id, Some(RequestId(1)));
+    assert_eq!(
+        response.outcome,
+        ResponseOutcome::Err {
+            error: ProtocolError::new(ErrorKind::Forbidden)
+        }
+    );
+    assert!(session.closing());
+    assert_eq!(session.role(), None);
+    assert!(session.peer(ProcessId::new(1)).is_none());
+    for &op in Op::VARIANTS {
+        assert!(
+            matches!(
+                session
+                    .receive(
+                        request(2, op, serde_json::json!({})),
+                        &receiver.borrow().status
+                    )
+                    .reply()
+                    .outcome,
+                ResponseOutcome::Err { .. }
+            ),
+            "operation after rejected MCP hello: {op:?}"
+        );
+    }
+    assert!(ready(ReadyRole::Mcp).peer(ProcessId::new(1)).is_none());
+}
+
 #[test]
 fn subscribe_validation_is_atomic_and_role_checked_without_io() {
     let publisher = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("subscribe".into()));

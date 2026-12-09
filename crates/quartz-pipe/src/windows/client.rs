@@ -57,6 +57,16 @@ impl PipeClient {
     /// # Errors
     /// Returns absent, busy, transport or server identity failures.
     pub async fn connect_host() -> Result<Self, OpenCorePipeError> {
+        Self::connect_adjacent().await
+    }
+    /// Discovers the current user's core from `quartz-mcp.exe` and verifies the adjacent `quartz.exe`.
+    ///
+    /// # Errors
+    /// Returns absent, busy, transport or server identity failures.
+    pub async fn connect_mcp() -> Result<Self, OpenCorePipeError> {
+        Self::connect_adjacent().await
+    }
+    async fn connect_adjacent() -> Result<Self, OpenCorePipeError> {
         Self::discover_as(
             ProcessIdentity::pipe_name,
             ServerExpectation::AdjacentQuartz,
@@ -122,7 +132,7 @@ impl PipeClient {
         )?;
         match expectation {
             ServerExpectation::SameExecutable => owner.check_server(pid),
-            ServerExpectation::AdjacentQuartz => owner.check_server_for_host(pid),
+            ServerExpectation::AdjacentQuartz => owner.check_server_for_adjacent_client(pid),
         }
         .context(open_core_pipe_error::ServerIdentitySnafu)?;
         Ok(Self { pipe })

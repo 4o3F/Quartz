@@ -25,12 +25,15 @@ mod decode;
 pub enum AllowedRoles {
     Quartz,
     Host,
+    Mcp,
 }
 impl AllowedRoles {
     pub(crate) fn permits(self, role: Role) -> bool {
         matches!(
             (self, role),
-            (Self::Quartz, Role::Ui | Role::Cli | Role::External) | (Self::Host, Role::Browser)
+            (Self::Quartz, Role::Ui | Role::Cli | Role::External)
+                | (Self::Host, Role::Browser)
+                | (Self::Mcp, Role::Mcp)
         )
     }
 }
@@ -40,6 +43,7 @@ enum ReadyRole {
     Cli,
     Browser,
     External,
+    Mcp,
 }
 impl ReadyRole {
     fn role(&self) -> Role {
@@ -48,6 +52,7 @@ impl ReadyRole {
             Self::Cli => Role::Cli,
             Self::Browser => Role::Browser,
             Self::External => Role::External,
+            Self::Mcp => Role::Mcp,
         }
     }
     fn peer(&self, pid: ProcessId) -> Option<ConnectionPeer> {
@@ -55,7 +60,7 @@ impl ReadyRole {
             Self::Ui { state } => Some(ConnectionPeer::Ui(UiPeer { pid, state: *state })),
             Self::Cli => Some(ConnectionPeer::Cli),
             // Browser connections register explicitly after upserting `browser_streams`.
-            Self::Browser | Self::External => None,
+            Self::Browser | Self::External | Self::Mcp => None,
         }
     }
 }
@@ -66,6 +71,7 @@ impl From<HelloRole> for ReadyRole {
             HelloRole::Cli => Self::Cli,
             HelloRole::Browser { .. } => Self::Browser,
             HelloRole::External => Self::External,
+            HelloRole::Mcp => Self::Mcp,
         }
     }
 }
@@ -243,6 +249,10 @@ impl ConnectionSession {
                 };
                 let role = hello.role.role();
                 if !self.allowed.permits(role) {
+                    return Action::error(Some(id), ErrorKind::Forbidden);
+                }
+                // P1 rejects MCP hello until P2 adds the access settings gate.
+                if role == Role::Mcp {
                     return Action::error(Some(id), ErrorKind::Forbidden);
                 }
                 let response = HelloResponse {

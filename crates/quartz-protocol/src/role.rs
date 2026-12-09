@@ -16,6 +16,8 @@ pub enum Role {
     /// Native Messaging host forwarding browser extension state.
     Browser,
     External,
+    /// MCP clients with explicitly permitted reads and rule validation.
+    Mcp,
 }
 
 impl Role {
@@ -76,10 +78,9 @@ mod tests {
     use strum::VariantArray;
 
     #[test]
-    fn every_role_and_operation_matches_the_pre_refactor_fixture() {
-        // Captured by running the original Role::authorize for every Op and role.
-        // Columns: UI, CLI, browser, external.
-        let expected: Vec<(String, [bool; 4])> =
+    fn every_role_and_operation_matches_the_permission_fixture() {
+        // Columns: UI, CLI, browser, external, MCP.
+        let expected: Vec<(String, [bool; 5])> =
             serde_json::from_str(include_str!("../tests/fixtures/operation-permissions.json"))
                 .expect("permission fixture");
         assert_eq!(expected.len(), Op::VARIANTS.len());
@@ -91,9 +92,15 @@ mod tests {
                     .expect("name")
             };
             assert_eq!(wire_name, name);
-            for (role, allowed) in [Role::Ui, Role::Cli, Role::Browser, Role::External]
-                .into_iter()
-                .zip(grants)
+            for (role, allowed) in [
+                Role::Ui,
+                Role::Cli,
+                Role::Browser,
+                Role::External,
+                Role::Mcp,
+            ]
+            .into_iter()
+            .zip(grants)
             {
                 assert_eq!(role.authorize(op).is_ok(), allowed, "{role:?} {name}");
             }
@@ -109,7 +116,13 @@ mod tests {
             Topic::Control,
             Topic::Day("2026-12-03".parse().expect("date")),
         ] {
-            for role in [Role::Ui, Role::Cli, Role::Browser, Role::External] {
+            for role in [
+                Role::Ui,
+                Role::Cli,
+                Role::Browser,
+                Role::External,
+                Role::Mcp,
+            ] {
                 assert_eq!(
                     role.authorize_topic(&topic).is_ok(),
                     role == Role::Ui,

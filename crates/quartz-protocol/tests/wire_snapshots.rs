@@ -680,7 +680,7 @@ fn selfreg_evidence_wire_snapshots_and_permissions() {
         serde_json::to_value(Op::FocusEvidence).expect("op"),
         "focus.evidence"
     );
-    for role in [Role::Ui, Role::Cli] {
+    for role in [Role::Ui, Role::Cli, Role::Mcp] {
         assert!(role.authorize(Op::FocusEvidence).is_ok());
     }
     for role in [Role::Browser, Role::External] {

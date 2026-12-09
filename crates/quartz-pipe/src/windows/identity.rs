@@ -31,13 +31,17 @@ pub enum PeerExecutable {
     Quartz,
     /// The adjacent native messaging host.
     Host,
+    /// The adjacent MCP server.
+    Mcp,
 }
 
 /// Maximum extended Windows path length, including its terminator (04 §1).
 const IMAGE_PATH_CAPACITY: usize = 32768;
 /// Expected file name of the adjacent native messaging host executable (04 §1, 05 §2.2).
 const HOST_EXE_NAME: &str = "quartz-host.exe";
-/// Expected file name of the adjacent core executable verified by the host (04 §1).
+/// Expected file name of the adjacent MCP server executable (04 §1).
+const MCP_EXE_NAME: &str = "quartz-mcp.exe";
+/// Expected file name of the adjacent core executable verified by host and MCP clients (04 §1).
 const QUARTZ_EXE_NAME: &str = "quartz.exe";
 
 #[derive(Debug, Snafu)]
@@ -228,14 +232,15 @@ impl ProcessIdentity {
             Err(CheckPeerError::Executable)
         }
     }
-    /// Requires a server with the same user, session, and adjacent `quartz.exe` image for `quartz-host.exe`.
+    /// Requires a server with the same user, session, and adjacent `quartz.exe` image for
+    /// `quartz-host.exe` and `quartz-mcp.exe`.
     ///
     /// # Errors
-    /// Rejects identity query failures, different user/session, or a server outside the host directory.
-    pub fn check_server_for_host(&self, pid: u32) -> Result<(), CheckPeerError> {
+    /// Rejects identity query failures, different user/session, or a server outside the client directory.
+    pub(super) fn check_server_for_adjacent_client(&self, pid: u32) -> Result<(), CheckPeerError> {
         let peer = self.read_same_user_session(pid)?;
         let own = std::env::current_exe().context(check_peer_error::PathSnafu)?;
-        verify_core_image_for_host(&peer.image, &own, same_image)
+        verify_adjacent_core_image(&peer.image, &own, same_image)
     }
     fn read_same_user_session(&self, pid: u32) -> Result<Self, CheckPeerError> {
         let peer = Self::read(pid)?;
@@ -261,20 +266,23 @@ where
     if matches_image(peer, own)? {
         return Ok(PeerExecutable::Quartz);
     }
-    let host = own.with_file_name(HOST_EXE_NAME);
-    // A missing host is a normal installation state; other path errors remain failures.
-    match matches_image(peer, &host) {
-        Ok(true) => Ok(PeerExecutable::Host),
-        Ok(false) => Err(CheckPeerError::Executable),
-        Err(CheckPeerError::Path { source }) if source.kind() == std::io::ErrorKind::NotFound => {
-            Err(CheckPeerError::Executable)
+    for (name, executable) in [
+        (HOST_EXE_NAME, PeerExecutable::Host),
+        (MCP_EXE_NAME, PeerExecutable::Mcp),
+    ] {
+        match matches_image(peer, &own.with_file_name(name)) {
+            Ok(true) => return Ok(executable),
+            Ok(false) => {}
+            Err(CheckPeerError::Path { source })
+                if source.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
         }
-        Err(error) => Err(error),
     }
+    Err(CheckPeerError::Executable)
 }
 
-/// Verifies that a core server executable is `quartz.exe` in the same directory as `quartz-host.exe`.
-fn verify_core_image_for_host<F>(
+/// Verifies that the core server is `quartz.exe` in the client's directory.
+fn verify_adjacent_core_image<F>(
     server: &Path,
     own: &Path,
     mut matches_image: F,
@@ -325,23 +333,27 @@ mod tests {
     }
 
     #[test]
-    fn peer_exe_allow_accepts_same_dir_host_and_rejects_others() {
+    fn peer_exe_allow_accepts_same_dir_host_and_mcp_and_rejects_others() {
         let install_dir = tempfile::tempdir().expect("install dir");
         let other_dir = tempfile::tempdir().expect("other dir");
         let solo_dir = tempfile::tempdir().expect("solo dir");
 
         let quartz = install_dir.path().join(QUARTZ_EXE_NAME);
         let host = install_dir.path().join(HOST_EXE_NAME);
+        let mcp = install_dir.path().join(MCP_EXE_NAME);
         let other_exe = install_dir.path().join("other.exe");
         let other_dir_host = other_dir.path().join(HOST_EXE_NAME);
+        let other_dir_mcp = other_dir.path().join(MCP_EXE_NAME);
         let other_dir_quartz = other_dir.path().join(QUARTZ_EXE_NAME);
         let solo_quartz = solo_dir.path().join(QUARTZ_EXE_NAME);
 
         for path in [
             &quartz,
             &host,
+            &mcp,
             &other_exe,
             &other_dir_host,
+            &other_dir_mcp,
             &other_dir_quartz,
             &solo_quartz,
         ] {
@@ -367,6 +379,16 @@ mod tests {
             classify_peer_image(&host_dot, &quartz, same_image).expect("normalized same-dir host"),
             PeerExecutable::Host
         );
+        for peer in [
+            mcp.clone(),
+            PathBuf::from(mcp.to_string_lossy().to_uppercase()),
+            install_dir.path().join(".").join(MCP_EXE_NAME),
+        ] {
+            assert_eq!(
+                classify_peer_image(&peer, &quartz, same_image).expect("same-dir MCP"),
+                PeerExecutable::Mcp
+            );
+        }
 
         assert!(matches!(
             classify_peer_image(&other_exe, &quartz, same_image),
@@ -377,17 +399,71 @@ mod tests {
             Err(CheckPeerError::Executable)
         ));
         assert!(matches!(
+            classify_peer_image(&other_dir_mcp, &quartz, same_image),
+            Err(CheckPeerError::Executable)
+        ));
+        assert!(matches!(
+            classify_peer_image(&other_dir_quartz, &quartz, same_image),
+            Err(CheckPeerError::Executable)
+        ));
+        assert!(matches!(
             classify_peer_image(&other_dir_host, &solo_quartz, same_image),
             Err(CheckPeerError::Executable)
         ));
 
-        verify_core_image_for_host(&quartz, &host, same_image).expect("same-dir core for host");
+        verify_adjacent_core_image(&quartz, &host, same_image).expect("same-dir core for host");
         assert!(matches!(
-            verify_core_image_for_host(&other_exe, &host, same_image),
+            verify_adjacent_core_image(&other_exe, &host, same_image),
             Err(CheckPeerError::Executable)
         ));
         assert!(matches!(
-            verify_core_image_for_host(&other_dir_quartz, &host, same_image),
+            verify_adjacent_core_image(&other_dir_quartz, &host, same_image),
+            Err(CheckPeerError::Executable)
+        ));
+    }
+
+    #[test]
+    fn missing_host_does_not_reject_adjacent_mcp() {
+        let install_dir = tempfile::tempdir().expect("install dir");
+        let quartz = install_dir.path().join(QUARTZ_EXE_NAME);
+        let mcp = install_dir.path().join(MCP_EXE_NAME);
+        for path in [&quartz, &mcp] {
+            std::fs::write(path, b"").expect("create test image file");
+        }
+        assert!(!install_dir.path().join(HOST_EXE_NAME).exists());
+        assert_eq!(
+            classify_peer_image(&mcp, &quartz, same_image).expect("MCP without host"),
+            PeerExecutable::Mcp
+        );
+    }
+
+    #[test]
+    fn mcp_rejects_core_from_another_directory() {
+        let install_dir = tempfile::tempdir().expect("install dir");
+        let other_dir = tempfile::tempdir().expect("other dir");
+        let quartz = install_dir.path().join(QUARTZ_EXE_NAME);
+        let mcp = install_dir.path().join(MCP_EXE_NAME);
+        let other_quartz = other_dir.path().join(QUARTZ_EXE_NAME);
+        let other_exe = install_dir.path().join("other.exe");
+        for path in [&quartz, &mcp, &other_quartz, &other_exe] {
+            std::fs::write(path, b"").expect("create test image file");
+        }
+        for core in [
+            quartz.clone(),
+            PathBuf::from(quartz.to_string_lossy().to_uppercase()),
+            install_dir.path().join(".").join(QUARTZ_EXE_NAME),
+        ] {
+            verify_adjacent_core_image(&core, &mcp, same_image).expect("adjacent core for MCP");
+        }
+        for server in [&other_quartz, &other_exe, &mcp] {
+            assert!(matches!(
+                verify_adjacent_core_image(server, &mcp, same_image),
+                Err(CheckPeerError::Executable)
+            ));
+        }
+        std::fs::remove_file(&quartz).expect("remove adjacent core");
+        assert!(matches!(
+            verify_adjacent_core_image(&other_quartz, &mcp, same_image),
             Err(CheckPeerError::Executable)
         ));
     }

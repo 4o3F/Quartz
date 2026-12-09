@@ -664,6 +664,7 @@ impl Slot {
         .map(|peer| match peer {
             quartz_pipe::PeerExecutable::Quartz => quartz_core::ipc::AllowedRoles::Quartz,
             quartz_pipe::PeerExecutable::Host => quartz_core::ipc::AllowedRoles::Host,
+            quartz_pipe::PeerExecutable::Mcp => quartz_core::ipc::AllowedRoles::Mcp,
         });
         match peer {
             Ok(allowed) => {

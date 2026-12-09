@@ -4,7 +4,7 @@ use quartz_schema::query::ApplicationId;
 #[test]
 fn app_icon_is_ui_only_and_rejects_extra_fields() {
     assert!(Role::Ui.authorize(Op::AppIcon).is_ok());
-    for role in [Role::Cli, Role::Browser, Role::External] {
+    for role in [Role::Cli, Role::Browser, Role::External, Role::Mcp] {
         assert!(role.authorize(Op::AppIcon).is_err());
     }
     let request = AppIconRequest {

@@ -290,27 +290,34 @@ fn every_new_operation_has_a_typed_round_trip_request_and_response_binding() {
 
 #[test]
 fn roles_cover_each_selfreg_prefix_and_sources_never_authorize_external() {
-    for role in [Role::Ui, Role::Cli, Role::External, Role::Browser] {
-        for (op, ui, cli, external) in [
-            (Op::SelfregPage, true, true, false),
-            (Op::FocusGet, true, true, false),
-            (Op::FocusStart, true, true, false),
-            (Op::FocusJudgeFail, true, true, false),
-            (Op::FocusJudgeAllow, true, false, false),
-            (Op::FocusCreate, true, false, false),
-            (Op::FocusAbandon, true, false, false),
-            (Op::PolicyTree, true, true, false),
-            (Op::PolicyEvaluate, true, true, false),
-            (Op::PolicySettle, true, false, false),
-            (Op::SignalStart, true, false, true),
-            (Op::SignalSourcesList, true, false, false),
-            (Op::SignalSourcesCreate, true, false, false),
+    for role in [
+        Role::Ui,
+        Role::Cli,
+        Role::External,
+        Role::Browser,
+        Role::Mcp,
+    ] {
+        for (op, ui, cli, external, mcp) in [
+            (Op::SelfregPage, true, true, false, true),
+            (Op::FocusGet, true, true, false, true),
+            (Op::FocusStart, true, true, false, false),
+            (Op::FocusJudgeFail, true, true, false, false),
+            (Op::FocusJudgeAllow, true, false, false, false),
+            (Op::FocusCreate, true, false, false, false),
+            (Op::FocusAbandon, true, false, false, false),
+            (Op::PolicyTree, true, true, false, true),
+            (Op::PolicyEvaluate, true, true, false, true),
+            (Op::PolicySettle, true, false, false, false),
+            (Op::SignalStart, true, false, true, false),
+            (Op::SignalSourcesList, true, false, false, false),
+            (Op::SignalSourcesCreate, true, false, false, false),
         ] {
             let expected = match role {
                 Role::Ui => ui,
                 Role::Cli => cli,
                 Role::External => external,
                 Role::Browser => false,
+                Role::Mcp => mcp,
             };
             assert_eq!(role.authorize(op).is_ok(), expected, "{role:?} {op:?}");
         }

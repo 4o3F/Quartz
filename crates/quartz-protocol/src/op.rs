@@ -82,13 +82,13 @@ macro_rules! operations {
 
 operations! {
     /// The `hello` request.
-    Hello => ("hello", Hello, [Ui, Cli, Browser, External]);
+    Hello => ("hello", Hello, [Ui, Cli, Browser, External, Mcp]);
     /// The `subscribe` request.
     Subscribe => ("subscribe", Subscribe, [Ui]);
     /// Removes topics from this connection.
     Unsubscribe => ("unsubscribe", Subscribe, [Ui]);
     /// The `core.status` request.
-    CoreStatus => ("core.status", Core, [Ui, Cli]);
+    CoreStatus => ("core.status", Core, [Ui, Cli, Mcp]);
     /// Opens or activates the UI through the core.
     UiOpen => ("ui.open", Ui, [Ui, Cli]);
     /// The `ui.first_frame` request.
@@ -100,25 +100,25 @@ operations! {
     /// The `query.facts` request.
     QueryFacts => ("query.facts", Query, [Ui, Cli]);
     /// The `query.day` request.
-    QueryDay => ("query.day", Query, [Ui, Cli]);
+    QueryDay => ("query.day", Query, [Ui, Cli, Mcp]);
     /// The `query.timeline` request.
-    QueryTimeline => ("query.timeline", Query, [Ui, Cli]);
+    QueryTimeline => ("query.timeline", Query, [Ui, Cli, Mcp]);
     /// The `query.range` request.
-    QueryRange => ("query.range", Query, [Ui, Cli]);
+    QueryRange => ("query.range", Query, [Ui, Cli, Mcp]);
     /// The `query.segment_detail` request.
     QuerySegmentDetail => ("query.segment_detail", Query, [Ui, Cli]);
     /// The `query.entity_detail` request.
-    QueryEntityDetail => ("query.entity_detail", Query, [Ui, Cli]);
+    QueryEntityDetail => ("query.entity_detail", Query, [Ui, Cli, Mcp]);
     /// The `query.unclassified` request.
-    QueryUnclassified => ("query.unclassified", Query, [Ui, Cli]);
+    QueryUnclassified => ("query.unclassified", Query, [Ui, Cli, Mcp]);
     /// The `query.annotations` request.
     QueryAnnotations => ("query.annotations", Query, [Ui, Cli]);
     /// The `query.pending_away` request.
     QueryPendingAway => ("query.pending_away", Query, [Ui, Cli]);
     /// The `rule_sets.tree` request.
-    RuleSetsTree => ("rule_sets.tree", RuleSets, [Ui, Cli]);
+    RuleSetsTree => ("rule_sets.tree", RuleSets, [Ui, Cli, Mcp]);
     /// The `rule_sets.get` request.
-    RuleSetsGet => ("rule_sets.get", RuleSets, [Ui, Cli]);
+    RuleSetsGet => ("rule_sets.get", RuleSets, [Ui, Cli, Mcp]);
     /// The `rule_sets.set_enabled` request.
     RuleSetsSetEnabled => ("rule_sets.set_enabled", RuleSets, [Ui]);
     /// The `rule_sets.delete` request.
@@ -128,13 +128,13 @@ operations! {
     /// The `rules.preview` request.
     RulesPreview => ("rules.preview", Rules, [Ui]);
     /// The `rules_text.validate` request.
-    RulesTextValidate => ("rules_text.validate", RulesText, [Ui, Cli]);
+    RulesTextValidate => ("rules_text.validate", RulesText, [Ui, Cli, Mcp]);
     /// The `rules_text.import` request.
     RulesTextImport => ("rules_text.import", RulesText, [Ui]);
     /// The `rules_text.export` request.
-    RulesTextExport => ("rules_text.export", RulesText, [Ui, Cli]);
+    RulesTextExport => ("rules_text.export", RulesText, [Ui, Cli, Mcp]);
     /// The `categories.list` request.
-    CategoriesList => ("categories.list", Categories, [Ui]);
+    CategoriesList => ("categories.list", Categories, [Ui, Mcp]);
     /// The `categories.create` request.
     CategoriesCreate => ("categories.create", Categories, [Ui]);
     /// The `categories.update` request.
@@ -175,11 +175,11 @@ operations! {
     /// The `browser_hosts.status` request.
     BrowserHostsStatus => ("browser_hosts.status", BrowserHosts, [Ui]);
     /// Reads page state and first history pages from one committed state.
-    SelfregPage => ("selfreg.page", Selfreg, [Ui, Cli]);
-    FocusChains => ("focus.chains", Focus, [Ui, Cli]);
-    FocusGet => ("focus.get", Focus, [Ui, Cli]);
-    FocusEvidence => ("focus.evidence", Focus, [Ui, Cli]);
-    FocusHistory => ("focus.history", Focus, [Ui, Cli]);
+    SelfregPage => ("selfreg.page", Selfreg, [Ui, Cli, Mcp]);
+    FocusChains => ("focus.chains", Focus, [Ui, Cli, Mcp]);
+    FocusGet => ("focus.get", Focus, [Ui, Cli, Mcp]);
+    FocusEvidence => ("focus.evidence", Focus, [Ui, Cli, Mcp]);
+    FocusHistory => ("focus.history", Focus, [Ui, Cli, Mcp]);
     FocusCreate => ("focus.create", Focus, [Ui]);
     FocusSaveChain => ("focus.save_chain", Focus, [Ui]);
     FocusUpdate => ("focus.update", Focus, [Ui]);
@@ -193,10 +193,10 @@ operations! {
     FocusJudgeFail => ("focus.judge_fail", Focus, [Ui, Cli]);
     FocusPreviewAllow => ("focus.preview_allow", Focus, [Ui]);
     FocusJudgeAllow => ("focus.judge_allow", Focus, [Ui]);
-    PolicyLibrary => ("policy.library", Policy, [Ui, Cli]);
-    PolicyTree => ("policy.tree", Policy, [Ui, Cli]);
-    PolicyHistory => ("policy.history", Policy, [Ui, Cli]);
-    PolicyReview => ("policy.review", Policy, [Ui, Cli]);
+    PolicyLibrary => ("policy.library", Policy, [Ui, Cli, Mcp]);
+    PolicyTree => ("policy.tree", Policy, [Ui, Cli, Mcp]);
+    PolicyHistory => ("policy.history", Policy, [Ui, Cli, Mcp]);
+    PolicyReview => ("policy.review", Policy, [Ui, Cli, Mcp]);
     PolicyCreate => ("policy.create", Policy, [Ui]);
     PolicyUpdate => ("policy.update", Policy, [Ui]);
     PolicyArchive => ("policy.archive", Policy, [Ui]);
@@ -208,7 +208,7 @@ operations! {
     PolicyUnfreeze => ("policy.unfreeze", Policy, [Ui]);
     PolicyPreviewExtinguish => ("policy.preview_extinguish", Policy, [Ui]);
     PolicyExtinguish => ("policy.extinguish", Policy, [Ui]);
-    PolicyEvaluate => ("policy.evaluate", Policy, [Ui, Cli]);
+    PolicyEvaluate => ("policy.evaluate", Policy, [Ui, Cli, Mcp]);
     PolicySettle => ("policy.settle", Policy, [Ui]);
     SignalSourcesList => ("signal.sources.list", SignalSources, [Ui]);
     SignalSourcesCreate => ("signal.sources.create", SignalSources, [Ui]);
