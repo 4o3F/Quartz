@@ -8,11 +8,13 @@ mod preview;
 
 mod browser;
 mod data;
+mod mcp;
 mod preferences;
 mod status;
 
 pub(crate) use browser::*;
 pub(crate) use data::*;
+pub(crate) use mcp::*;
 pub(crate) use preferences::*;
 pub(crate) use status::*;
 
@@ -70,6 +72,7 @@ pub(crate) struct SettingsPage {
     data: DataSettings,
     status: CoreStatus,
     browser: BrowserHosts,
+    mcp_binary: McpBinaryStatus,
 }
 
 impl Default for SettingsPage {
@@ -85,6 +88,7 @@ impl SettingsPage {
             data: DataSettings::new(),
             status: CoreStatus::new(),
             browser: BrowserHosts::new(),
+            mcp_binary: McpBinaryStatus::Unknown,
         }
     }
 

@@ -108,6 +108,7 @@ pub(super) enum SettingsPreviewSection {
     Selfreg,
     Data,
     Browser,
+    Mcp,
     About,
 }
 
@@ -488,6 +489,13 @@ impl AppShell {
             PreviewState::SettingsBrowser => {
                 self.settings_screen.update(cx, |page, cx| {
                     page.preview_browser(first_day_of_week, &mut settings_section, cx)
+                });
+            }
+            PreviewState::SettingsMcp
+            | PreviewState::SettingsMcpPrivacyConfirm
+            | PreviewState::SettingsMcpMissing => {
+                self.settings_screen.update(cx, |page, cx| {
+                    page.preview_mcp(state, first_day_of_week, &mut settings_section, cx)
                 });
             }
             PreviewState::SettingsAbout => {

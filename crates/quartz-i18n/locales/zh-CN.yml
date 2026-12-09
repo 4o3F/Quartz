@@ -1124,6 +1124,42 @@ settings.group.data:
   zh-CN: "数据"
 settings.group.browser:
   zh-CN: "浏览器"
+settings.group.mcp:
+  zh-CN: MCP 服务
+settings.mcp.hint:
+  zh-CN: 允许本地 AI 客户端通过 MCP 协议读取受控的 Quartz 数据
+settings.mcp.enabled.label:
+  zh-CN: 启用 MCP 服务
+settings.mcp.enabled.description:
+  zh-CN: 开启后，外部 MCP 客户端可通过本地进程读取时间数据与自控状态
+settings.mcp.privacy.label:
+  zh-CN: 数据共享范围
+settings.mcp.privacy.description:
+  zh-CN: 控制 MCP 工具可返回的数据粒度
+settings.mcp.privacy.aggregate:
+  zh-CN: 仅聚合数据
+settings.mcp.privacy.detailed:
+  zh-CN: 包含标题与域名
+settings.mcp.privacy.confirm.title:
+  zh-CN: 允许共享窗口标题与域名？
+settings.mcp.privacy.confirm.body:
+  zh-CN: 开启后，MCP 客户端可将你本地的窗口标题、网站域名和文档名发送至外部 AI 模型服务。隐私规则已隐藏的内容不会被共享。
+settings.mcp.privacy.confirm.action:
+  zh-CN: 允许共享
+settings.mcp.config.label:
+  zh-CN: 客户端配置
+settings.mcp.config.description:
+  zh-CN: 复制 JSON 片段到 Claude Desktop 等 MCP 客户端配置文件中
+settings.mcp.config.copy:
+  zh-CN: 复制配置
+settings.mcp.config.copied:
+  zh-CN: 已复制
+settings.mcp.binary_missing:
+  zh-CN: 缺少 quartz-mcp.exe
+settings.mcp.logs.label:
+  zh-CN: 审计日志
+settings.mcp.logs.description:
+  zh-CN: MCP 工具调用记录保存在日志目录，不含窗口标题与域名原文
 settings.group.about:
   zh-CN: "关于"
 settings.action.cancel:

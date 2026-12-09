@@ -41,6 +41,7 @@ pub(crate) struct SettingsScreen {
     pub(super) settings_index_open: bool,
     pub(super) settings_backups_expanded: bool,
     pub(super) settings: SettingsPage,
+    pub(super) mcp_config_copied: bool,
     pub(super) selfreg_settings: SelfregSettingsCard,
     pub(super) selfreg_inputs: SelfregInputs,
     pub(super) settings_selects: SyncedInput<SettingsSelects>,
@@ -108,6 +109,7 @@ impl SettingsScreen {
             settings_index_open: false,
             settings_backups_expanded: true,
             settings: SettingsPage::new(),
+            mcp_config_copied: false,
             selfreg_settings: Default::default(),
             selfreg_inputs: Default::default(),
             settings_selects: Default::default(),
@@ -122,6 +124,7 @@ impl SettingsScreen {
         self.selfreg_settings.conflicted = false;
     }
     pub(in crate::app::shell) fn reset_navigation_state(&mut self) {
+        self.reset_mcp_state();
         self.settings_calendar = None;
         self.settings_index_open = false;
         self.selfreg_settings.capture = None;
@@ -130,6 +133,7 @@ impl SettingsScreen {
         &mut self,
         change: GeneralSettingChange,
     ) -> SettingsEffect {
+        self.mcp_config_copied = false;
         let effect = self.settings.change_general(change);
         self.settings_selects.mark_dirty();
         effect
@@ -139,6 +143,7 @@ impl SettingsScreen {
         &mut self,
         target: TitleRetention,
     ) -> SettingsEffect {
+        self.mcp_config_copied = false;
         let effect = self.settings.select_title_retention(target);
         self.settings_selects.mark_dirty();
         effect
@@ -256,6 +261,7 @@ impl SettingsScreen {
 
     pub(in crate::app::shell) fn deactivate(&mut self, cx: &mut Context<Self>) {
         self.close_source_dialog(cx);
+        self.reset_mcp_state();
     }
 
     pub(in crate::app::shell) fn dismiss_transient(
@@ -263,6 +269,11 @@ impl SettingsScreen {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.settings.mcp_privacy_confirm() == crate::model::McpPrivacyConfirm::Pending {
+            self.cancel_mcp_privacy_state();
+            cx.notify();
+            return true;
+        }
         if self.settings_index_open {
             self.dismiss_index(cx);
             return true;
@@ -399,8 +410,63 @@ impl SettingsScreen {
         cx.notify();
     }
     pub(super) fn prepare_hide(&mut self, cx: &mut Context<Self>) {
+        self.reset_mcp_state();
         self.selfreg_settings.close_dialog();
         self.settings_calendar = None;
         cx.notify();
+    }
+}
+
+impl SettingsScreen {
+    pub(super) fn detect_mcp_binary() -> crate::model::McpBinaryStatus {
+        use crate::model::McpBinaryStatus;
+        let Ok(executable) = std::env::current_exe() else {
+            return McpBinaryStatus::Unknown;
+        };
+        let Some(directory) = executable.parent() else {
+            return McpBinaryStatus::Unknown;
+        };
+        let binary = directory.join("quartz-mcp.exe");
+        let Some(path) = binary.to_str() else {
+            return McpBinaryStatus::Unknown;
+        };
+        if binary.is_file() {
+            McpBinaryStatus::Available(path.to_owned())
+        } else {
+            McpBinaryStatus::Missing(path.to_owned())
+        }
+    }
+
+    pub(super) fn reset_mcp_state(&mut self) {
+        self.cancel_mcp_privacy_state();
+        self.mcp_config_copied = false;
+    }
+
+    pub(super) fn change_mcp_enabled_state(&mut self, enabled: bool) -> SettingsEffect {
+        self.mcp_config_copied = false;
+        let effect = self.settings.change_mcp_enabled(enabled);
+        self.settings_selects.mark_dirty();
+        effect
+    }
+
+    pub(super) fn select_mcp_privacy_state(
+        &mut self,
+        privacy: quartz_types::McpPrivacy,
+    ) -> SettingsEffect {
+        self.mcp_config_copied = false;
+        let effect = self.settings.select_mcp_privacy(privacy);
+        self.settings_selects.mark_dirty();
+        effect
+    }
+
+    pub(super) fn confirm_mcp_privacy_state(&mut self) -> SettingsEffect {
+        let effect = self.settings.confirm_mcp_privacy();
+        self.settings_selects.mark_dirty();
+        effect
+    }
+
+    pub(super) fn cancel_mcp_privacy_state(&mut self) {
+        self.settings.cancel_mcp_privacy();
+        self.settings_selects.mark_dirty();
     }
 }

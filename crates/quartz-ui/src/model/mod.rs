@@ -91,9 +91,10 @@ pub(crate) use segment::{ClassificationSource, Segment, SegmentId};
 pub(crate) use settings::{
     BrowserHostDisplayStatus, BrowserHostsLoadState, CompactNotice, CoreStatusLoadState,
     DataInfoLoadState, DataInfoView, DataOperation, DeleteNotice, DeleteRangeConfirm,
-    GeneralSettingChange, MAX_DELETE_RANGE_DAYS, RetentionConfirm, RowVisibility, SaveActivity,
-    SettingsEffect, SettingsLoadState, SettingsPage, SettingsValues, ValidateDeleteRangeError,
-    browser_host_presentation, max_deletable_date,
+    GeneralSettingChange, MAX_DELETE_RANGE_DAYS, McpBinaryStatus, McpPrivacyConfirm,
+    RetentionConfirm, RowVisibility, SaveActivity, SettingsEffect, SettingsLoadState, SettingsPage,
+    SettingsValues, ValidateDeleteRangeError, browser_host_presentation,
+    build_claude_desktop_config_json, max_deletable_date,
 };
 pub(crate) use state::{AwayLabel, ClockAnomaly, StateBlock, StateKind};
 #[cfg(feature = "preview")]

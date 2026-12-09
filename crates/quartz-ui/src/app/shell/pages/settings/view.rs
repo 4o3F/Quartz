@@ -3,6 +3,7 @@ mod browser_about;
 mod controls;
 mod data;
 mod general;
+mod mcp;
 
 pub(in crate::app::shell) mod selfreg;
 
@@ -81,6 +82,8 @@ pub(in crate::app::shell) struct SettingsSelects {
         Option<Entity<SelectState<Vec<SelectOption<wire::settings::HourCycleSetting>>>>>,
     pub(super) first_weekday:
         Option<Entity<SelectState<Vec<SelectOption<wire::settings::FirstDayOfWeekSetting>>>>>,
+    pub(super) mcp_privacy:
+        Option<Entity<SelectState<Vec<SelectOption<quartz_types::McpPrivacy>>>>>,
     pub(super) retention:
         Option<Entity<SelectState<Vec<SelectOption<wire::settings::TitleRetention>>>>>,
 }
@@ -285,6 +288,8 @@ impl SettingsScreen {
     /// Loads settings, data info, browser host status, and core status whenever the Settings page opens.
     pub(in crate::app::shell) fn activate(&mut self, cx: &mut Context<Self>) {
         self.settings_calendar = None;
+        self.reset_mcp_state();
+        self.settings.set_mcp_binary(Self::detect_mcp_binary());
         self.load_selfreg_settings(cx);
         let settings_effect = self.settings.open();
         let data_effect = self.settings.load_data_info();
@@ -732,6 +737,7 @@ impl SettingsScreen {
             Some(_) => {}
         }
 
+        self.sync_mcp_select(needs_sync, shell_formatter, window, cx);
         self.settings_selects.mark_synced();
     }
 
@@ -766,6 +772,7 @@ impl SettingsScreen {
 
         let data_card = self.render_data_card(ui, cx);
         let browser_card = self.render_browser_card(ui, cx);
+        let mcp_card = self.render_mcp_card(ui, cx);
         let about_card = self.render_about_card(ui, cx);
 
         let mut cards = vec![(Msg::SettingsGroupGeneral, general_card)];
@@ -776,6 +783,7 @@ impl SettingsScreen {
         cards.extend([
             (Msg::SettingsGroupData, data_card),
             (Msg::SettingsGroupBrowser, browser_card),
+            (Msg::SettingsGroupMcp, mcp_card),
             (Msg::SettingsGroupAbout, about_card),
         ]);
         if matches!(self.settings.state(), SettingsLoadState::Failed(_)) {
@@ -791,6 +799,7 @@ impl SettingsScreen {
                 Msg::SelfregGroup,
                 Msg::SettingsGroupData,
                 Msg::SettingsGroupBrowser,
+                Msg::SettingsGroupMcp,
                 Msg::SettingsGroupAbout,
             ]
             .iter()
@@ -885,6 +894,9 @@ impl SettingsScreen {
                             Msg::SelfregGroup => {
                                 Some(shell_formatter.text(Msg::SelfregDescription))
                             }
+                            Msg::SettingsGroupMcp => {
+                                Some(shell_formatter.text(Msg::SettingsMcpHint))
+                            }
                             Msg::SettingsGroupBrowser => {
                                 Some(shell_formatter.text(Msg::SettingsBrowserHint))
                             }
@@ -949,6 +961,10 @@ impl SettingsScreen {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let shell_formatter = self.context.env.read(cx).formatter;
+
+        if self.settings.mcp_privacy_confirm() == crate::model::McpPrivacyConfirm::Pending {
+            return Some(self.render_mcp_privacy_dialog(ui, cx));
+        }
 
         let cancel = ui
             .button(

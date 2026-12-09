@@ -329,7 +329,8 @@ impl crate::app::shell::pages::settings::SettingsScreen {
             SettingsPreviewSection::Selfreg => 2,
             SettingsPreviewSection::Data => 3,
             SettingsPreviewSection::Browser => 4,
-            SettingsPreviewSection::About => 5,
+            SettingsPreviewSection::Mcp => 5,
+            SettingsPreviewSection::About => 6,
         };
         self.settings_scroll_target = match *settings_section {
             SettingsPreviewSection::All | SettingsPreviewSection::Recording => None,
@@ -354,6 +355,62 @@ impl crate::app::shell::pages::settings::SettingsScreen {
         cx: &mut Context<Self>,
     ) {
         self.selfreg_settings = settings;
+        cx.notify();
+    }
+}
+
+impl crate::app::shell::pages::settings::SettingsScreen {
+    pub(in crate::app::shell) fn preview_mcp(
+        &mut self,
+        state: PreviewState,
+        first_day_of_week: wire::state::Weekday,
+        settings_section: &mut SettingsPreviewSection,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::model::{McpBinaryStatus, SettingsEffect};
+        use quartz_types::McpPrivacy;
+
+        self.configure_settings_preview(
+            wire::settings::ResidentEnabled::Disabled,
+            first_day_of_week,
+            wire::settings::AutostartEnabled::Enabled,
+            cx,
+        );
+        let values = *self.settings.values().expect("preview settings loaded");
+        let SettingsEffect::LoadSettings { generation } = self.settings.open() else {
+            unreachable!("opening settings emits LoadSettings");
+        };
+        let missing = state == PreviewState::SettingsMcpMissing;
+        self.settings.apply_loaded(
+            generation,
+            Ok(wire::settings::SettingsResponse {
+                mcp: wire::settings::McpSettings {
+                    enabled: true,
+                    privacy: if missing {
+                        McpPrivacy::Detailed
+                    } else {
+                        McpPrivacy::Aggregate
+                    },
+                },
+                selfreg: None,
+                autostart: values.autostart,
+                title_retention: values.title_retention,
+                ui: values.ui,
+                effective: values.effective,
+            }),
+        );
+        let path = r"C:\Program Files\Quartz\quartz-mcp.exe".to_owned();
+        self.settings.set_mcp_binary(if missing {
+            McpBinaryStatus::Missing(path)
+        } else {
+            McpBinaryStatus::Available(path)
+        });
+        if state == PreviewState::SettingsMcpPrivacyConfirm {
+            let _ = self.settings.select_mcp_privacy(McpPrivacy::Detailed);
+        }
+        self.mcp_config_copied = false;
+        self.settings_selects.mark_dirty();
+        *settings_section = SettingsPreviewSection::Mcp;
         cx.notify();
     }
 }

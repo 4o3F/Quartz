@@ -1124,6 +1124,42 @@ settings.group.data:
   en: "Data"
 settings.group.browser:
   en: "Browsers"
+settings.group.mcp:
+  en: MCP server
+settings.mcp.hint:
+  en: Allow local AI clients to read controlled Quartz data over MCP
+settings.mcp.enabled.label:
+  en: Enable MCP server
+settings.mcp.enabled.description:
+  en: When enabled, external MCP clients can read time data and self-regulation status via a local process
+settings.mcp.privacy.label:
+  en: Data sharing level
+settings.mcp.privacy.description:
+  en: Controls how much detail MCP tools can return
+settings.mcp.privacy.aggregate:
+  en: Aggregated only
+settings.mcp.privacy.detailed:
+  en: Include titles and domains
+settings.mcp.privacy.confirm.title:
+  en: Share window titles and domains?
+settings.mcp.privacy.confirm.body:
+  en: MCP clients may send your local window titles, domains, and document names to external AI model providers. Items hidden by privacy rules are never shared.
+settings.mcp.privacy.confirm.action:
+  en: Allow sharing
+settings.mcp.config.label:
+  en: Client configuration
+settings.mcp.config.description:
+  en: Copy the JSON snippet into the config file of Claude Desktop or another MCP client
+settings.mcp.config.copy:
+  en: Copy config
+settings.mcp.config.copied:
+  en: Copied
+settings.mcp.binary_missing:
+  en: Missing quartz-mcp.exe
+settings.mcp.logs.label:
+  en: Audit logs
+settings.mcp.logs.description:
+  en: MCP tool calls are recorded in the logs directory without raw titles or domains
 settings.group.about:
   en: "About"
 settings.action.cancel:

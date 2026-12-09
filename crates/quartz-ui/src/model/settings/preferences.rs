@@ -2,8 +2,9 @@
 
 use quartz_schema as wire;
 
-use super::{RequestState, SettingsEffect, SettingsGeneration};
+use super::{McpPrivacyConfirm, RequestState, SettingsEffect, SettingsGeneration};
 use crate::{format::Msg, request::LoadDataError};
+use quartz_types::McpPrivacy;
 
 /// A settings failure keeps its technical cause and the message shown beside the control.
 #[derive(Debug)]
@@ -76,6 +77,7 @@ pub(crate) struct SettingsValues {
     pub(crate) title_retention: wire::settings::TitleRetention,
     pub(crate) ui: wire::settings::UiSettings,
     pub(crate) effective: wire::settings::EffectiveUiSettings,
+    pub(crate) mcp: wire::settings::McpSettings,
 }
 
 impl From<wire::settings::SettingsResponse> for SettingsValues {
@@ -85,6 +87,7 @@ impl From<wire::settings::SettingsResponse> for SettingsValues {
             title_retention: response.title_retention,
             ui: response.ui,
             effective: response.effective,
+            mcp: response.mcp,
         }
     }
 }
@@ -216,6 +219,7 @@ pub(crate) enum SaveActivity {
 enum SaveGroup {
     General,
     Recording,
+    Mcp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,6 +239,8 @@ struct SettingsSave {
     general_change: Option<GeneralSettingChange>,
     recording_error: Option<LoadDataError>,
     retention_confirm: RetentionConfirm,
+    mcp_error: Option<LoadDataError>,
+    mcp_privacy_confirm: McpPrivacyConfirm,
 }
 
 #[derive(Debug)]
@@ -264,6 +270,8 @@ impl Preferences {
                 general_change: None,
                 recording_error: None,
                 retention_confirm: RetentionConfirm::None,
+                mcp_error: None,
+                mcp_privacy_confirm: McpPrivacyConfirm::None,
             },
         }
     }
@@ -355,6 +363,8 @@ impl Preferences {
         self.save.general_error = None;
         self.save.recording_error = None;
         self.save.retention_confirm = RetentionConfirm::None;
+        self.save.mcp_error = None;
+        self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
         SettingsEffect::LoadSettings {
             generation: self.settings.generation,
         }
@@ -378,6 +388,7 @@ impl Preferences {
                 self.settings.state = SettingsLoadState::Ready(SettingsValues::from(response));
                 self.save.general_error = None;
                 self.save.recording_error = None;
+                self.save.mcp_error = None;
             }
             Err(error) => {
                 if matches!(self.settings.state, SettingsLoadState::Ready(_)) {
@@ -519,6 +530,7 @@ impl Preferences {
                 match group {
                     SaveGroup::General => self.save.general_error = None,
                     SaveGroup::Recording => self.save.recording_error = None,
+                    SaveGroup::Mcp => self.save.mcp_error = None,
                 }
             }
             Err(error) => {
@@ -526,8 +538,123 @@ impl Preferences {
                 match group {
                     SaveGroup::General => self.save.general_error = Some(error.into()),
                     SaveGroup::Recording => self.save.recording_error = Some(error),
+                    SaveGroup::Mcp => self.save.mcp_error = Some(error),
                 }
             }
+        }
+    }
+}
+
+impl Preferences {
+    pub(super) const fn saving_mcp(&self) -> bool {
+        matches!(
+            self.save.pending,
+            PendingSave::InFlight {
+                group: SaveGroup::Mcp,
+                ..
+            }
+        )
+    }
+
+    pub(super) const fn mcp_error(&self) -> Option<&LoadDataError> {
+        self.save.mcp_error.as_ref()
+    }
+
+    pub(super) const fn mcp_privacy_confirm(&self) -> McpPrivacyConfirm {
+        self.save.mcp_privacy_confirm
+    }
+
+    pub(super) const fn displayed_mcp_privacy(&self) -> Option<McpPrivacy> {
+        match self.save.mcp_privacy_confirm {
+            McpPrivacyConfirm::Pending => Some(McpPrivacy::Detailed),
+            McpPrivacyConfirm::None => match self.values() {
+                Some(values) => Some(values.mcp.privacy),
+                None => None,
+            },
+        }
+    }
+
+    pub(super) fn change_mcp_enabled(&mut self, enabled: bool) -> SettingsEffect {
+        if self.save_activity() == SaveActivity::Saving {
+            return SettingsEffect::None;
+        }
+        self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+        self.begin_mcp_save(wire::settings::McpUpdate {
+            enabled: Some(enabled),
+            privacy: None,
+        })
+    }
+
+    pub(super) fn select_mcp_privacy(&mut self, target: McpPrivacy) -> SettingsEffect {
+        if self.save_activity() == SaveActivity::Saving {
+            return SettingsEffect::None;
+        }
+        let Some(values) = self.values() else {
+            return SettingsEffect::None;
+        };
+        if !values.mcp.enabled {
+            return SettingsEffect::None;
+        }
+        let current = values.mcp.privacy;
+        self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+        if current == target {
+            return SettingsEffect::None;
+        }
+        if target == McpPrivacy::Detailed {
+            self.save.mcp_error = None;
+            self.save.mcp_privacy_confirm = McpPrivacyConfirm::Pending;
+            SettingsEffect::None
+        } else {
+            self.begin_mcp_save(wire::settings::McpUpdate {
+                enabled: None,
+                privacy: Some(target),
+            })
+        }
+    }
+
+    pub(super) fn confirm_mcp_privacy(&mut self) -> SettingsEffect {
+        if self.save_activity() == SaveActivity::Saving
+            || self.save.mcp_privacy_confirm != McpPrivacyConfirm::Pending
+        {
+            return SettingsEffect::None;
+        }
+        self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+        self.begin_mcp_save(wire::settings::McpUpdate {
+            enabled: None,
+            privacy: Some(McpPrivacy::Detailed),
+        })
+    }
+
+    pub(super) fn cancel_mcp_privacy(&mut self) {
+        self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+    }
+
+    fn begin_mcp_save(&mut self, update: wire::settings::McpUpdate) -> SettingsEffect {
+        let SettingsLoadState::Ready(current) = &mut self.settings.state else {
+            return SettingsEffect::None;
+        };
+        let next = wire::settings::McpSettings {
+            enabled: update.enabled.unwrap_or(current.mcp.enabled),
+            privacy: update.privacy.unwrap_or(current.mcp.privacy),
+        };
+        if current.mcp == next {
+            return SettingsEffect::None;
+        }
+        let previous = *current;
+        current.mcp = next;
+        self.save.mcp_error = None;
+        self.save.generation = self.save.generation.next();
+        self.save.pending = PendingSave::InFlight {
+            generation: self.save.generation,
+            previous,
+            group: SaveGroup::Mcp,
+        };
+        SettingsEffect::SaveSettings {
+            request: wire::settings::SettingsSetRequest {
+                mcp: Some(update),
+                ..Default::default()
+            },
+            generation: self.save.generation,
         }
     }
 }

@@ -65,6 +65,9 @@ export const scenarios = [
   "settings-data",
   "settings-delete-confirm",
   "settings-browser",
+  "settings-mcp",
+  "settings-mcp-privacy-confirm",
+  "settings-mcp-missing",
   "settings-about",
 ] as const;
 export const narrowScenarios = [

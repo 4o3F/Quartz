@@ -141,6 +141,9 @@ pub enum PreviewState {
     SettingsDeleteConfirm,
     /// Settings page Browser group showing connected, not-connected, and registration-failed hosts.
     SettingsBrowser,
+    SettingsMcp,
+    SettingsMcpPrivacyConfirm,
+    SettingsMcpMissing,
     /// Settings page About group with versions, core status, and logs directory.
     SettingsAbout,
     /// The shared failure/connecting screen, without a core or pipe.
@@ -405,6 +408,9 @@ impl FromStr for PreviewState {
             "settings-data" => Ok(Self::SettingsData),
             "settings-delete-confirm" => Ok(Self::SettingsDeleteConfirm),
             "settings-browser" => Ok(Self::SettingsBrowser),
+            "settings-mcp" => Ok(Self::SettingsMcp),
+            "settings-mcp-privacy-confirm" => Ok(Self::SettingsMcpPrivacyConfirm),
+            "settings-mcp-missing" => Ok(Self::SettingsMcpMissing),
             "settings-about" => Ok(Self::SettingsAbout),
             "connecting" => Ok(Self::Error(ErrorPreviewState::Connecting)),
             "core-not-running" => Ok(Self::Error(ErrorPreviewState::CoreNotRunning)),
@@ -630,6 +636,9 @@ impl PreviewState {
             | Self::SettingsData
             | Self::SettingsDeleteConfirm
             | Self::SettingsBrowser
+            | Self::SettingsMcp
+            | Self::SettingsMcpPrivacyConfirm
+            | Self::SettingsMcpMissing
             | Self::SettingsAbout => Page::Settings,
             Self::Rules
             | Self::RulesCategories
@@ -690,6 +699,9 @@ impl PreviewState {
             | Self::SettingsData
             | Self::SettingsDeleteConfirm
             | Self::SettingsBrowser
+            | Self::SettingsMcp
+            | Self::SettingsMcpPrivacyConfirm
+            | Self::SettingsMcpMissing
             | Self::SettingsAbout
             | Self::Rules
             | Self::RulesCategories
@@ -740,6 +752,9 @@ impl PreviewState {
             | Self::SettingsData
             | Self::SettingsDeleteConfirm
             | Self::SettingsBrowser
+            | Self::SettingsMcp
+            | Self::SettingsMcpPrivacyConfirm
+            | Self::SettingsMcpMissing
             | Self::SettingsAbout
             | Self::Rules
             | Self::RulesCategories
@@ -1299,6 +1314,17 @@ mod tests {
             (
                 "settings-browser",
                 PreviewState::SettingsBrowser,
+                Page::Settings,
+            ),
+            ("settings-mcp", PreviewState::SettingsMcp, Page::Settings),
+            (
+                "settings-mcp-privacy-confirm",
+                PreviewState::SettingsMcpPrivacyConfirm,
+                Page::Settings,
+            ),
+            (
+                "settings-mcp-missing",
+                PreviewState::SettingsMcpMissing,
                 Page::Settings,
             ),
             (

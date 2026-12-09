@@ -1,5 +1,8 @@
 // Exercise the system, focus, policy and ruling debug render paths without showing a window or taking screenshots.
 const scenarios = [
+  "settings-mcp",
+  "settings-mcp-privacy-confirm",
+  "settings-mcp-missing",
   "connecting",
   "core-starting",
   "core-not-running",

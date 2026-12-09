@@ -128,7 +128,9 @@ impl SettingsScreen {
             && if message == Msg::SettingsTitleRetentionLabel {
                 self.settings.saving_retention()
             } else {
-                !self.settings.saving_retention() && active == Some(message)
+                !self.settings.saving_retention()
+                    && !self.settings.saving_mcp()
+                    && active == Some(message)
             };
         let control = div()
             .flex()

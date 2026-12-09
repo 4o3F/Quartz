@@ -642,3 +642,269 @@ fn browser_hosts_load_handles_failure_stale_generation_and_live_stream_sync() {
         BrowserHostDisplayStatus::NeedsRepair
     );
 }
+
+#[test]
+fn mcp_toggle_is_optimistic_and_failure_restores_hidden_subrows() {
+    let mut page = ready_page();
+    assert_eq!(
+        page.values().expect("loaded").mcp_subrows_visibility(),
+        RowVisibility::Hidden
+    );
+    let SettingsEffect::SaveSettings {
+        request,
+        generation,
+    } = page.change_mcp_enabled(true)
+    else {
+        panic!("enabling MCP saves settings");
+    };
+    assert_eq!(
+        request,
+        wire::settings::SettingsSetRequest {
+            mcp: Some(wire::settings::McpUpdate {
+                enabled: Some(true),
+                privacy: None
+            }),
+            ..Default::default()
+        }
+    );
+    assert_eq!(
+        page.values().expect("optimistic").mcp_subrows_visibility(),
+        RowVisibility::Visible
+    );
+    assert!(page.saving_mcp());
+    page.apply_saved(
+        generation.next(),
+        Err(LoadDataError::from(RequestCoreError::Disconnected)),
+    );
+    assert!(page.saving_mcp());
+    assert!(page.mcp_error().is_none());
+    page.apply_saved(
+        generation,
+        Err(LoadDataError::from(RequestCoreError::Disconnected)),
+    );
+    assert_eq!(page.save_activity(), SaveActivity::Idle);
+    assert_eq!(
+        page.values().expect("rolled back").mcp_subrows_visibility(),
+        RowVisibility::Hidden
+    );
+    assert!(page.mcp_error().is_some());
+}
+
+fn mcp_ready_page(privacy: quartz_types::McpPrivacy) -> SettingsPage {
+    let mut page = SettingsPage::new();
+    let SettingsEffect::LoadSettings { generation } = page.open() else {
+        panic!("opening loads settings");
+    };
+    let mut response = sample_response(
+        wire::settings::ResidentEnabled::Enabled,
+        wire::settings::PrewarmEnabled::Enabled,
+        wire::settings::PrewarmOnBattery::Blocked,
+    );
+    response.mcp = wire::settings::McpSettings {
+        enabled: true,
+        privacy,
+    };
+    page.apply_loaded(generation, Ok(response));
+    page
+}
+
+#[test]
+fn mcp_privacy_upgrade_requires_confirmation_and_cancel_restores_selection() {
+    use quartz_types::McpPrivacy;
+    let mut page = mcp_ready_page(McpPrivacy::Aggregate);
+    assert_eq!(
+        page.select_mcp_privacy(McpPrivacy::Detailed),
+        SettingsEffect::None
+    );
+    assert_eq!(page.mcp_privacy_confirm(), McpPrivacyConfirm::Pending);
+    assert_eq!(page.displayed_mcp_privacy(), Some(McpPrivacy::Detailed));
+    assert_eq!(
+        page.values().expect("saved value").mcp.privacy,
+        McpPrivacy::Aggregate
+    );
+    assert_eq!(page.save_activity(), SaveActivity::Idle);
+    page.cancel_mcp_privacy();
+    assert_eq!(page.mcp_privacy_confirm(), McpPrivacyConfirm::None);
+    assert_eq!(page.displayed_mcp_privacy(), Some(McpPrivacy::Aggregate));
+    assert_eq!(page.confirm_mcp_privacy(), SettingsEffect::None);
+    assert_eq!(
+        page.select_mcp_privacy(McpPrivacy::Detailed),
+        SettingsEffect::None
+    );
+    let SettingsEffect::SaveSettings {
+        request,
+        generation,
+    } = page.confirm_mcp_privacy()
+    else {
+        panic!("confirmation saves privacy");
+    };
+    assert_eq!(
+        request,
+        wire::settings::SettingsSetRequest {
+            mcp: Some(wire::settings::McpUpdate {
+                enabled: None,
+                privacy: Some(McpPrivacy::Detailed)
+            }),
+            ..Default::default()
+        }
+    );
+    assert_eq!(page.mcp_privacy_confirm(), McpPrivacyConfirm::None);
+    assert_eq!(page.displayed_mcp_privacy(), Some(McpPrivacy::Detailed));
+    page.apply_saved(
+        generation,
+        Err(LoadDataError::from(RequestCoreError::Disconnected)),
+    );
+    assert_eq!(page.displayed_mcp_privacy(), Some(McpPrivacy::Aggregate));
+    assert!(page.mcp_error().is_some());
+}
+
+#[test]
+fn mcp_privacy_downgrade_saves_directly_and_accepts_committed_values() {
+    use quartz_types::McpPrivacy;
+    let mut page = mcp_ready_page(McpPrivacy::Detailed);
+    let SettingsEffect::SaveSettings {
+        request,
+        generation,
+    } = page.select_mcp_privacy(McpPrivacy::Aggregate)
+    else {
+        panic!("downgrade saves directly");
+    };
+    assert_eq!(
+        request,
+        wire::settings::SettingsSetRequest {
+            mcp: Some(wire::settings::McpUpdate {
+                enabled: None,
+                privacy: Some(McpPrivacy::Aggregate)
+            }),
+            ..Default::default()
+        }
+    );
+    assert_eq!(page.mcp_privacy_confirm(), McpPrivacyConfirm::None);
+    assert_eq!(page.displayed_mcp_privacy(), Some(McpPrivacy::Aggregate));
+    let mut response = sample_response(
+        wire::settings::ResidentEnabled::Enabled,
+        wire::settings::PrewarmEnabled::Enabled,
+        wire::settings::PrewarmOnBattery::Blocked,
+    );
+    response.mcp.enabled = true;
+    page.apply_saved(generation, Ok(response));
+    assert_eq!(page.save_activity(), SaveActivity::Idle);
+    assert!(page.mcp_error().is_none());
+    assert_eq!(page.displayed_mcp_privacy(), Some(McpPrivacy::Aggregate));
+    assert_eq!(
+        page.select_mcp_privacy(McpPrivacy::Aggregate),
+        SettingsEffect::None
+    );
+}
+
+#[test]
+fn mcp_general_and_recording_share_the_settings_save_lock() {
+    use quartz_types::McpPrivacy;
+    for recording in [false, true] {
+        let mut page = mcp_ready_page(McpPrivacy::Aggregate);
+        let effect = if recording {
+            let _ = page.select_title_retention(wire::settings::TitleRetention::Days30);
+            page.confirm_title_retention()
+        } else {
+            page.change_general(GeneralSettingChange::Autostart(
+                wire::settings::AutostartEnabled::Enabled,
+            ))
+        };
+        let SettingsEffect::SaveSettings { generation, .. } = effect else {
+            panic!("other group starts saving");
+        };
+        assert_eq!(page.change_mcp_enabled(false), SettingsEffect::None);
+        assert_eq!(
+            page.select_mcp_privacy(McpPrivacy::Detailed),
+            SettingsEffect::None
+        );
+        assert_eq!(page.mcp_privacy_confirm(), McpPrivacyConfirm::None);
+        assert!(page.values().expect("MCP unchanged").mcp.enabled);
+        page.apply_saved(
+            generation,
+            Err(LoadDataError::from(RequestCoreError::Disconnected)),
+        );
+        assert_eq!(
+            page.values().expect("snapshot restored").autostart,
+            wire::settings::AutostartEnabled::Disabled
+        );
+        assert_eq!(
+            page.values().expect("snapshot restored").title_retention,
+            wire::settings::TitleRetention::Forever
+        );
+        assert!(page.values().expect("snapshot restored").mcp.enabled);
+    }
+    let mut page = mcp_ready_page(McpPrivacy::Aggregate);
+    let SettingsEffect::SaveSettings { .. } = page.change_mcp_enabled(false) else {
+        panic!("MCP starts saving");
+    };
+    assert_eq!(
+        page.change_general(GeneralSettingChange::Autostart(
+            wire::settings::AutostartEnabled::Enabled
+        )),
+        SettingsEffect::None
+    );
+    assert_eq!(
+        page.select_title_retention(wire::settings::TitleRetention::Days30),
+        SettingsEffect::None
+    );
+    assert_eq!(page.change_mcp_enabled(true), SettingsEffect::None);
+}
+
+#[test]
+fn mcp_config_json_preserves_windows_paths_and_escapes_user_text() {
+    for path in [
+        r"C:\Program Files\Quartz\quartz-mcp.exe",
+        "C:\\用户\\\"Quartz\"\\quartz-mcp.exe\n",
+    ] {
+        let json = build_claude_desktop_config_json(path);
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid config JSON");
+        assert_eq!(
+            parsed,
+            serde_json::json!({ "mcpServers": { "quartz": { "command": path } } })
+        );
+    }
+    let status = McpBinaryStatus::Available("private-user-path".into());
+    assert!(!format!("{status:?}").contains("private-user-path"));
+}
+
+#[test]
+fn mcp_retry_ignores_the_previous_save_reply() {
+    let mut page = ready_page();
+    let SettingsEffect::SaveSettings {
+        generation: previous,
+        ..
+    } = page.change_mcp_enabled(true)
+    else {
+        panic!("first enable saves settings");
+    };
+    page.apply_saved(
+        previous,
+        Err(LoadDataError::from(RequestCoreError::Disconnected)),
+    );
+    let SettingsEffect::SaveSettings {
+        generation: active, ..
+    } = page.change_mcp_enabled(true)
+    else {
+        panic!("retry saves settings");
+    };
+    assert!(page.mcp_error().is_none());
+    let mut committed = sample_response(
+        wire::settings::ResidentEnabled::Enabled,
+        wire::settings::PrewarmEnabled::Enabled,
+        wire::settings::PrewarmOnBattery::Blocked,
+    );
+    page.apply_saved(previous, Ok(committed.clone()));
+    assert!(page.saving_mcp());
+    assert!(
+        page.values()
+            .expect("optimistic value retained")
+            .mcp
+            .enabled
+    );
+    committed.mcp.enabled = true;
+    page.apply_saved(active, Ok(committed));
+    assert_eq!(page.save_activity(), SaveActivity::Idle);
+    assert!(page.values().expect("committed value").mcp.enabled);
+    assert!(page.mcp_error().is_none());
+}
