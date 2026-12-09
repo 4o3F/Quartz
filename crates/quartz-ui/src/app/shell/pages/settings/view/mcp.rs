@@ -68,7 +68,7 @@ impl SettingsScreen {
                 ToggleOptions {
                     on: enabled,
                     label: Some(&label),
-                    busy: self.settings.saving_mcp(),
+                    busy: self.settings.saving_mcp_enabled(),
                     state: if saving {
                         ControlState::Disabled
                     } else {
@@ -144,12 +144,15 @@ impl SettingsScreen {
                 .flex_wrap()
                 .items_center()
                 .gap(ui.metrics.space.s)
-                .when(!available, |body| {
-                    body.child(ui.chip(
-                        ChipTone::Critical,
-                        formatter.text(Msg::SettingsMcpBinaryMissing),
-                    ))
-                })
+                .when(
+                    matches!(self.settings.mcp_binary(), McpBinaryStatus::Missing(_)),
+                    |body| {
+                        body.child(ui.chip(
+                            ChipTone::Critical,
+                            formatter.text(Msg::SettingsMcpBinaryMissing),
+                        ))
+                    },
+                )
                 .child(copy)
                 .into_any_element();
             let logs = ui

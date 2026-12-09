@@ -1139,11 +1139,11 @@ settings.mcp.privacy.description:
 settings.mcp.privacy.aggregate:
   en: Aggregated only
 settings.mcp.privacy.detailed:
-  en: Include titles and domains
+  en: Include details and rule text
 settings.mcp.privacy.confirm.title:
   en: Share window titles and domains?
 settings.mcp.privacy.confirm.body:
-  en: MCP clients may send your local window titles, domains, and document names to external AI model providers. Items hidden by privacy rules are never shared.
+  en: MCP clients may send your local window titles, website domains, document and project names, custom category names, free text such as focus and policy names and descriptions, and rule text to external AI model services. Content hidden or downgraded by collection privacy rules is not shared.
 settings.mcp.privacy.confirm.action:
   en: Allow sharing
 settings.mcp.config.label:

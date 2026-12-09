@@ -219,7 +219,8 @@ pub(crate) enum SaveActivity {
 enum SaveGroup {
     General,
     Recording,
-    Mcp,
+    McpEnabled,
+    McpPrivacy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -389,6 +390,7 @@ impl Preferences {
                 self.save.general_error = None;
                 self.save.recording_error = None;
                 self.save.mcp_error = None;
+                self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
             }
             Err(error) => {
                 if matches!(self.settings.state, SettingsLoadState::Ready(_)) {
@@ -530,7 +532,7 @@ impl Preferences {
                 match group {
                     SaveGroup::General => self.save.general_error = None,
                     SaveGroup::Recording => self.save.recording_error = None,
-                    SaveGroup::Mcp => self.save.mcp_error = None,
+                    SaveGroup::McpEnabled | SaveGroup::McpPrivacy => self.save.mcp_error = None,
                 }
             }
             Err(error) => {
@@ -538,7 +540,9 @@ impl Preferences {
                 match group {
                     SaveGroup::General => self.save.general_error = Some(error.into()),
                     SaveGroup::Recording => self.save.recording_error = Some(error),
-                    SaveGroup::Mcp => self.save.mcp_error = Some(error),
+                    SaveGroup::McpEnabled | SaveGroup::McpPrivacy => {
+                        self.save.mcp_error = Some(error);
+                    }
                 }
             }
         }
@@ -550,7 +554,27 @@ impl Preferences {
         matches!(
             self.save.pending,
             PendingSave::InFlight {
-                group: SaveGroup::Mcp,
+                group: SaveGroup::McpEnabled | SaveGroup::McpPrivacy,
+                ..
+            }
+        )
+    }
+
+    pub(super) const fn saving_mcp_enabled(&self) -> bool {
+        matches!(
+            self.save.pending,
+            PendingSave::InFlight {
+                group: SaveGroup::McpEnabled,
+                ..
+            }
+        )
+    }
+
+    pub(super) const fn saving_mcp_privacy(&self) -> bool {
+        matches!(
+            self.save.pending,
+            PendingSave::InFlight {
+                group: SaveGroup::McpPrivacy,
                 ..
             }
         )
@@ -613,6 +637,10 @@ impl Preferences {
     }
 
     pub(super) fn confirm_mcp_privacy(&mut self) -> SettingsEffect {
+        if !self.values().is_some_and(|values| values.mcp.enabled) {
+            self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+            return SettingsEffect::None;
+        }
         if self.save_activity() == SaveActivity::Saving
             || self.save.mcp_privacy_confirm != McpPrivacyConfirm::Pending
         {
@@ -647,7 +675,11 @@ impl Preferences {
         self.save.pending = PendingSave::InFlight {
             generation: self.save.generation,
             previous,
-            group: SaveGroup::Mcp,
+            group: if update.enabled.is_some() {
+                SaveGroup::McpEnabled
+            } else {
+                SaveGroup::McpPrivacy
+            },
         };
         SettingsEffect::SaveSettings {
             request: wire::settings::SettingsSetRequest {
@@ -655,6 +687,28 @@ impl Preferences {
                 ..Default::default()
             },
             generation: self.save.generation,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::request::RequestCoreError;
+
+    #[test]
+    fn mcp_privacy_confirmation_without_loaded_values_clears_pending() {
+        for state in [
+            SettingsLoadState::Loading,
+            SettingsLoadState::Failed(LoadDataError::from(RequestCoreError::Disconnected)),
+        ] {
+            let mut preferences = Preferences::new();
+            preferences.settings.state = state;
+            preferences.save.mcp_privacy_confirm = McpPrivacyConfirm::Pending;
+
+            assert_eq!(preferences.confirm_mcp_privacy(), SettingsEffect::None);
+            assert_eq!(preferences.mcp_privacy_confirm(), McpPrivacyConfirm::None);
+            assert_eq!(preferences.save_activity(), SaveActivity::Idle);
         }
     }
 }

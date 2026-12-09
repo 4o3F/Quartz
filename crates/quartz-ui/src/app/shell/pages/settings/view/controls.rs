@@ -127,6 +127,8 @@ impl SettingsScreen {
         let saving = self.settings.save_activity() == SaveActivity::Saving
             && if message == Msg::SettingsTitleRetentionLabel {
                 self.settings.saving_retention()
+            } else if message == Msg::SettingsMcpPrivacyLabel {
+                self.settings.saving_mcp_privacy()
             } else {
                 !self.settings.saving_retention()
                     && !self.settings.saving_mcp()

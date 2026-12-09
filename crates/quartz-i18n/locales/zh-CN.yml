@@ -1139,11 +1139,11 @@ settings.mcp.privacy.description:
 settings.mcp.privacy.aggregate:
   zh-CN: 仅聚合数据
 settings.mcp.privacy.detailed:
-  zh-CN: 包含标题与域名
+  zh-CN: 包含明细与规则正文
 settings.mcp.privacy.confirm.title:
   zh-CN: 允许共享窗口标题与域名？
 settings.mcp.privacy.confirm.body:
-  zh-CN: 开启后，MCP 客户端可将你本地的窗口标题、网站域名和文档名发送至外部 AI 模型服务。隐私规则已隐藏的内容不会被共享。
+  zh-CN: 开启后，MCP 客户端可将你本地的窗口标题、网站域名、文档和项目名、自定义分类名、专注与国策的名称和说明等自由文本，以及规则正文发送至外部 AI 模型服务。采集隐私规则已隐藏或降级的内容不会共享。
 settings.mcp.privacy.confirm.action:
   zh-CN: 允许共享
 settings.mcp.config.label:

@@ -55,6 +55,14 @@ impl SettingsPage {
         self.preferences.saving_mcp()
     }
 
+    pub(crate) const fn saving_mcp_enabled(&self) -> bool {
+        self.preferences.saving_mcp_enabled()
+    }
+
+    pub(crate) const fn saving_mcp_privacy(&self) -> bool {
+        self.preferences.saving_mcp_privacy()
+    }
+
     pub(crate) const fn mcp_error(&self) -> Option<&LoadDataError> {
         self.preferences.mcp_error()
     }
