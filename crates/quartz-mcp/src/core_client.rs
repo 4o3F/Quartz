@@ -179,6 +179,15 @@ impl Worker {
                 self.disconnect();
                 return Self::failure(error);
             }
+            if attempt == 0
+                && self
+                    .connection
+                    .as_ref()
+                    .is_some_and(|connection| call.check_privacy(connection.privacy).is_err())
+            {
+                self.disconnect();
+                continue;
+            }
             match self.request(call).await {
                 Ok(result) => return Ok(result),
                 Err(Failure::Arguments(error)) => return Err(error),
@@ -230,17 +239,29 @@ impl Worker {
                 .await?;
             let day: QueryDayResponse =
                 serde_json::from_value(day).map_err(|_| Failure::Request)?;
-            let range = day.reference_range.ok_or(Failure::Request)?;
+            let first = day.hours.first().ok_or(Failure::Request)?;
+            let last = day.hours.last().ok_or(Failure::Request)?;
+            if day
+                .hours
+                .iter()
+                .any(|hour| hour.start_utc_ms >= hour.end_utc_ms)
+                || day
+                    .hours
+                    .windows(2)
+                    .any(|pair| pair[0].end_utc_ms != pair[1].start_utc_ms)
+            {
+                return Err(Failure::Request);
+            }
             body["logical_day"] = json!({
                 "date":date,
-                "start_utc_ms":range.start_utc_ms,
-                "end_utc_ms":range.end_utc_ms,
+                "start_utc_ms":first.start_utc_ms,
+                "end_utc_ms":last.end_utc_ms,
             });
         }
         let value = connection.transport.request(call.op, &body).await?;
-        output::project(call, value, privacy, &mut self.handles)
+        output::project(call, value, privacy)
             .map_err(Failure::Arguments)?
-            .finish(privacy, call.budget)
+            .finish(privacy, call.budget, &mut self.handles)
             .map_err(Failure::Arguments)
     }
 }
@@ -359,6 +380,90 @@ mod tests {
         );
     }
     #[tokio::test(flavor = "current_thread")]
+    async fn detailed_call_refreshes_cached_aggregate_privacy() {
+        let (first, _first_peer) = memory(McpPrivacy::Aggregate);
+        let (second, mut peer) = memory(McpPrivacy::Detailed);
+        let mut worker = Worker {
+            connection: Some(first),
+            pending_connections: VecDeque::from([Ok(second)]),
+            ..Worker::default()
+        };
+        let peer_task = tokio::spawn(async move {
+            let request = receive(&mut peer).await;
+            assert_eq!(request.op, Op::RulesTextExport);
+            respond(
+                &mut peer,
+                request.id,
+                ResponseOutcome::Ok {
+                    body: json!({"text":"rule text","versions":"test"}),
+                },
+            )
+            .await;
+        });
+        let call = tools::parse("get_rule_set", json!({"key":"user.rules","format":"text"}))
+            .expect("args");
+        let result = worker.execute(&call).await.expect("refreshed privacy");
+        assert_eq!(
+            result.structured_content.expect("data")["privacy"],
+            json!("detailed")
+        );
+        assert!(worker.pending_connections.is_empty());
+        peer_task.await.expect("peer task");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn detailed_call_refreshes_privacy_at_most_once() {
+        let (first, _first_peer) = memory(McpPrivacy::Aggregate);
+        let (second, _second_peer) = memory(McpPrivacy::Aggregate);
+        let (third, _third_peer) = memory(McpPrivacy::Detailed);
+        let mut worker = Worker {
+            connection: Some(first),
+            pending_connections: VecDeque::from([Ok(second), Ok(third)]),
+            ..Worker::default()
+        };
+        let call = tools::parse("get_rule_set", json!({"key":"user.rules","format":"text"}))
+            .expect("args");
+        assert!(worker.execute(&call).await.is_err());
+        assert_eq!(worker.pending_connections.len(), 1);
+        assert_eq!(
+            worker.connection.as_ref().expect("connection").privacy,
+            McpPrivacy::Aggregate
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn privacy_refresh_does_not_retry_a_second_forbidden() {
+        let (first, _first_peer) = memory(McpPrivacy::Aggregate);
+        let (second, mut peer) = memory(McpPrivacy::Detailed);
+        let (third, _third_peer) = memory(McpPrivacy::Detailed);
+        let mut worker = Worker {
+            connection: Some(first),
+            pending_connections: VecDeque::from([Ok(second), Ok(third)]),
+            ..Worker::default()
+        };
+        let peer_task = tokio::spawn(async move {
+            let request = receive(&mut peer).await;
+            respond(
+                &mut peer,
+                request.id,
+                ResponseOutcome::Err {
+                    error: ProtocolError::new(ErrorKind::Forbidden),
+                },
+            )
+            .await;
+        });
+        let call = tools::parse("get_rule_set", json!({"key":"user.rules","format":"text"}))
+            .expect("args");
+        assert_eq!(
+            worker.execute(&call).await.expect("tool error").is_error,
+            Some(true)
+        );
+        assert_eq!(worker.pending_connections.len(), 1);
+        assert!(worker.connection.is_none());
+        peer_task.await.expect("peer task");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
     async fn queue_overflow_returns_busy() {
         let (tx, _rx) = mpsc::channel(QUEUE_CAPACITY);
         let client = CoreClient { tx };
@@ -420,40 +525,98 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn selfreg_uses_core_logical_day_boundaries() {
-        let (connection, mut peer) = memory(McpPrivacy::Aggregate);
-        let mut worker = Worker {
-            connection: Some(connection),
-            ..Worker::default()
-        };
-        let peer_task = tokio::spawn(async move {
-            let request = receive(&mut peer).await;
-            assert_eq!(request.op, Op::QueryDay);
-            assert_eq!(request.body, json!({"local_date":"2026-03-08"}));
-            respond(&mut peer,request.id,ResponseOutcome::Ok {body:json!({
-                "reference_range":{"start_utc_ms":1000,"end_utc_ms":82801000},
-                "metrics":{"active_ms":0,"focus_ratio":0.0,"distract_ratio":0.0,"unclassified_ms":0,"longest_focus_ms":0,"switches_per_hour":0.0},
-                "hours":[],
-                "applications":[],
-                "versions":"test",
-            })}).await;
-            let request = receive(&mut peer).await;
-            assert_eq!(request.op, Op::PolicyReview);
-            assert_eq!(
-                request.body,
-                json!({"logical_day":{"date":"2026-03-08","start_utc_ms":1000,"end_utc_ms":82801000}})
-            );
-            respond(&mut peer,request.id,ResponseOutcome::Ok {body:json!({
-                "logical_day":{"date":"2026-03-08","start_utc_ms":1000,"end_utc_ms":82801000},
-                "policies":[],
-                "version":1,
-                "history_complete":true,
-            })}).await;
-        });
-        let result = worker
-            .execute(&tools::parse("policy_review", json!({"date":"2026-03-08"})).expect("args"))
-            .await
-            .expect("review");
-        assert_eq!(result.is_error, Some(false));
-        peer_task.await.expect("peer task");
+        let cases = [
+            (
+                "2026-01-01",
+                "2026-01-01T08:00:00Z",
+                "2025-12-26T08:00:00Z",
+                24,
+            ),
+            (
+                "2026-03-08",
+                "2026-03-08T08:00:00Z",
+                "2026-03-02T08:00:00Z",
+                23,
+            ),
+            (
+                "2026-11-01",
+                "2026-11-01T07:00:00Z",
+                "2026-10-26T07:00:00Z",
+                25,
+            ),
+            (
+                "2026-03-08",
+                "2026-03-08T08:30:00Z",
+                "2026-03-02T08:30:00Z",
+                23,
+            ),
+            (
+                "2026-11-01",
+                "2026-11-01T07:30:00Z",
+                "2026-10-26T07:30:00Z",
+                25,
+            ),
+        ];
+        for (date, start, reference_start, hour_count) in cases {
+            let start = start
+                .parse::<jiff::Timestamp>()
+                .expect("start")
+                .as_millisecond();
+            let reference_start = reference_start
+                .parse::<jiff::Timestamp>()
+                .expect("reference start")
+                .as_millisecond();
+            let end = start + hour_count * 3_600_000;
+            let logical_day = json!({"date":date,"start_utc_ms":start,"end_utc_ms":end});
+            let zone = jiff::tz::TimeZone::get("America/Los_Angeles").expect("zone");
+            let hours: Vec<Value> = (0..hour_count).map(|i| {
+                let at = start + i * 3_600_000;
+                json!({
+                    "start_utc_ms":at,
+                    "end_utc_ms":at + 3_600_000,
+                    "local_start":jiff::Timestamp::from_millisecond(at).expect("hour").to_zoned_datetime(zone.clone()).to_string(),
+                    "categories":[{"category":{"kind":"unclassified"},"duration_ms":0}],
+                })
+            }).collect();
+            let (connection, mut peer) = memory(McpPrivacy::Aggregate);
+            let mut worker = Worker {
+                connection: Some(connection),
+                ..Worker::default()
+            };
+            let peer_task = tokio::spawn(async move {
+                let request = receive(&mut peer).await;
+                assert_eq!(request.op, Op::QueryDay);
+                assert_eq!(request.body, json!({"local_date":date}));
+                respond(&mut peer,request.id,ResponseOutcome::Ok {body:json!({
+                    "reference_range":{"start_utc_ms":reference_start,"end_utc_ms":end},
+                    "metrics":{"active_ms":0,"focus_ratio":0.0,"distract_ratio":0.0,"unclassified_ms":0,"longest_focus_ms":0,"switches_per_hour":0.0},
+                    "hours":hours,
+                    "applications":[],
+                    "versions":"test",
+                })}).await;
+                let request = receive(&mut peer).await;
+                assert_eq!(request.op, Op::PolicyReview);
+                assert_eq!(request.body, json!({"logical_day":logical_day}));
+                respond(
+                    &mut peer,
+                    request.id,
+                    ResponseOutcome::Ok {
+                        body: json!({
+                            "logical_day":logical_day,
+                            "policies":[],
+                            "version":1,
+                            "history_complete":true,
+                        }),
+                    },
+                )
+                .await;
+            });
+            let result = worker
+                .execute(&tools::parse("policy_review", json!({"date":date})).expect("args"))
+                .await
+                .expect("review");
+            assert_eq!(result.is_error, Some(false));
+            peer_task.await.expect("peer task");
+        }
     }
 }

@@ -30,6 +30,9 @@ use serde_json::{Value, json};
 
 use crate::tools::{ToolCall, invalid};
 
+const HANDLE_CAPACITY: usize = 128;
+const HANDLE_PLACEHOLDER: &str = "doc-18446744073709551615";
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum OutputKind {
     Status,
@@ -76,14 +79,18 @@ impl Handles {
     fn insert(&mut self, reference: &DocumentRef, range: Option<ReferenceRange>) -> Option<String> {
         let range = range?;
         self.expire();
-        if let Some(h) = self
+        if let Some(index) = self
             .documents
             .iter()
-            .find(|h| h.reference == *reference && h.range == range)
+            .position(|h| h.reference == *reference && h.range == range)
         {
-            return Some(h.id.clone());
+            let mut handle = self.documents.remove(index)?;
+            handle.created = Instant::now();
+            let id = handle.id.clone();
+            self.documents.push_back(handle);
+            return Some(id);
         }
-        if self.documents.len() == 128 {
+        if self.documents.len() == HANDLE_CAPACITY {
             self.documents.pop_front();
         }
         self.next = self.next.checked_add(1)?;
@@ -120,6 +127,13 @@ struct ResultBody<'a> {
 struct Row {
     value: Value,
     cursor: Option<Value>,
+    document: Option<PendingDocument>,
+}
+#[derive(Debug)]
+struct PendingDocument {
+    reference: DocumentRef,
+    range: ReferenceRange,
+    nested: bool,
 }
 #[derive(Debug)]
 pub(crate) struct Projection {
@@ -147,12 +161,46 @@ impl Projection {
         self.rows.push(Row {
             value,
             cursor: None,
+            document: None,
         });
+    }
+    fn document_row(
+        &mut self,
+        mut value: Value,
+        reference: &DocumentRef,
+        range: Option<ReferenceRange>,
+        nested: bool,
+    ) {
+        let document = range.map(|range| {
+            if nested {
+                value["entity"]["document_id"] = json!(HANDLE_PLACEHOLDER);
+            } else {
+                value["document_id"] = json!(HANDLE_PLACEHOLDER);
+            }
+            PendingDocument {
+                reference: reference.clone(),
+                range,
+                nested,
+            }
+        });
+        self.rows.push(Row {
+            value,
+            cursor: None,
+            document,
+        });
+    }
+    fn work_row(&mut self, value: Value, entity: &WorkEntity, range: Option<ReferenceRange>) {
+        if let WorkEntity::Document { document_ref, .. } = entity {
+            self.document_row(value, document_ref, range, true);
+        } else {
+            self.row(value);
+        }
     }
     fn page_row(&mut self, value: Value, cursor: Value) {
         self.rows.push(Row {
             value,
             cursor: Some(cursor),
+            document: None,
         });
     }
     fn cap(&mut self, limit: usize) {
@@ -172,42 +220,107 @@ impl Projection {
         mut self,
         privacy: McpPrivacy,
         budget: usize,
+        handles: &mut Handles,
     ) -> Result<CallToolResult, ErrorData> {
-        loop {
-            let body = ResultBody {
-                privacy,
-                truncated: self.truncated,
-                returned_count: self.rows.len(),
-                next_after: self.next.as_ref(),
-                summary: &self.summary,
-                items: self.rows.iter().map(|r| &r.value).collect(),
-            };
-            let result = CallToolResult::structured(json!(body));
-            let size = serde_json::to_vec(&result)
-                .map_err(|_| invalid("结果编码失败"))?
-                .len();
-            if size <= budget {
-                return Ok(result);
+        let mut documents = 0;
+        let limit = self
+            .rows
+            .iter()
+            .position(|row| {
+                documents += usize::from(row.document.is_some());
+                documents > HANDLE_CAPACITY
+            })
+            .unwrap_or(self.rows.len());
+        self.cap(limit);
+        let summary_bytes = wire_value_size(&self.summary)? - wire_value_size(&Value::Null)?;
+        let mut items_bytes = 0;
+        let mut retained = None;
+        for count in 0..=self.rows.len() {
+            if count > 0 {
+                items_bytes += wire_value_size(&self.rows[count - 1].value)?;
+                if count > 1 {
+                    items_bytes += 2;
+                }
             }
-            if self.indivisible || self.rows.is_empty() {
-                return Err(invalid(
-                    "完整结果超过 byte_budget，请提高预算或缩小查询范围",
-                ));
+            if (self.indivisible && count < self.rows.len())
+                || (self.paginated && count == 0 && !self.rows.is_empty())
+            {
+                continue;
             }
-            self.rows.pop();
-            self.truncated = true;
-            if self.paginated {
-                self.next = self
-                    .rows
+            let next = if self.paginated && count < self.rows.len() {
+                self.rows[..count]
                     .last()
-                    .and_then(|r| r.cursor.clone())
-                    .or_else(|| self.after.clone());
-                if self.rows.is_empty() {
-                    return Err(invalid("一条分页记录已超过 byte_budget，请提高预算"));
+                    .and_then(|row| row.cursor.as_ref())
+                    .or(self.after.as_ref())
+            } else {
+                self.next.as_ref()
+            };
+            let metadata = CallToolResult::structured(json!(ResultBody {
+                privacy,
+                truncated: self.truncated || count < self.rows.len(),
+                returned_count: count,
+                next_after: next,
+                summary: &Value::Null,
+                items: vec![],
+            }));
+            let size = serde_json::to_vec(&metadata)
+                .map_err(|_| invalid("结果编码失败"))?
+                .len()
+                + summary_bytes
+                + items_bytes;
+            if size <= budget {
+                retained = Some(count);
+            }
+        }
+        let retained = retained.ok_or_else(|| {
+            if self.paginated && !self.rows.is_empty() {
+                invalid("一条分页记录已超过 byte_budget，请提高预算")
+            } else {
+                invalid("完整结果超过 byte_budget，请提高预算或缩小查询范围")
+            }
+        })?;
+        self.cap(retained);
+        for row in &mut self.rows {
+            if let Some(document) = &row.document {
+                let id = handles
+                    .insert(&document.reference, Some(document.range))
+                    .ok_or_else(|| invalid("文档句柄签发失败"))?;
+                if document.nested {
+                    row.value["entity"]["document_id"] = json!(id);
+                } else {
+                    row.value["document_id"] = json!(id);
                 }
             }
         }
+        let body = ResultBody {
+            privacy,
+            truncated: self.truncated,
+            returned_count: self.rows.len(),
+            next_after: self.next.as_ref(),
+            summary: &self.summary,
+            items: self.rows.iter().map(|r| &r.value).collect(),
+        };
+        let result = CallToolResult::structured(json!(body));
+        if serde_json::to_vec(&result)
+            .map_err(|_| invalid("结果编码失败"))?
+            .len()
+            > budget
+        {
+            return Err(invalid(
+                "完整结果超过 byte_budget，请提高预算或缩小查询范围",
+            ));
+        }
+        Ok(result)
     }
+}
+
+fn wire_value_size(value: &Value) -> Result<usize, ErrorData> {
+    let encoded = serde_json::to_string(value).map_err(|_| invalid("结果编码失败"))?;
+    Ok(encoded.len() * 2
+        + encoded
+            .bytes()
+            .filter(|&byte| matches!(byte, b'"' | b'\\'))
+            .count())
 }
 
 fn read<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ErrorData> {
@@ -270,12 +383,7 @@ fn app(value: &ApplicationRef) -> AppOutput<'_> {
         display_name: &value.display_name,
     }
 }
-fn work(
-    value: &WorkEntity,
-    privacy: McpPrivacy,
-    range: Option<ReferenceRange>,
-    handles: &mut Handles,
-) -> Option<Value> {
+fn work(value: &WorkEntity, privacy: McpPrivacy) -> Option<Value> {
     match value {
         WorkEntity::App {
             id,
@@ -288,14 +396,13 @@ fn work(
             "display_name":display_name,
         })),
         WorkEntity::Document {
-            document_ref,
             app,
             document,
             project,
             profile,
+            ..
         } if detailed(privacy) => Some(json!({
             "kind":"document",
-            "document_id":handles.insert(document_ref,range),
             "app_id":app,
             "document":document,
             "project":project,
@@ -308,6 +415,106 @@ fn work(
         _ => None,
     }
 }
+fn detail_reference_range(
+    reference: Option<ReferenceRange>,
+    call: &ToolCall,
+    time_zone: &str,
+    offset_minutes: i64,
+) -> Option<ReferenceRange> {
+    let reference = reference?;
+    let end_date = crate::tools::date(call.body["end_date"].as_str()?).ok()?;
+    let start_date = end_date.checked_add(jiff::Span::new().days(-7)).ok()?;
+    let zone = jiff::tz::TimeZone::get(time_zone).ok()?;
+    let boundary = |date: quartz_schema::topic::LocalDate| {
+        Some(
+            date.at(0, 0, 0, 0)
+                .checked_add(jiff::Span::new().minutes(offset_minutes))
+                .ok()?
+                .to_zoned_datetime(zone.clone())
+                .ok()?
+                .timestamp()
+                .as_millisecond(),
+        )
+    };
+    (reference.start_utc_ms <= boundary(start_date)? && reference.end_utc_ms >= boundary(end_date)?)
+        .then_some(reference)
+}
+
+fn diagnostic_path(path: &str) -> String {
+    let mut safe = String::new();
+    for part in path.split('.') {
+        if !safe.is_empty() {
+            safe.push('.');
+        }
+        let field_end = part.find('[').unwrap_or(part.len());
+        let field = &part[..field_end];
+        if !matches!(
+            field,
+            "format"
+                | "set"
+                | "key"
+                | "kind"
+                | "name"
+                | "parent"
+                | "description"
+                | "precedent"
+                | "rule"
+                | "override"
+                | "disable"
+                | "entry"
+                | "label"
+                | "priority"
+                | "id"
+                | "target"
+                | "reason"
+                | "match"
+                | "when"
+                | "caps"
+                | "predicate"
+                | "category"
+                | "app"
+                | "pattern"
+                | "preset"
+                | "window_title"
+                | "web"
+                | "detector"
+                | "languages"
+                | "verified"
+                | "label_key"
+                | "field"
+                | "op"
+                | "value"
+                | "case_sensitive"
+                | "negate"
+        ) {
+            if !path.is_empty() {
+                safe.push_str("<field>");
+            }
+            break;
+        }
+        safe.push_str(field);
+        let mut indices = &part[field_end..];
+        while !indices.is_empty() {
+            if !indices.starts_with('[') {
+                safe.push_str("<field>");
+                return safe;
+            }
+            let Some(end) = indices.find(']') else {
+                safe.push_str("<field>");
+                return safe;
+            };
+            let index = &indices[1..end];
+            if index.is_empty() || !index.bytes().all(|b| b.is_ascii_digit()) {
+                safe.push_str("<field>");
+                return safe;
+            }
+            safe.push_str(&indices[..=end]);
+            indices = &indices[end + 1..];
+        }
+    }
+    safe
+}
+
 fn activity(value: &Activity) -> Value {
     match value {
         Activity::Active => json!({"kind":"active"}),
@@ -331,7 +538,6 @@ pub(crate) fn project(
     call: &ToolCall,
     value: Value,
     privacy: McpPrivacy,
-    handles: &mut Handles,
 ) -> Result<Projection, ErrorData> {
     let mut p = match call.output {
         OutputKind::Status => {
@@ -343,11 +549,17 @@ pub(crate) fn project(
                 "core_version":r.core_version,
             }))
         }
-        OutputKind::Day => day(read(value)?, call, privacy, handles),
-        OutputKind::Range => range(read(value)?, call, privacy, handles),
-        OutputKind::Timeline => timeline(read(value)?, privacy, handles),
+        OutputKind::Day => day(read(value)?, call, privacy),
+        OutputKind::Range => range(read(value)?, call, privacy),
+        OutputKind::Timeline => timeline(read(value)?, privacy),
         OutputKind::Unclassified => {
             let mut r: QueryUnclassifiedResponse = read(value)?;
+            let document_range = detail_reference_range(
+                r.reference_range,
+                call,
+                &r.time_zone,
+                r.day_start_offset_min,
+            );
             r.items.sort_by_key(|x| std::cmp::Reverse(x.active_ms));
             let mut p = Projection::new(json!({
                 "time_zone":r.time_zone,
@@ -356,11 +568,15 @@ pub(crate) fn project(
             }));
             p.truncated = r.truncated;
             for row in r.items {
-                if let Some(entity) = work(&row.entity, privacy, r.reference_range, handles) {
-                    p.row(json!({
-                        "entity":entity,
-                        "active_minutes":minutes(row.active_ms),
-                    }));
+                if let Some(entity) = work(&row.entity, privacy) {
+                    p.work_row(
+                        json!({
+                            "entity":entity,
+                            "active_minutes":minutes(row.active_ms),
+                        }),
+                        &row.entity,
+                        document_range,
+                    );
                 }
             }
             p
@@ -478,7 +694,7 @@ pub(crate) fn project(
             for d in r.diagnostics {
                 p.row(json!({
                     "code":d.code,
-                    "path":d.path,
+                    "path":if detailed(privacy) {d.path} else {diagnostic_path(&d.path)},
                     "line":d.location.as_ref().map(|l|l.line),
                     "column":d.location.as_ref().map(|l|l.column),
                 }));
@@ -585,12 +801,7 @@ pub(crate) fn project(
     Ok(p)
 }
 
-fn day(
-    r: QueryDayResponse,
-    call: &ToolCall,
-    privacy: McpPrivacy,
-    handles: &mut Handles,
-) -> Projection {
+fn day(r: QueryDayResponse, call: &ToolCall, privacy: McpPrivacy) -> Projection {
     let m = r.metrics;
     let mut p = Projection::new(json!({
         "active_minutes":minutes(m.active_ms),
@@ -644,15 +855,19 @@ fn day(
         let mut documents = r.documents;
         documents.sort_by_key(|d| std::cmp::Reverse(d.active_ms));
         for d in documents.into_iter().take(call.top_n) {
-            p.row(json!({
-                "kind":"document",
-                "document_id":handles.insert(&d.document_ref,r.reference_range),
-                "app_id":d.app,
-                "document":d.document,
-                "project":d.project,
-                "profile":d.profile,
-                "active_minutes":minutes(d.active_ms),
-            }));
+            p.document_row(
+                json!({
+                    "kind":"document",
+                    "app_id":d.app,
+                    "document":d.document,
+                    "project":d.project,
+                    "profile":d.profile,
+                    "active_minutes":minutes(d.active_ms),
+                }),
+                &d.document_ref,
+                r.reference_range,
+                false,
+            );
         }
         let mut websites = r.websites;
         websites.sort_by_key(|w| std::cmp::Reverse(w.active_ms));
@@ -666,12 +881,13 @@ fn day(
     }
     p
 }
-fn range(
-    r: QueryRangeResponse,
-    call: &ToolCall,
-    privacy: McpPrivacy,
-    handles: &mut Handles,
-) -> Projection {
+fn range(r: QueryRangeResponse, call: &ToolCall, privacy: McpPrivacy) -> Projection {
+    let document_range = detail_reference_range(
+        r.reference_range,
+        call,
+        &r.time_zone,
+        r.day_start_offset_min,
+    );
     let totals: Vec<_> = r
         .buckets
         .iter()
@@ -711,23 +927,26 @@ fn range(
                     RangeEntity::Category(CategoryEntity::Category { category: c }) => {
                         Some(json!(category(c, privacy)))
                     }
-                    RangeEntity::Work(w) => work(w, privacy, r.reference_range, handles),
+                    RangeEntity::Work(w) => work(w, privacy),
                 };
                 if let Some(entity) = entity {
-                    p.row(json!({
+                    let value = json!({
                         "start_date":b.start_date,
                         "dimension":dimension,
                         "entity":entity,
                         "active_minutes":minutes(g.active_ms),
-                    }));
+                    });
+                    match &g.entity {
+                        RangeEntity::Work(w) => p.work_row(value, w, document_range),
+                        RangeEntity::Category(_) => p.row(value),
+                    }
                 }
             }
         }
     }
     p
 }
-fn timeline(r: QueryTimelineResponse, privacy: McpPrivacy, handles: &mut Handles) -> Projection {
-    let reference_range = r.reference_range;
+fn timeline(r: QueryTimelineResponse, privacy: McpPrivacy) -> Projection {
     let mut p = Projection::new(json!({
         "segment_count":r.segments.len(),
         "total_duration_minutes":minutes(r.segments.iter().map(|s|s.duration_ms).sum()),
@@ -745,11 +964,6 @@ fn timeline(r: QueryTimelineResponse, privacy: McpPrivacy, handles: &mut Handles
         if detailed(privacy) {
             row["title"] = json!(s.title);
             row["domain"] = json!(s.domain);
-            row["document_id"] = json!(
-                s.document_ref
-                    .as_ref()
-                    .and_then(|r| handles.insert(r, reference_range))
-            );
             if let Some(e) = s.extraction {
                 row["extraction"] = json!({
                     "document":e.document,
@@ -1053,7 +1267,7 @@ mod tests {
 
     fn day_fixture() -> QueryDayResponse {
         read(json!({
-            "reference_range":{"start_utc_ms":0, "end_utc_ms":86400000},
+            "reference_range":{"start_utc_ms":-518400000, "end_utc_ms":86400000},
             "metrics":{"active_ms":123456, "focus_ratio":0.5, "distract_ratio":0.2, "unclassified_ms":60000, "longest_focus_ms":65432, "switches_per_hour":2.0},
             "applications":[{"app":{"id":1, "exe_name":"code.exe", "display_name":"Code", "aumid":null}, "active_ms":123456}],
             "documents":[{"document_ref":"SECRET_REFERENCE", "app":1, "document":"SECRET_DOCUMENT", "project":"SECRET_PROJECT", "profile":"SECRET_PROFILE", "active_ms":1000}],
@@ -1075,15 +1289,10 @@ mod tests {
             }),
         )
         .expect("args");
-        let result = project(
-            &call,
-            json!(day_fixture()),
-            McpPrivacy::Aggregate,
-            &mut handles,
-        )
-        .expect("projection")
-        .finish(McpPrivacy::Aggregate, 24576)
-        .expect("budget");
+        let result = project(&call, json!(day_fixture()), McpPrivacy::Aggregate)
+            .expect("projection")
+            .finish(McpPrivacy::Aggregate, 24576, &mut handles)
+            .expect("budget");
         let encoded = serde_json::to_string(&result).expect("json");
         for marker in [
             "SECRET_REFERENCE",
@@ -1109,9 +1318,9 @@ mod tests {
             "versions":"v",
         }))
         .expect("timeline fixture");
-        let result = project(&call, json!(r), McpPrivacy::Aggregate, &mut handles)
+        let result = project(&call, json!(r), McpPrivacy::Aggregate)
             .expect("projection")
-            .finish(McpPrivacy::Aggregate, 24576)
+            .finish(McpPrivacy::Aggregate, 24576, &mut handles)
             .expect("budget");
         let encoded = serde_json::to_string(&result).expect("json");
         assert!(!encoded.contains("SECRET_"));
@@ -1124,12 +1333,36 @@ mod tests {
         for _ in 0..100 {
             p.row(json!({"title":"x".repeat(100)}));
         }
-        let result = p.finish(McpPrivacy::Detailed, 4096).expect("bounded");
+        let result = p
+            .finish(McpPrivacy::Detailed, 4096, &mut Handles::default())
+            .expect("bounded");
         assert!(serde_json::to_vec(&result).expect("json").len() <= 4096);
         let v = result.structured_content.expect("structured");
         assert_eq!(v["truncated"], true);
         assert_eq!(v["summary"]["total_minutes"], json!(123.45));
     }
+    #[test]
+    fn byte_budget_counts_escaped_text_and_keeps_largest_prefix() {
+        let mut p = Projection::new(json!({"summary":"引号\"、反斜杠\\、换行\n"}));
+        for i in 0..1000 {
+            p.row(json!({"id":i,"text":"中文\"\\\n".repeat(10)}));
+        }
+        let original: Vec<Value> = p.rows.iter().map(|row| row.value.clone()).collect();
+        let summary = p.summary.clone();
+        let result = p
+            .finish(McpPrivacy::Detailed, 4096, &mut Handles::default())
+            .expect("budget");
+        assert!(serde_json::to_vec(&result).expect("json").len() <= 4096);
+        let body = result.structured_content.expect("structured");
+        let count = body["items"].as_array().expect("items").len();
+        assert!(count > 0 && count < original.len());
+        let next = CallToolResult::structured(json!({
+            "privacy":"detailed","truncated":true,"returned_count":count+1,
+            "summary":summary,"items":&original[..count+1],
+        }));
+        assert!(serde_json::to_vec(&next).expect("json").len() > 4096);
+    }
+
     #[test]
     fn trimming_preserves_cursor() {
         let mut p = Projection::new(json!({"total_count":100}));
@@ -1146,7 +1379,7 @@ mod tests {
             );
         }
         let result = p
-            .finish(McpPrivacy::Detailed, 4096)
+            .finish(McpPrivacy::Detailed, 4096, &mut Handles::default())
             .expect("bounded")
             .structured_content
             .expect("structured");
@@ -1162,7 +1395,10 @@ mod tests {
     fn rule_text_never_partial() {
         let mut p = Projection::new(json!({"text":"规则".repeat(5000)}));
         p.indivisible = true;
-        assert!(p.finish(McpPrivacy::Detailed, 4096).is_err());
+        assert!(
+            p.finish(McpPrivacy::Detailed, 4096, &mut Handles::default())
+                .is_err()
+        );
     }
     #[test]
     fn handles_expire_are_bounded_and_clear_on_disconnect() {
@@ -1251,15 +1487,10 @@ mod tests {
         ];
         for (name, args, fixture) in cases {
             let call = tools::parse(name, args).expect("args");
-            let result = project(
-                &call,
-                fixture,
-                McpPrivacy::Aggregate,
-                &mut Handles::default(),
-            )
-            .expect("schema projection")
-            .finish(McpPrivacy::Aggregate, 24576)
-            .expect("budget");
+            let result = project(&call, fixture, McpPrivacy::Aggregate)
+                .expect("schema projection")
+                .finish(McpPrivacy::Aggregate, 24576, &mut Handles::default())
+                .expect("budget");
             let encoded = serde_json::to_string(&result).expect("json");
             assert!(!encoded.contains("SECRET_"), "{name}");
             assert!(!encoded.contains("document_ref"), "{name}");
@@ -1267,18 +1498,315 @@ mod tests {
     }
 
     #[test]
-    fn detailed_document_output_uses_resolvable_session_handles() {
-        let call = tools::parse("day_summary", json!({"date":"2026-01-01"})).expect("args");
+    fn aggregate_validation_redacts_unknown_field_names() {
+        let private = "https://private.example/path";
+        let call = tools::parse(
+            "validate_rules",
+            json!({
+                "key":"user.rules",
+                "text":r#"format = "quartz-rules/1"
+"https://private.example/path" = true
+[set]
+key = "user.rules"
+kind = "classification"
+name = "Test"
+"#,
+            }),
+        )
+        .expect("args");
+        let result = project(
+            &call,
+            json!({
+                "valid":false,
+                "diagnostics":[{"code":"key","path":private,
+                    "params":{"unknown":private},"location":{"line":2,"column":1}}],
+                "truncated":false,
+            }),
+            McpPrivacy::Aggregate,
+        )
+        .expect("projection")
+        .finish(McpPrivacy::Aggregate, 24576, &mut Handles::default())
+        .expect("budget");
+        assert!(
+            !serde_json::to_string(&result)
+                .expect("json")
+                .contains(private)
+        );
+        let body = result.structured_content.expect("structured");
+        assert_eq!(
+            body["items"][0],
+            json!({"code":"key","path":"<field>","line":2,"column":1})
+        );
+        assert_eq!(
+            diagnostic_path("rule[2].when[1].value"),
+            "rule[2].when[1].value"
+        );
+        assert_eq!(
+            diagnostic_path("rule[2].https://private.example/path"),
+            "rule[2].<field>"
+        );
+        assert_eq!(diagnostic_path("rule[private]"), "rule<field>");
+    }
+
+    fn unclassified_documents(count: usize, name_size: usize) -> Value {
+        json!({
+            "time_zone":"UTC",
+            "day_start_offset_min":0,
+            "reference_range":{"start_utc_ms":0,"end_utc_ms":604_800_000},
+            "items":(0..count).map(|i| json!({
+                "entity":{"kind":"document","document_ref":format!("private-{i}"),
+                    "app":1,"document":"x".repeat(name_size),"project":null,"profile":null},
+                "active_ms":(count-i)*1000,"sample_ranges":[],
+            })).collect::<Vec<_>>(),
+            "versions":"test",
+        })
+    }
+
+    #[test]
+    fn top_twenty_of_two_hundred_document_handles_all_resolve() {
+        let call = tools::parse(
+            "unclassified",
+            json!({
+                "start_date":"1970-01-01","end_date":"1970-01-08","group_by":"document","top_n":20,
+            }),
+        )
+        .expect("args");
+        let mut handles = Handles::default();
+        let projection = project(&call, unclassified_documents(200, 10), McpPrivacy::Detailed)
+            .expect("projection");
+        assert!(handles.documents.is_empty());
+        let body = projection
+            .finish(McpPrivacy::Detailed, 24576, &mut handles)
+            .expect("budget")
+            .structured_content
+            .expect("structured");
+        let rows = body["items"].as_array().expect("items");
+        assert_eq!(rows.len(), 20);
+        assert_eq!(handles.next, 20);
+        for (i, row) in rows.iter().enumerate() {
+            let id = row["entity"]["document_id"].as_str().expect("handle");
+            assert_eq!(
+                json!(handles.resolve(id).expect("resolve").0.as_str()),
+                json!(format!("private-{i}"))
+            );
+        }
+    }
+
+    #[test]
+    fn byte_budget_issues_only_retained_document_handles() {
+        let call = tools::parse(
+            "unclassified",
+            json!({
+                "start_date":"1970-01-01","end_date":"1970-01-08","group_by":"document","top_n":20,
+            }),
+        )
+        .expect("args");
         let mut handles = Handles::default();
         let result = project(
             &call,
-            json!(day_fixture()),
+            unclassified_documents(200, 500),
             McpPrivacy::Detailed,
-            &mut handles,
         )
         .expect("projection")
-        .finish(McpPrivacy::Detailed, 24576)
+        .finish(McpPrivacy::Detailed, 4096, &mut handles)
         .expect("budget");
+        assert!(serde_json::to_vec(&result).expect("encoded").len() <= 4096);
+        let body = result.structured_content.expect("structured");
+        let rows = body["items"].as_array().expect("items");
+        assert!(!rows.is_empty() && rows.len() < 20);
+        assert_eq!(handles.documents.len(), rows.len());
+        for row in rows {
+            assert!(
+                handles
+                    .resolve(row["entity"]["document_id"].as_str().expect("handle"))
+                    .is_ok()
+            );
+        }
+    }
+
+    #[test]
+    fn response_handle_capacity_preserves_reused_and_new_handles() {
+        let mut handles = Handles::default();
+        let range = Some(ReferenceRange {
+            start_utc_ms: 0,
+            end_utc_ms: 604_800_000,
+        });
+        let reference = DocumentRef::from_encoded("private-0".into());
+        let first = handles.insert(&reference, range).expect("first");
+        for i in 1..HANDLE_CAPACITY {
+            handles
+                .insert(&DocumentRef::from_encoded(format!("old-{i}")), range)
+                .expect("old");
+        }
+        let mut p = Projection::new(json!({}));
+        for i in 0..200 {
+            p.document_row(
+                json!({"kind":"document"}),
+                &DocumentRef::from_encoded(format!("private-{i}")),
+                range,
+                false,
+            );
+        }
+        let body = p
+            .finish(McpPrivacy::Detailed, 65536, &mut handles)
+            .expect("budget")
+            .structured_content
+            .expect("structured");
+        let rows = body["items"].as_array().expect("items");
+        assert_eq!(rows.len(), HANDLE_CAPACITY);
+        assert_eq!(rows[0]["document_id"], json!(first));
+        assert_eq!(body["truncated"], json!(true));
+        for row in rows {
+            assert!(
+                handles
+                    .resolve(row["document_id"].as_str().expect("handle"))
+                    .is_ok()
+            );
+        }
+    }
+
+    #[test]
+    fn short_unclassified_range_has_names_without_handles() {
+        let call = tools::parse(
+            "unclassified",
+            json!({
+                "start_date":"1970-01-01","end_date":"1970-01-07","group_by":"document",
+            }),
+        )
+        .expect("args");
+        let mut fixture = unclassified_documents(1, 10);
+        fixture["reference_range"]["end_utc_ms"] = json!(518_400_000);
+        let mut handles = Handles::default();
+        let body = project(&call, fixture, McpPrivacy::Detailed)
+            .expect("projection")
+            .finish(McpPrivacy::Detailed, 24576, &mut handles)
+            .expect("budget")
+            .structured_content
+            .expect("structured");
+        assert_eq!(body["items"][0]["entity"]["document"], json!("xxxxxxxxxx"));
+        assert!(body["items"][0]["entity"].get("document_id").is_none());
+        assert!(handles.documents.is_empty());
+    }
+
+    #[test]
+    fn range_summary_handles_require_seven_day_coverage() {
+        for (end_date, end_ms, expected_handle) in [
+            ("1970-01-07", 518_400_000, false),
+            ("1970-01-08", 604_800_000, true),
+        ] {
+            let call = tools::parse(
+                "range_summary",
+                json!({
+                    "start_date":"1970-01-01","end_date":end_date,"dimensions":["document"],
+                }),
+            )
+            .expect("args");
+            let fixture = json!({
+                "time_zone":"UTC","day_start_offset_min":0,
+                "reference_range":{"start_utc_ms":0,"end_utc_ms":end_ms},
+                "buckets":[{"start_date":"1970-01-01","end_date":"1970-01-02","active_ms":1000,
+                    "groups":[{"dimension":"document","active_ms":1000,
+                        "entity":{"kind":"document","document_ref":"private-reference","app":1,
+                            "document":"document name","project":null,"profile":null}}]}],
+                "versions":"test",
+            });
+            let mut handles = Handles::default();
+            let body = project(&call, fixture, McpPrivacy::Detailed)
+                .expect("projection")
+                .finish(McpPrivacy::Detailed, 24576, &mut handles)
+                .expect("budget")
+                .structured_content
+                .expect("structured");
+            let entity = &body["items"][0]["entity"];
+            assert_eq!(entity["document"], json!("document name"));
+            assert_eq!(entity.get("document_id").is_some(), expected_handle);
+            if expected_handle {
+                assert!(
+                    handles
+                        .resolve(entity["document_id"].as_str().expect("handle"))
+                        .is_ok()
+                );
+            } else {
+                assert!(handles.documents.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn document_range_uses_seven_logical_days_across_dst_and_offset() {
+        for (end, start, end_at) in [
+            ("2026-03-09", "2026-03-02T08:30:00Z", "2026-03-09T07:30:00Z"),
+            ("2026-11-02", "2026-10-26T07:30:00Z", "2026-11-02T08:30:00Z"),
+        ] {
+            let call = tools::parse(
+                "unclassified",
+                json!({
+                    "start_date":&start[..10],"end_date":end,"group_by":"document",
+                }),
+            )
+            .expect("args");
+            let reference = ReferenceRange {
+                start_utc_ms: start
+                    .parse::<jiff::Timestamp>()
+                    .expect("start")
+                    .as_millisecond(),
+                end_utc_ms: end_at
+                    .parse::<jiff::Timestamp>()
+                    .expect("end")
+                    .as_millisecond(),
+            };
+            assert_eq!(
+                detail_reference_range(Some(reference), &call, "America/Los_Angeles", 30),
+                Some(reference)
+            );
+            assert!(
+                detail_reference_range(
+                    Some(ReferenceRange {
+                        start_utc_ms: reference.start_utc_ms + 1,
+                        ..reference
+                    }),
+                    &call,
+                    "America/Los_Angeles",
+                    30
+                )
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn detailed_timeline_retains_document_name_without_handle() {
+        let call = tools::parse(
+            "timeline",
+            json!({"start_utc_ms":0,"end_utc_ms":1000,"detail":"raw"}),
+        )
+        .expect("args");
+        let mut handles = Handles::default();
+        let body = project(&call, json!({
+            "reference_range":{"start_utc_ms":0,"end_utc_ms":1000},
+            "segments":[{"start_utc_ms":0,"end_utc_ms":1000,"duration_ms":1000,
+                "activity":{"kind":"active"},"category":{"kind":"unclassified"},
+                "category_source":{"kind":"unclassified"},"title":"title",
+                "document_ref":"private-reference","extraction":{"document":"document name","project":null,"profile":null}}],
+            "versions":"test",
+        }), McpPrivacy::Detailed).expect("projection")
+            .finish(McpPrivacy::Detailed, 24576, &mut handles).expect("budget").structured_content.expect("structured");
+        assert_eq!(
+            body["items"][0]["extraction"]["document"],
+            json!("document name")
+        );
+        assert!(body["items"][0].get("document_id").is_none());
+        assert!(handles.documents.is_empty());
+    }
+
+    #[test]
+    fn detailed_document_output_uses_resolvable_session_handles() {
+        let call = tools::parse("day_summary", json!({"date":"2026-01-01"})).expect("args");
+        let mut handles = Handles::default();
+        let result = project(&call, json!(day_fixture()), McpPrivacy::Detailed)
+            .expect("projection")
+            .finish(McpPrivacy::Detailed, 24576, &mut handles)
+            .expect("budget");
         let body = result.structured_content.expect("structured");
         let doc = body["items"]
             .as_array()

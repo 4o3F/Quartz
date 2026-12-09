@@ -6,16 +6,16 @@
 
 ## 1. 启用与客户端配置
 
-1. 解压发布包，将 `quartz.exe`、`quartz-host.exe` 和 `quartz-mcp.exe` 保留在同一目录，启动 Quartz 核心。
+1. 解压发布包，将 `quartz.exe`、`quartz-host.exe` 和 `quartz-mcp.exe` 保留在同一目录，启动 Quartz（`quartz.exe`）。
 2. 在设置页的 MCP 分区打开启用开关。
-3. 选择数据共享范围：`aggregate` 或 `detailed`；升至 `detailed` 时确认共享的明细字段。
+3. 选择数据共享范围：“仅聚合数据”（`aggregate`）或“包含明细与规则正文”（`detailed`，英文界面为 “Include details and rule text”）；升至“包含明细与规则正文”时确认共享的明细字段。
 4. 点击“复制配置”，将配置加入客户端。复制的路径指向当前 Quartz 目录中的 `quartz-mcp.exe`；缺少该文件时按钮禁用。
 
 MCP 进程由客户端按需拉起，首次工具调用时连接核心。核心未运行时，工具返回错误。
 
 ### 1.1 Claude Desktop
 
-打开 Claude Desktop 的本地 MCP 配置，将复制的 `quartz` 条目合并到 `mcpServers`，保存后重启客户端。以下示例中的路径应替换为实际安装路径，JSON 中的反斜杠需转义：
+在 Windows 中打开 `%APPDATA%\Claude\claude_desktop_config.json`。如果文件尚不存在，新建该文件并粘贴完整配置；如果文件已存在，将复制配置中的 `quartz` 条目加入已有的 `mcpServers` 对象，保留其他服务和配置项；如果尚无 `mcpServers`，在顶层对象中新增该字段。保存后重启 Claude Desktop。以下示例中的路径应替换为实际安装路径，JSON 中的反斜杠需转义：
 
 ```json
 {
@@ -41,10 +41,10 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 
 ## 2. 数据共享范围
 
-| 档位 | 可读取内容 |
+| 界面选项与档位 | 可读取内容 |
 |---|---|
-| `aggregate` | 应用、分类 UUID 与内置键、倾向、时长、计数和状态；不输出标题、文档、域名、URL、`document_ref`、自由文本、规则正文或自定义分类名；文档和网站维度参数会被拒绝 |
-| `detailed` | 在聚合字段上追加允许保留的标题、文档、项目、域名、用户名称、说明和规则正文；文档使用会话内短期句柄 |
+| 仅聚合数据（`aggregate`） | 应用、分类 UUID 与内置键、倾向、时长、计数和状态；不输出标题、文档、域名、URL、`document_ref`、自由文本、规则正文或自定义分类名；文档和网站维度参数会被拒绝 |
+| 包含明细与规则正文 / Include details and rule text（`detailed`） | 在聚合字段上追加允许保留的标题、文档、项目、域名、用户名称、说明和规则正文；文档使用会话内短期句柄 |
 
 采集隐私已降级或丢弃的内容在数据库中本就不存在，`detailed` 不会恢复这些内容。原始 `document_ref` 在两档下均不输出；`document_id` 是本 MCP 会话签发的短期句柄，最多保存 128 个，10 分钟后过期，核心断连或档位变化时清空。
 
@@ -80,6 +80,8 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 
 `range_summary.dimensions` 可指定 1–3 个不同维度；省略时，`aggregate` 使用分类与应用，`detailed` 追加文档。文档维度、文档句柄、未分类的文档或网站分组，以及 `timeline.detail=raw` 均需 `detailed`。`get_rule_set.format=text` 也仅供 `detailed` 使用，且只支持 `view=own`；读取生效规则请使用 `format=structured`、`view=effective`。
 
+`document_id` 来自 `day_summary` 的文档榜单，或引用范围完整覆盖七个逻辑日的 `range_summary`、`unclassified` 文档记录。使用 `day_summary` 句柄查询 `entity_detail` 时提供同一 `date`；使用范围查询的句柄时，`date` 可取从 `start_date` 起第七个逻辑日至 `end_date` 前一天。`timeline` 和不足七个逻辑日的范围查询保留明细档允许的文档名，不提供 `document_id`。单次响应最多返回 128 个文档句柄，达到容量或字节预算时裁剪记录并标记 `truncated`。
+
 新建规则集校验使用 `base_version=0`，校验已有规则集的编辑草稿时提供当前版本。参数与输出约定详见 [数据说明](data-guide.md)，规则语法见 [规则格式](../rules/rule-format.md)。
 
 ## 4. 资源与提示模板
@@ -114,7 +116,7 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 
 | 现象 | 处理 |
 |---|---|
-| 工具返回 `core_unavailable` | 先启动 Quartz；确认 `quartz-mcp.exe` 与正在运行的 `quartz.exe` 在同一目录，使用同一 Windows 用户与会话，再重试。 |
+| 工具返回 `core_unavailable` | 先启动 Quartz（`quartz.exe`）；确认 `quartz-mcp.exe` 与正在运行的 `quartz.exe` 在同一目录，使用同一 Windows 用户与会话，再重试。 |
 | 工具返回 `disabled` | 在 Quartz 设置页启用 MCP，再重试工具调用。 |
 | 切换档位后连接断开 | 已有连接的下一条请求会被核心拒绝并断开；MCP 服务端自动重连一次以取得新档位，同时清空旧文档句柄，文档查询需重新获取句柄。 |
 | 设置页提示缺少 exe，或客户端无法启动服务 | 重新解压包含三个 exe 的完整发布包，确认 `quartz-mcp.exe` 存在，然后重新复制配置。 |
