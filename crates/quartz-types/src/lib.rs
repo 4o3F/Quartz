@@ -42,8 +42,8 @@ pub use rules::{
     is_valid_rule_set_key,
 };
 pub use settings::{
-    FirstDayOfWeekSetting, HotkeyBinding, HourCycle, HourCycleSetting, ParseLanguageError,
-    TitleRetention, UiLanguage, UiLanguageSetting, Weekday,
+    FirstDayOfWeekSetting, HotkeyBinding, HourCycle, HourCycleSetting, McpPrivacy,
+    ParseLanguageError, TitleRetention, UiLanguage, UiLanguageSetting, Weekday,
 };
 pub use uuid::{GenerateUuidError, ParseUuidError, Uuid};
 pub use vocabulary::{

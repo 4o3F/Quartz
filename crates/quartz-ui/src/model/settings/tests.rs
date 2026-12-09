@@ -27,6 +27,7 @@ fn sample_response(
         }),
     };
     wire::settings::SettingsResponse {
+        mcp: Default::default(),
         selfreg: None,
         ui,
         effective: ui.resolve(system),

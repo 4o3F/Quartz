@@ -15,6 +15,7 @@ use std::sync::Arc;
 /// Application services shared by transport, registry, and connection tasks.
 #[derive(Clone)]
 pub struct Services {
+    pub mcp: tokio::sync::watch::Receiver<quartz_schema::settings::McpSettings>,
     pub icons: crate::app_icons::IconPort,
     pub summary: summary::SummaryTask,
     pub selfreg: super::SelfregPort,

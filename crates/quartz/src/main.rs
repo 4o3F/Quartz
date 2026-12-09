@@ -218,6 +218,7 @@ impl SettingsCommand {
                 resident_enabled,
                 prewarm_on_battery,
             } => Some(quartz_schema::settings::SettingsSetRequest {
+                mcp: None,
                 selfreg: None,
                 autostart: None,
                 title_retention: None,

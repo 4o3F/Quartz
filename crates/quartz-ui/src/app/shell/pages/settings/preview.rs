@@ -41,6 +41,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
         self.settings.apply_loaded(
             generation,
             Ok(wire::settings::SettingsResponse {
+                mcp: Default::default(),
                 selfreg: None,
                 ui,
                 effective: ui.resolve(system),

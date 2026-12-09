@@ -24,8 +24,14 @@ pub struct SelfregSettingsPatch {
     pub hotkey_chain: Option<Option<Uuid>>,
     pub hotkeys: Option<HotkeyBindingsPatch>,
 }
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct McpPatch {
+    pub enabled: Option<bool>,
+    pub privacy: Option<quartz_types::McpPrivacy>,
+}
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SettingsPatch {
+    pub mcp: Option<McpPatch>,
     pub title_retention: Option<TitleRetention>,
     pub resident: Option<ResidentPatch>,
     pub prewarm: Option<PrewarmPatch>,

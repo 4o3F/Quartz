@@ -1046,6 +1046,7 @@ mod writes {
                 db.write_command(WriteCommand {
                     completion: None,
                     settings: Some(PreparedSettings {
+                        mcp: tokio::sync::watch::channel(Default::default()).0,
                         system,
                         notify: Arc::new(|_| Ok(())),
                         autostart: Default::default(),

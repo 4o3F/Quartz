@@ -795,6 +795,7 @@ mod tests {
                 name: name.clone(),
                 timeouts: Default::default(),
                 services: quartz_core::ports::Services {
+                    mcp: tokio::sync::watch::channel(Default::default()).1,
                     selfreg: quartz_core::selfreg::SelfregPort::unavailable(),
                     icons: quartz_core::ports::IconPort::unavailable(),
                     summary: quartz_core::ports::SummaryTask::channel(std::sync::Arc::new(|| {}))

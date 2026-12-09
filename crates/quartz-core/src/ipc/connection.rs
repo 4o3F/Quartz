@@ -156,9 +156,11 @@ impl Connection {
             let action = match received {
                 None => break,
                 Some(Ok(payload)) => match decode_json::<Envelope>(&payload) {
-                    Ok(envelope) => {
-                        session.receive(envelope, &self.services.status.borrow().status)
-                    }
+                    Ok(envelope) => session.receive_with_mcp(
+                        envelope,
+                        &self.services.status.borrow().status,
+                        *self.services.mcp.borrow(),
+                    ),
                     // Parse diagnostics can contain request body values; only the stable code is sent.
                     Err(_) => session.fail(ErrorKind::BadRequest),
                 },
@@ -571,6 +573,7 @@ pub(crate) mod tests {
     fn connection(database: &TestDatabase, status: &StatusPublisher) -> Connection {
         Connection {
             services: Services {
+                mcp: tokio::sync::watch::channel(Default::default()).1,
                 selfreg: crate::core::app::SelfregPort::unavailable(),
                 icons: crate::app_icons::IconPort::unavailable(),
                 summary: crate::core::app::ports::summary::SummaryTask::channel(
@@ -601,6 +604,48 @@ pub(crate) mod tests {
             },
         }
     }
+    #[tokio::test]
+    async fn existing_mcp_connection_denied_after_disable() {
+        use quartz_schema::settings::{McpPrivacy, McpSettings};
+        let database = TestDatabase::start();
+        let status = StatusPublisher::new(quartz_schema::InstanceId("mcp-disable".into()));
+        let mut connection = connection(&database, &status);
+        let (published, settings) = tokio::sync::watch::channel(McpSettings {
+            enabled: true,
+            privacy: McpPrivacy::Detailed,
+        });
+        connection.services.mcp = settings;
+        let mut client = MemoryClient::connect(connection, HelloRole::Mcp).await;
+        client
+            .request(2, quartz_protocol::Op::CoreStatus, serde_json::json!({}))
+            .await;
+        published.send_replace(McpSettings::default());
+        client
+            .send_batch([quartz_protocol::Request {
+                id: RequestId(3),
+                op: quartz_protocol::Op::CoreStatus,
+                body: serde_json::json!({}),
+            }])
+            .await;
+        let Envelope::Response(response) = client.next().await else {
+            panic!("denied response")
+        };
+        assert_eq!(response.id, Some(RequestId(3)));
+        assert_eq!(
+            response.outcome,
+            ResponseOutcome::Err {
+                error: ProtocolError::new(ErrorKind::Forbidden)
+            }
+        );
+        assert!(
+            tokio::time::timeout(HELLO_TIMEOUT, client.frames.next())
+                .await
+                .expect("connection closes")
+                .is_none()
+        );
+        client.close().await;
+    }
+
     #[tokio::test]
     async fn settings_get_uses_query_channel_while_writer_is_full() {
         use crate::persistence::dispatch::{
@@ -781,6 +826,7 @@ pub(crate) mod tests {
             },
             std::sync::Arc::new(|_| Ok(())),
             crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe").0,
+            tokio::sync::watch::channel(Default::default()).0,
         );
         let mut client = MemoryClient::connect(
             connection,

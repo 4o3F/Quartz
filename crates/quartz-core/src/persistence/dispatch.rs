@@ -201,6 +201,7 @@ impl WriteRequest {
                 let updated = store
                     .update_settings(settings_patch(update))
                     .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
+                ports.mcp.send_replace(updated.mcp);
                 if updated.retention_changed == quartz_data::store::RetentionChange::Changed
                     && updated.title_retention != quartz_schema::settings::TitleRetention::Forever
                 {
@@ -219,6 +220,7 @@ impl WriteRequest {
                     .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
                 return Ok(WriteResponse::Settings(
                     quartz_schema::settings::SettingsResponse {
+                        mcp: updated.mcp,
                         selfreg: Some(quartz_schema::settings::SelfregSettings {
                             hotkey_status: hotkey_status(),
                             ..selfreg
@@ -364,6 +366,7 @@ pub struct WriteCommand {
 /// Database settings context containing the already completed platform result.
 #[derive(Clone)]
 pub struct PreparedSettings {
+    pub mcp: tokio::sync::watch::Sender<quartz_schema::settings::McpSettings>,
     pub system: quartz_schema::settings::EffectiveUiSettings,
     pub notify: crate::persistence::ports::UiPort,
     pub autostart: quartz_schema::settings::AutostartEnabled,
@@ -378,6 +381,7 @@ impl std::fmt::Debug for PreparedSettings {
 }
 #[derive(Clone)]
 pub struct SettingsPorts {
+    pub mcp: tokio::sync::watch::Sender<quartz_schema::settings::McpSettings>,
     pub system: quartz_schema::settings::EffectiveUiSettings,
     pub notify: crate::persistence::ports::UiPort,
     pub autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
@@ -460,8 +464,10 @@ impl WritePort {
         system: quartz_schema::settings::EffectiveUiSettings,
         notify: crate::persistence::ports::UiPort,
         autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
+        mcp: tokio::sync::watch::Sender<quartz_schema::settings::McpSettings>,
     ) -> Self {
         self.settings = Some(SettingsPorts {
+            mcp,
             system,
             notify,
             autostart,
@@ -503,6 +509,7 @@ impl WritePort {
             }
             .map_err(|error| AutostartFailure::from(&error).into_protocol_error())?;
             Some(PreparedSettings {
+                mcp: ports.mcp.clone(),
                 system: ports.system,
                 notify: ports.notify.clone(),
                 autostart,
@@ -596,6 +603,7 @@ mod tests {
     fn settings_patch_preserves_nested_updates_and_explicit_clears() {
         let request = serde_json::from_value(serde_json::json!({
             "autostart": true,
+            "mcp": {"enabled": true, "privacy": "detailed"},
             "language": "en",
             "selfreg": {
                 "enabled": false,
@@ -605,6 +613,13 @@ mod tests {
         }))
         .expect("settings request");
         let patch = settings_patch(request);
+        assert_eq!(
+            patch.mcp,
+            Some(quartz_data::store::settings_commands::McpPatch {
+                enabled: Some(true),
+                privacy: Some(quartz_schema::settings::McpPrivacy::Detailed),
+            })
+        );
         assert_eq!(
             patch.language,
             Some(quartz_schema::settings::UiLanguageSetting::En)
@@ -641,6 +656,7 @@ mod tests {
                 },
                 std::sync::Arc::new(|_| Ok(())),
                 autostart,
+                tokio::sync::watch::channel(Default::default()).0,
             ),
             registry,
         )

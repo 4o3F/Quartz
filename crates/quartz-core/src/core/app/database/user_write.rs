@@ -65,6 +65,7 @@ mod tests {
                 ..Default::default()
             };
             let settings = succeeds.then(|| PreparedSettings {
+                mcp: tokio::sync::watch::channel(Default::default()).0,
                 system: EffectiveUiSettings {
                     resident: Default::default(),
                     prewarm: Default::default(),

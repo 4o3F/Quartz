@@ -26,5 +26,9 @@
     }
   },
   "autostart": true,
-  "title_retention": "forever"
+  "title_retention": "forever",
+  "mcp": {
+    "enabled": false,
+    "privacy": "aggregate"
+  }
 }

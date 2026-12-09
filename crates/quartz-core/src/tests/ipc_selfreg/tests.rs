@@ -231,6 +231,7 @@ fn connection(
     database: &crate::persistence::query_dispatch::test_support::TestDatabase,
 ) -> Connection {
     let services = Services {
+        mcp: tokio::sync::watch::channel(Default::default()).1,
         icons: crate::app_icons::IconPort::unavailable(),
         summary: crate::core::app::ports::summary::SummaryTask::channel(std::sync::Arc::new(|| {}))
             .task,

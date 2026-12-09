@@ -49,6 +49,7 @@ impl Fixture {
             name: name.clone(),
             timeouts,
             services: quartz_core::ports::Services {
+                mcp: tokio::sync::watch::channel(Default::default()).1,
                 selfreg: quartz_core::selfreg::SelfregPort::unavailable(),
                 icons: quartz_core::ports::IconPort::unavailable(),
                 summary: quartz_core::ports::SummaryTask::channel(std::sync::Arc::new(|| {})).task,
@@ -326,6 +327,7 @@ fn first_instance_refuses_an_occupied_name() {
         name: fixture.name.clone(),
         timeouts: server::ConnectionTimeouts::default(),
         services: quartz_core::ports::Services {
+            mcp: tokio::sync::watch::channel(Default::default()).1,
             selfreg: quartz_core::selfreg::SelfregPort::unavailable(),
             icons: quartz_core::ports::IconPort::unavailable(),
             summary: quartz_core::ports::SummaryTask::channel(std::sync::Arc::new(|| {})).task,
@@ -650,6 +652,7 @@ impl SlowClientRun {
             name: name.clone(),
             timeouts: server::ConnectionTimeouts::default(),
             services: quartz_core::ports::Services {
+                mcp: tokio::sync::watch::channel(Default::default()).1,
                 selfreg: quartz_core::selfreg::SelfregPort::unavailable(),
                 icons: quartz_core::ports::IconPort::unavailable(),
                 summary: quartz_core::ports::SummaryTask::channel(std::sync::Arc::new(|| {})).task,

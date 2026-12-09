@@ -86,7 +86,7 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 - 连接后 5 秒内第一帧必须是 `hello`，否则断开；握手完成后重复发送 `hello` 返回 `bad_request` 且保持连接。
 - 双方各声明闭区间 `proto: {min, max}`（`min <= max`），协商取交集中的最高版本；无交集则返回 `proto_mismatch`（附核心 `supported` 与 `core_version`）并断开。当前协议版本为 1，与数据库 schema 版本独立演进。
-- 成功响应返回协商后的 `proto`、`core_version` 及核心每次启动重新生成的 `instance_id`。
+- 成功响应返回协商后的 `proto`、`core_version` 及核心每次启动重新生成的 `instance_id`。`mcp` 角色成功握手时还返回当前 `mcp_privacy`（`aggregate | detailed`）；其他角色省略此字段。
 - 协议只传稳定键、编码、数字与原始数据，不传翻译后的展示句（见 10 第 3 节）。UI 握手携带 `ui.state`（`starting | prewarming | visible`）用于生命周期登记，握手后订阅 `state` 取得当前 `logical_date`。
 
 ## 5. 角色与权限
@@ -103,7 +103,11 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 `browser` 角色只接受同目录 `quartz-host.exe` 的连接，帧上限 256 KiB，握手 `hello` 须带 `browser {browser, profile_instance_id}`（见 05-browser.md）。M7 的 `selfreg.page`、`focus.*`、`policy.*` 与 `selfreg` 主题不向 `browser` 开放。`external` 业务权限为信号种类与对象作用域的交集，不能调用裁决、清零、熄灭或源管理；用户裁决入口只接受 `ui` 或明确列入白名单的 `cli` 操作。
 
-`mcp` 角色只接受同目录 `quartz-mcp.exe` 的连接，`hello` 无角色专属载荷，操作按上表逐项授权。订阅与取消订阅仅允许 `ui`。
+`mcp` 角色只接受同目录 `quartz-mcp.exe` 的连接，`hello` 无角色专属载荷，操作按上表逐项授权。`mcp.enabled` 默认关闭；关闭时握手返回 `forbidden` 并断开。握手后每条 MCP 请求在准入前重新检查当前设置，关闭后下一条请求返回 `forbidden` 并断开。订阅与取消订阅仅允许 `ui`。
+
+`settings.get` 与 `settings.set` 响应包含 `mcp: {enabled, privacy}`。`settings.set` 的 `mcp` 补丁只允许 `ui` 提交，CLI 提交该字段返回 `forbidden`；授权按字段存在性检查，对象、数组形式及字段值解码失败时均生效。补丁省略的字段保持原值，未知字段和显式 `null` 返回 `bad_request`。核心启动时读取 MCP 设置，每次设置事务提交成功后、回复前发布当前值，连接准入读取已发布的设置。
+
+MCP 握手及后续请求在准入时通过 `quartz_mcp_audit` target 向核心现有 `core.log` 写一行 INFO 审计，记录 `op`、当前 `privacy` 和 `result`（`admitted | forbidden`）。该 target 固定为 INFO 级别，审计不记录请求正文或参数。
 
 M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户、会话和可执行文件路径校验；脚本与第三方检测器通过该适配器接入，不放宽现有进程身份边界。普通用户 CLI 操作继续使用 `cli` 角色。
 

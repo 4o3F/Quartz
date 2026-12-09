@@ -271,7 +271,12 @@ impl Workers {
         );
         let write_port = user_writes
             .port
-            .with_settings(settings.system, settings.notify, settings.autostart)
+            .with_settings(
+                settings.system,
+                settings.notify,
+                settings.autostart,
+                settings.mcp,
+            )
             .with_completion_wake(Arc::new(move |_| wake()));
         let crate::persistence::version_dispatch::VersionChannel {
             publisher: versions,
@@ -472,6 +477,7 @@ impl Drop for WorkerGuard {
 impl SettingsPorts {
     pub fn for_test() -> Self {
         Self {
+            mcp: tokio::sync::watch::channel(Default::default()).0,
             system: quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),

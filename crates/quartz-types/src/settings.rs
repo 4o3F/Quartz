@@ -1,6 +1,14 @@
 use serde::{Deserialize, Serialize};
 use snafu::{OptionExt as _, Snafu};
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpPrivacy {
+    #[default]
+    Aggregate,
+    Detailed,
+}
+
 /// Supported UI languages, independent of regional formatting.
 #[derive(
     Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,

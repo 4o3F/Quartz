@@ -100,6 +100,12 @@
           "report": null
         }
       }
+    },
+    "mcp": {
+      "mcp": {
+        "enabled": true,
+        "privacy": "detailed"
+      }
     }
   },
   "settings_response": {
@@ -172,6 +178,10 @@
           }
         }
       ]
+    },
+    "mcp": {
+      "enabled": false,
+      "privacy": "aggregate"
     }
   },
   "settings_response_disabled": {
@@ -222,6 +232,10 @@
         "report": null
       },
       "hotkey_status": []
+    },
+    "mcp": {
+      "enabled": false,
+      "privacy": "aggregate"
     }
   }
 }

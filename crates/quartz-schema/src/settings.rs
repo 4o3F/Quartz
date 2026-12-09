@@ -1,7 +1,8 @@
 //! Stored UI preferences and their effective presentation values.
 use crate::state::{LocaleSettings, UiLanguage};
 pub use quartz_types::{
-    FirstDayOfWeekSetting, HotkeyBinding, HourCycleSetting, TitleRetention, UiLanguageSetting,
+    FirstDayOfWeekSetting, HotkeyBinding, HourCycleSetting, McpPrivacy, TitleRetention,
+    UiLanguageSetting,
 };
 use serde::{Deserialize, Serialize};
 
@@ -318,6 +319,27 @@ pub struct SelfregUpdate {
     )]
     pub enabled: Option<SelfregEnabled>,
 }
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpSettings {
+    pub enabled: bool,
+    pub privacy: McpPrivacy,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpUpdate {
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub enabled: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub privacy: Option<McpPrivacy>,
+}
 /// Partial settings.set body with typed preferences and nested prewarm updates.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -377,6 +399,12 @@ pub struct SettingsSetRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub first_day_of_week: Option<FirstDayOfWeekSetting>,
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mcp: Option<McpUpdate>,
 }
 fn present_value<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
@@ -386,6 +414,8 @@ fn present_value<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 /// Reply for both settings operations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsResponse {
+    #[serde(default)]
+    pub mcp: McpSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selfreg: Option<SelfregSettings>,
     /// Stored preferences.
@@ -411,6 +441,7 @@ mod tests {
             serde_json::json!({"resident": {"extra": true}}),
             serde_json::json!({"prewarm": {"extra": true}}),
             serde_json::json!({"selfreg": {"extra": true}}),
+            serde_json::json!({"mcp": {"extra": true}}),
             serde_json::json!({"selfreg": {"hotkeys": {"extra": true}}}),
         ] {
             assert!(
@@ -451,6 +482,10 @@ mod tests {
             serde_json::json!({})
         );
         for body in [
+            serde_json::json!({"mcp":null}),
+            serde_json::json!({"mcp":{"enabled":null}}),
+            serde_json::json!({"mcp":{"privacy":null}}),
+            serde_json::json!({"mcp":{"privacy":"unknown"}}),
             serde_json::json!({"autostart":null}),
             serde_json::json!({"autostart":"yes"}),
             serde_json::json!({"language":null}),
@@ -489,6 +524,7 @@ mod tests {
             }
         }))
         .expect("legacy response without autostart");
+        assert_eq!(legacy_response.mcp, McpSettings::default());
         assert_eq!(legacy_response.autostart, AutostartEnabled::Disabled);
         assert_eq!(legacy_response.title_retention, TitleRetention::Forever);
     }

@@ -5,7 +5,9 @@ use quartz_domain::{
     calendar::DayStartOffset,
     capture::{SchedulerKind, UtcInstant},
 };
-use quartz_schema::settings::{PrewarmSettings, ResidentSettings, UiSettings};
+use quartz_schema::settings::{
+    McpPrivacy, McpSettings, PrewarmSettings, ResidentSettings, UiSettings,
+};
 use quartz_types::{FirstDayOfWeekSetting, HourCycleSetting, TitleRetention, UiLanguageSetting};
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -31,6 +33,8 @@ pub enum SettingKey {
     UiLanguage,
     UiHourCycle,
     UiFirstDayOfWeek,
+    McpEnabled,
+    McpPrivacy,
     SelfregEnabled,
     SelfregHotkeyChain,
     SelfregHotkeys,
@@ -53,6 +57,8 @@ impl SettingKey {
             Self::UiLanguage => "ui.language",
             Self::UiHourCycle => "ui.hour_cycle",
             Self::UiFirstDayOfWeek => "ui.first_day_of_week",
+            Self::McpEnabled => "mcp.enabled",
+            Self::McpPrivacy => "mcp.privacy",
             Self::SelfregEnabled => "selfreg.enabled",
             Self::SelfregHotkeyChain => "selfreg.hotkey_chain",
             Self::SelfregHotkeys => "selfreg.hotkeys",
@@ -109,6 +115,7 @@ pub enum RetentionChange {
 /// Committed settings values returned by `Store::update_settings`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UpdatedSettings {
+    pub mcp: McpSettings,
     pub ui: UiSettings,
     pub title_retention: TitleRetention,
     pub retention_changed: RetentionChange,
@@ -127,6 +134,34 @@ pub(crate) const DEFAULT_DAY_START_OFFSET_MIN: i64 = DayStartOffset::MIDNIGHT.mi
 #[cfg(test)]
 pub(crate) const MAX_DAY_START_OFFSET_MIN: i64 = DayStartOffset::MAX_MINUTES;
 impl Settings<'_> {
+    fn mcp_value<T: DeserializeOwned + Default>(
+        &mut self,
+        key: SettingKey,
+    ) -> Result<T, AccessSettingError> {
+        match self.get::<T>(key) {
+            Ok(value) => Ok(value.unwrap_or_default()),
+            Err(error @ AccessSettingError::Json { .. }) => {
+                tracing::warn!(%key, %error, "using default for corrupt MCP setting");
+                Ok(T::default())
+            }
+            Err(error) => Err(error),
+        }
+    }
+    fn mcp(&mut self) -> Result<McpSettings, AccessSettingError> {
+        Ok(McpSettings {
+            enabled: self.mcp_value::<bool>(SettingKey::McpEnabled)?,
+            privacy: self.mcp_value::<McpPrivacy>(SettingKey::McpPrivacy)?,
+        })
+    }
+    fn update_mcp(&mut self, update: commands::McpPatch) -> Result<(), AccessSettingError> {
+        if let Some(value) = update.enabled {
+            self.put(SettingKey::McpEnabled, &value)?;
+        }
+        if let Some(value) = update.privacy {
+            self.put(SettingKey::McpPrivacy, &value)?;
+        }
+        Ok(())
+    }
     pub(crate) fn selfreg_enabled(&mut self) -> Result<bool, AccessSettingError> {
         Ok(self.get(SettingKey::SelfregEnabled)?.unwrap_or(true))
     }
@@ -412,6 +447,7 @@ impl ReadOnlyStore {
         let ui = settings.ui()?;
         let title_retention = settings.title_retention()?;
         Ok(quartz_schema::settings::SettingsResponse {
+            mcp: settings.mcp()?,
             selfreg: Some(settings.selfreg()?),
             ui,
             effective: ui.resolve(system),
@@ -445,6 +481,9 @@ impl Store {
             settings.title_retention()
         })
     }
+    pub fn mcp_settings(&mut self) -> Result<McpSettings, AccessSettingError> {
+        Settings::new(&mut self.writer).mcp()
+    }
     pub fn selfreg_settings(
         &mut self,
     ) -> Result<quartz_schema::settings::SelfregSettings, AccessSettingError> {
@@ -455,6 +494,7 @@ impl Store {
         request: SettingsPatch,
     ) -> Result<UpdatedSettings, AccessSettingError> {
         self.write(|tx| {
+            let before_mcp = Settings::new(tx.connection).mcp()?;
             let before_selfreg = Settings::new(tx.connection).selfreg()?;
             let before_ui = Settings::new(tx.connection).ui()?;
             let before_retention = Settings::new(tx.connection).title_retention()?;
@@ -462,12 +502,19 @@ impl Store {
             if let Some(update) = &request.selfreg {
                 Settings::new(tx.connection).update_selfreg(update)?;
             }
+            if let Some(update) = request.mcp {
+                Settings::new(tx.connection).update_mcp(update)?;
+            }
+            let updated_mcp = Settings::new(tx.connection).mcp()?;
             let updated_selfreg = Settings::new(tx.connection).selfreg()?;
             if let Some(retention) = request.title_retention {
                 Settings::new(tx.connection).put_title_retention(retention)?;
             }
             let updated_retention = Settings::new(tx.connection).title_retention()?;
-            if updated_ui != before_ui || updated_selfreg != before_selfreg {
+            if updated_ui != before_ui
+                || updated_selfreg != before_selfreg
+                || updated_mcp != before_mcp
+            {
                 tx.effects.bump_metadata(tx.connection).map_err(|source| {
                     AccessSettingError::Version {
                         source: Box::new(source),
@@ -480,6 +527,7 @@ impl Store {
                 RetentionChange::Unchanged
             };
             Ok(UpdatedSettings {
+                mcp: updated_mcp,
                 ui: updated_ui,
                 title_retention: updated_retention,
                 retention_changed,
@@ -536,6 +584,97 @@ mod tests {
     use crate::data_directory::DataDirectory;
     use quartz_schema::settings::{PrewarmEnabled, PrewarmOnBattery, ResidentEnabled};
 
+    #[test]
+    fn mcp_settings_default_to_disabled_aggregate() {
+        let directory = tempfile::tempdir().expect("MCP settings");
+        let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        assert_eq!(
+            store.mcp_settings().expect("defaults"),
+            McpSettings {
+                enabled: false,
+                privacy: McpPrivacy::Aggregate,
+            }
+        );
+    }
+    #[test]
+    fn mcp_settings_round_trip() {
+        let directory = tempfile::tempdir().expect("MCP settings");
+        let data = DataDirectory::new(directory.path());
+        let mut store = Store::open(&data).expect("store");
+        let updated = store
+            .update_settings(SettingsPatch {
+                mcp: Some(commands::McpPatch {
+                    enabled: Some(true),
+                    privacy: Some(McpPrivacy::Detailed),
+                }),
+                ..Default::default()
+            })
+            .expect("update MCP");
+        assert_eq!(
+            serde_json::to_value(updated.mcp).expect("JSON"),
+            serde_json::json!({
+                "enabled": true, "privacy": "detailed"
+            })
+        );
+        drop(store);
+        let mut store = Store::open(&data).expect("reopen");
+        assert_eq!(store.mcp_settings().expect("persisted"), updated.mcp);
+        let updated = store
+            .update_settings(SettingsPatch {
+                mcp: Some(commands::McpPatch {
+                    enabled: Some(false),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .expect("disable MCP");
+        assert_eq!(
+            updated.mcp,
+            McpSettings {
+                enabled: false,
+                privacy: McpPrivacy::Detailed
+            }
+        );
+        let updated = store
+            .update_settings(SettingsPatch {
+                mcp: Some(commands::McpPatch {
+                    privacy: Some(McpPrivacy::Aggregate),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .expect("aggregate MCP");
+        assert_eq!(updated.mcp, McpSettings::default());
+    }
+    #[test]
+    fn invalid_stored_mcp_settings_fall_back_to_defaults() {
+        let directory = tempfile::tempdir().expect("MCP settings");
+        let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        let mut reader = store.take_query_reader().expect("reader");
+        for value in ["null", "\"unknown\"", "42", "{}", "invalid JSON"] {
+            for key in [SettingKey::McpEnabled, SettingKey::McpPrivacy] {
+                Settings::new(&mut store.writer)
+                    .corrupt(key, value)
+                    .expect("corrupt MCP setting");
+            }
+            assert_eq!(
+                store.mcp_settings().expect("defaults"),
+                McpSettings::default()
+            );
+            let response = reader
+                .settings_response(
+                    quartz_schema::settings::EffectiveUiSettings {
+                        resident: Default::default(),
+                        prewarm: Default::default(),
+                        ui_language: quartz_schema::state::UiLanguage::English,
+                        locale: None,
+                    },
+                    Default::default(),
+                )
+                .expect("read settings");
+            assert_eq!(response.mcp, McpSettings::default());
+        }
+    }
     #[test]
     fn typed_values_round_trip_for_every_active_key() {
         let directory = tempfile::tempdir().expect("isolated settings");

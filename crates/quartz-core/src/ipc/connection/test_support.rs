@@ -36,9 +36,13 @@ impl MemoryClient {
         clock: Option<Arc<dyn Fn() -> Duration + Send + Sync>>,
     ) -> Self {
         let (server, client) = tokio::io::duplex(TEST_BUFFER_BYTES);
+        let allowed = match role {
+            HelloRole::Mcp => AllowedRoles::Mcp,
+            _ => AllowedRoles::Quartz,
+        };
         let task = tokio::spawn(async move {
             let (read, write) = split(server);
-            let mut session = ConnectionSession::new(AllowedRoles::Quartz);
+            let mut session = ConnectionSession::new(allowed);
             let deadline = tokio::time::Instant::now() + HELLO_TIMEOUT;
             match clock {
                 Some(clock) => {

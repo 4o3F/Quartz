@@ -39,9 +39,18 @@ impl From<wire_settings::SelfregUpdate> for StoreInput<settings::SelfregSettings
         })
     }
 }
+impl From<wire_settings::McpUpdate> for StoreInput<settings::McpPatch> {
+    fn from(value: wire_settings::McpUpdate) -> Self {
+        Self(settings::McpPatch {
+            enabled: value.enabled,
+            privacy: value.privacy,
+        })
+    }
+}
 impl From<wire_settings::SettingsSetRequest> for StoreInput<settings::SettingsPatch> {
     fn from(value: wire_settings::SettingsSetRequest) -> Self {
         Self(settings::SettingsPatch {
+            mcp: value.mcp.map(|value| StoreInput::from(value).0),
             title_retention: value.title_retention,
             resident: value.resident.map(|value| StoreInput::from(value).0),
             prewarm: value.prewarm.map(|value| StoreInput::from(value).0),

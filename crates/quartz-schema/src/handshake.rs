@@ -127,6 +127,8 @@ pub struct UiHello {
 /// Successful core handshake body from 04 §4.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelloResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_privacy: Option<crate::settings::McpPrivacy>,
     /// Highest common negotiated protocol version.
     pub proto: ProtoVersion,
     /// Core program version.

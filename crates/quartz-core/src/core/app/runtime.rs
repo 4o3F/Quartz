@@ -243,6 +243,10 @@ impl CoreRuntime {
         let _ = store
             .recover_title_retention()
             .map_err(|source| StartCoreError::LoadSettings { source })?;
+        let mcp = store
+            .mcp_settings()
+            .map_err(|source| StartCoreError::LoadSettings { source })?;
+        let (mcp_publisher, mcp_settings) = tokio::sync::watch::channel(mcp);
         let effective = ui.resolve(system);
         let now = ports
             .clock
@@ -263,6 +267,7 @@ impl CoreRuntime {
             ports.foreground,
             ports.database,
             crate::persistence::dispatch::SettingsPorts {
+                mcp: mcp_publisher,
                 system,
                 notify: Arc::clone(&ui_port),
                 autostart: ports.autostart,
@@ -280,6 +285,7 @@ impl CoreRuntime {
         let pipe_ports = PipePorts {
             shutdown_timeout: SHUTDOWN_TIMEOUT,
             services: Services {
+                mcp: mcp_settings,
                 icons: icons.clone(),
                 summary: summary.task,
                 queries: workers.queries.clone(),

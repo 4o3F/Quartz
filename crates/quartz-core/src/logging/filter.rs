@@ -11,6 +11,14 @@ pub(super) fn filter() -> EnvFilter {
 
 fn with_runtime_targets(filter: EnvFilter) -> EnvFilter {
     let original = filter.to_string();
+    let original = original
+        .split(',')
+        .filter(|directive| {
+            let target = directive.split(['[', '=']).next().unwrap_or_default();
+            target != "quartz_mcp_audit" && !target.starts_with("quartz_mcp_audit::")
+        })
+        .collect::<Vec<_>>()
+        .join(",");
     let mut inherited = String::new();
     for directive in original.split(',') {
         let end = directive.find(['[', '=']).unwrap_or(directive.len());
@@ -30,6 +38,7 @@ fn with_runtime_targets(filter: EnvFilter) -> EnvFilter {
     EnvFilter::builder()
         .with_regex(false)
         .parse_lossy(inherited)
+        .add_directive("quartz_mcp_audit=info".parse().expect("audit directive"))
 }
 
 #[cfg(test)]
@@ -54,7 +63,28 @@ mod tests {
                 "{filter}"
             );
         }
-        assert_eq!(directives("info"), "info");
+        assert_eq!(directives("info"), "quartz_mcp_audit=info,info");
+    }
+
+    #[test]
+    fn mcp_audit_always_uses_info_level() {
+        for input in [
+            "off",
+            "off,quartz_mcp_audit=off",
+            "trace,quartz_mcp_audit=trace",
+            "quartz_mcp_audit[request]=off",
+        ] {
+            let filter = directives(input);
+            assert!(
+                filter
+                    .split(',')
+                    .any(|value| value == "quartz_mcp_audit=info"),
+                "{filter}"
+            );
+            assert!(!filter.contains("quartz_mcp_audit=off"), "{filter}");
+            assert!(!filter.contains("quartz_mcp_audit=trace"), "{filter}");
+            assert!(!filter.contains("quartz_mcp_audit["), "{filter}");
+        }
     }
 
     #[test]

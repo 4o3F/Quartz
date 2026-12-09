@@ -13,6 +13,7 @@ use quartz_protocol::{
 use quartz_schema::{
     HelloResponse, ProtoRange, UiState,
     browser::{BrowserHello, BrowserStateRequest},
+    settings::{McpPrivacy, McpSettings},
     status::CoreStatusResponse,
     topic::Subscribe,
 };
@@ -219,7 +220,16 @@ impl ConnectionSession {
         self.state = State::Closing;
         Action::error(None, kind)
     }
+    #[cfg(test)]
     pub(crate) fn receive(&mut self, envelope: Envelope, status: &CoreStatusResponse) -> Action {
+        self.receive_with_mcp(envelope, status, McpSettings::default())
+    }
+    pub(crate) fn receive_with_mcp(
+        &mut self,
+        envelope: Envelope,
+        status: &CoreStatusResponse,
+        mcp: McpSettings,
+    ) -> Action {
         let Envelope::Request(request) = envelope else {
             return self.fail(ErrorKind::BadRequest);
         };
@@ -251,11 +261,14 @@ impl ConnectionSession {
                 if !self.allowed.permits(role) {
                     return Action::error(Some(id), ErrorKind::Forbidden);
                 }
-                // P1 rejects MCP hello until P2 adds the access settings gate.
                 if role == Role::Mcp {
-                    return Action::error(Some(id), ErrorKind::Forbidden);
+                    audit_mcp(request.op, mcp.privacy, mcp.enabled);
+                    if !mcp.enabled {
+                        return Action::error(Some(id), ErrorKind::Forbidden);
+                    }
                 }
                 let response = HelloResponse {
+                    mcp_privacy: (role == Role::Mcp).then_some(mcp.privacy),
                     proto,
                     instance_id: status.instance_id.clone(),
                     core_version: status.core_version.clone(),
@@ -275,10 +288,32 @@ impl ConnectionSession {
                     }
                 }
             }
-            State::Ready(role) => decode::request(request, role.role(), status),
+            State::Ready(role) => {
+                if role.role() == Role::Mcp {
+                    audit_mcp(
+                        request.op,
+                        mcp.privacy,
+                        mcp.enabled && Role::Mcp.authorize(request.op).is_ok(),
+                    );
+                    if !mcp.enabled {
+                        self.state = State::Closing;
+                        return Action::error(Some(id), ErrorKind::Forbidden);
+                    }
+                }
+                decode::request(request, role.role(), status)
+            }
             State::Closing => Action::error(Some(id), ErrorKind::BadRequest),
         }
     }
+}
+
+fn audit_mcp(op: Op, privacy: McpPrivacy, admitted: bool) {
+    let privacy = match privacy {
+        McpPrivacy::Aggregate => "aggregate",
+        McpPrivacy::Detailed => "detailed",
+    };
+    let result = if admitted { "admitted" } else { "forbidden" };
+    tracing::info!(target: "quartz_mcp_audit", op = op.name().unwrap_or("unknown"), privacy, result);
 }
 
 #[cfg(test)]

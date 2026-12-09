@@ -109,7 +109,7 @@ fn settings_positional_shape_is_checked_before_authorization() {
         for body in [
             serde_json::Value::Null,
             serde_json::json!(false),
-            serde_json::json!([null, null, null, null, null, null, null, null, null]),
+            serde_json::json!([null, null, null, null, null, null, null, null, null, null]),
         ] {
             assert_eq!(
                 ready(role.clone())
@@ -414,9 +414,13 @@ fn unknown_operation_precedes_authorization_for_every_ready_role() {
         let mut session = ready(role);
         assert_eq!(
             session
-                .receive(
+                .receive_with_mcp(
                     request(42, Op::Unknown, serde_json::json!({})),
-                    &receiver.borrow().status
+                    &receiver.borrow().status,
+                    McpSettings {
+                        enabled: true,
+                        ..Default::default()
+                    }
                 )
                 .reply()
                 .outcome,
@@ -899,7 +903,7 @@ fn quartz_and_host_cannot_claim_mcp_role() {
 }
 
 #[test]
-fn mcp_hello_is_forbidden_until_access_settings_exist() {
+fn disabled_mcp_hello_is_forbidden() {
     use strum::VariantArray;
 
     let publisher =
@@ -1023,4 +1027,305 @@ fn selfreg_report_rejects_fact_id_overflow_as_bad_request() {
             }
         }
     }
+}
+
+#[test]
+fn only_ui_can_update_mcp_settings() {
+    let publisher =
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("mcp-settings".into()));
+    let status = publisher.subscribe();
+    let body = serde_json::json!({"mcp":{"enabled":true,"privacy":"detailed"}});
+    let action = ready(ReadyRole::Ui {
+        state: UiState::Visible,
+    })
+    .receive(
+        request(1, Op::SettingsSet, body.clone()),
+        &status.borrow().status,
+    );
+    let Action::Write {
+        request: crate::persistence::dispatch::WriteRequest::SettingsSet(update),
+        ..
+    } = action
+    else {
+        panic!("UI settings write");
+    };
+    assert_eq!(
+        update.mcp,
+        Some(quartz_schema::settings::McpUpdate {
+            enabled: Some(true),
+            privacy: Some(McpPrivacy::Detailed),
+        })
+    );
+    for role in [
+        ReadyRole::Cli,
+        ReadyRole::Browser,
+        ReadyRole::External,
+        ReadyRole::Mcp,
+    ] {
+        assert_eq!(
+            ready(role)
+                .receive(
+                    request(1, Op::SettingsSet, body.clone()),
+                    &status.borrow().status
+                )
+                .reply()
+                .outcome,
+            ResponseOutcome::Err {
+                error: ProtocolError::new(ErrorKind::Forbidden)
+            }
+        );
+    }
+}
+
+#[test]
+fn mcp_setting_presence_checked_before_value_errors() {
+    let publisher =
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("mcp-presence".into()));
+    let status = publisher.subscribe();
+    for body in [
+        serde_json::json!({"mcp":null}),
+        serde_json::json!({"mcp":false}),
+        serde_json::json!({"mcp":{"enabled":null}}),
+        serde_json::json!({"mcp":{"privacy":"invalid"}}),
+        serde_json::json!({"mcp":{"extra":true}}),
+        serde_json::json!({"autostart":null,"mcp":{}}),
+        serde_json::json!({"unknown":false,"mcp":{}}),
+        serde_json::json!([{}, null, null, null, null, null, null, null, {}]),
+        serde_json::json!([{}, true, "forever", {}, {}, "auto", "auto", "auto", null]),
+        serde_json::json!([{},true,"forever",{},{},"auto","auto","auto",{"privacy":null}]),
+    ] {
+        assert_eq!(
+            ready(ReadyRole::Cli)
+                .receive(
+                    request(1, Op::SettingsSet, body.clone()),
+                    &status.borrow().status
+                )
+                .reply()
+                .outcome,
+            ResponseOutcome::Err {
+                error: ProtocolError::new(ErrorKind::Forbidden)
+            },
+            "{body}"
+        );
+        assert_eq!(
+            ready(ReadyRole::Ui {
+                state: UiState::Visible
+            })
+            .receive(
+                request(1, Op::SettingsSet, body.clone()),
+                &status.borrow().status
+            )
+            .reply()
+            .outcome,
+            ResponseOutcome::Err {
+                error: ProtocolError::new(ErrorKind::BadRequest)
+            },
+            "{body}"
+        );
+    }
+    let positional =
+        serde_json::json!([{},true,"forever",{},{},"auto","auto","auto",{"enabled":true}]);
+    assert!(matches!(
+        ready(ReadyRole::Ui {
+            state: UiState::Visible
+        })
+        .receive(
+            request(1, Op::SettingsSet, positional),
+            &status.borrow().status
+        ),
+        Action::Write { .. }
+    ));
+}
+
+#[test]
+fn enabled_mcp_hello_reports_privacy() {
+    let publisher = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("mcp-hello".into()));
+    let status = publisher.subscribe();
+    for privacy in [McpPrivacy::Aggregate, McpPrivacy::Detailed] {
+        let mut session = ConnectionSession::new(AllowedRoles::Mcp);
+        let response = session
+            .receive_with_mcp(
+                request(
+                    1,
+                    Op::Hello,
+                    serde_json::json!({
+                        "proto":{"min":1,"max":1}, "client_version":"test", "role":"mcp"
+                    }),
+                ),
+                &status.borrow().status,
+                McpSettings {
+                    enabled: true,
+                    privacy,
+                },
+            )
+            .reply();
+        let ResponseOutcome::Ok { body } = response.outcome else {
+            panic!("MCP hello")
+        };
+        let hello: HelloResponse = serde_json::from_value(body).expect("hello body");
+        assert_eq!(hello.mcp_privacy, Some(privacy));
+        assert_eq!(session.role(), Some(Role::Mcp));
+        assert!(!session.closing());
+        assert!(matches!(
+            session
+                .receive_with_mcp(
+                    request(2, Op::CoreStatus, serde_json::json!({})),
+                    &status.borrow().status,
+                    McpSettings {
+                        enabled: true,
+                        privacy
+                    }
+                )
+                .reply()
+                .outcome,
+            ResponseOutcome::Ok { .. }
+        ));
+        assert_eq!(
+            session
+                .receive_with_mcp(
+                    request(3, Op::SettingsSet, serde_json::json!({})),
+                    &status.borrow().status,
+                    McpSettings {
+                        enabled: true,
+                        privacy
+                    }
+                )
+                .reply()
+                .outcome,
+            ResponseOutcome::Err {
+                error: ProtocolError::new(ErrorKind::Forbidden)
+            }
+        );
+        assert!(!session.closing());
+    }
+}
+
+#[test]
+fn non_mcp_hello_response_has_no_mcp_privacy() {
+    let publisher =
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("other-hello".into()));
+    let status = publisher.subscribe();
+    for role in [
+        HelloRole::Cli,
+        HelloRole::External,
+        HelloRole::Ui {
+            ui: quartz_schema::UiHello {
+                state: UiState::Visible,
+            },
+        },
+        HelloRole::Browser {
+            browser: BrowserHello {
+                browser: quartz_schema::browser::BrowserKind::Chrome,
+                profile_instance_id: "a286737e-3855-43cb-98ee-c366344372d0"
+                    .parse()
+                    .expect("uuid"),
+            },
+        },
+    ] {
+        let allowed = if role.role() == Role::Browser {
+            AllowedRoles::Host
+        } else {
+            AllowedRoles::Quartz
+        };
+        let mut session = ConnectionSession::new(allowed);
+        let action = session.receive_with_mcp(
+            request(
+                1,
+                Op::Hello,
+                serde_json::to_value(Hello {
+                    proto: ProtoRange::new(PROTOCOL_VERSION, PROTOCOL_VERSION).expect("range"),
+                    client_version: quartz_schema::ClientVersion("test".into()),
+                    role,
+                })
+                .expect("hello"),
+            ),
+            &status.borrow().status,
+            McpSettings {
+                enabled: true,
+                privacy: McpPrivacy::Detailed,
+            },
+        );
+        let body = match action {
+            Action::BrowserHello { response, .. } => {
+                serde_json::to_value(response).expect("browser response")
+            }
+            other => {
+                let ResponseOutcome::Ok { body } = other.reply().outcome else {
+                    panic!("hello response")
+                };
+                body
+            }
+        };
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "proto": PROTOCOL_VERSION, "core_version": status.borrow().status.core_version,
+                "instance_id": status.borrow().status.instance_id,
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<HelloResponse>(body)
+                .expect("response")
+                .mcp_privacy,
+            None
+        );
+    }
+}
+
+#[test]
+fn mcp_audit_has_no_private_markers() {
+    use std::io::{Read, Seek};
+    let publisher = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId(
+        "private-instance-marker".into(),
+    ));
+    let status = publisher.subscribe();
+    let mut log = tempfile::tempfile().expect("audit log");
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(std::sync::Mutex::new(log.try_clone().expect("writer")))
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let mut session = ConnectionSession::new(AllowedRoles::Mcp);
+        let settings = McpSettings {
+            enabled: true,
+            privacy: McpPrivacy::Detailed,
+        };
+        session.receive_with_mcp(request(1, Op::Hello, serde_json::json!({
+            "proto":{"min":1,"max":1}, "client_version":"private-client-marker", "role":"mcp"
+        })), &status.borrow().status, settings);
+        for (id, op) in [(2, Op::CoreStatus), (3, Op::SettingsSet)] {
+            session.receive_with_mcp(request(id, op, serde_json::json!({
+                "title":"private-title-marker", "domain":"private-domain-marker", "text":"private-body-marker"
+            })), &status.borrow().status, settings);
+        }
+        session.receive_with_mcp(
+            request(4, Op::CoreStatus, serde_json::json!({})),
+            &status.borrow().status,
+            McpSettings::default(),
+        );
+    });
+    log.rewind().expect("rewind");
+    let mut text = String::new();
+    log.read_to_string(&mut text).expect("audit contents");
+    assert_eq!(text.lines().count(), 4, "{text}");
+    for line in text.lines() {
+        assert!(line.contains("INFO quartz_mcp_audit:"), "{line}");
+        assert!(line.contains("op="), "{line}");
+        assert!(line.contains("privacy="), "{line}");
+        assert!(line.contains("result="), "{line}");
+        assert_eq!(line.split_whitespace().count(), 5, "{line}");
+    }
+    for expected in [
+        "hello",
+        "core.status",
+        "settings.set",
+        "detailed",
+        "aggregate",
+        "admitted",
+        "forbidden",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert!(!text.contains("private-"), "{text}");
 }

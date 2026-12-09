@@ -57,6 +57,15 @@
 - **`annotations`**：`kind` 创建后固定（`category_override`、`offline_activity`、`active_override`、`dismissed_away`、`note`）；`label_preset`（`1 = rest`）仅允许用于 `note`，且 `note` 须有预设或非空白的 `label`/`note`；`dismissed_away` 禁止附带分类、标签或备注；`category_override` 必填未归档分类。同类型裁剪与确定性右段 UUIDv8 生成见第 5.1 节。
 - **`settings` 与 `timed_policies`**：五种限时策略（`pause`、`privacy`、`keep_timing`、`app_exemption`、`audible`）的状态与截止 UTC 统一保存在 `timed_policies`，与采集边界同事务写入，不在 `settings` 重复存储；其余配置与持久化截止时间存 `settings`。`store/settings/persisted.rs` 定义数据层自己的持久类型，与请求和响应类型显式转换；字节固定测试约束已有 JSON 编码。
 
+MCP 配置复用 `settings` 的 key/value 行，由 `settings.set` 的 `mcp` 补丁更新：
+
+| 设置键 | JSON 值 | 默认值 |
+|---|---|---|
+| `mcp.enabled` | 布尔值 | `false` |
+| `mcp.privacy` | `"aggregate"` 或 `"detailed"` | `"aggregate"` |
+
+缺少行或存储值无效时，该键回落到默认值；无效值记录设置读取警告，数据库读取错误继续返回错误。两个键在同一设置事务内更新，设置实际变化时递增 `metadata_version`；事务提交后发布当前 MCP 设置供连接准入读取。
+
 ### 2.7 版本与失效（`data_day_versions`）
 
 - `data_day_versions(source, utc_date)` 追踪 `intervals`（含时钟段边界变化）、`availability`、`web`、`annotations`、`gaps` 五类来源的逐 UTC 日版本号。

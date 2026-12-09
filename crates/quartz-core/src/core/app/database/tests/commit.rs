@@ -57,6 +57,7 @@ fn settings_notification_precedes_sync_and_failure_skips_hotkeys() {
                         .expect("settings update"),
                 ),
                 settings: Some(PreparedSettings {
+                    mcp: tokio::sync::watch::channel(Default::default()).0,
                     system: quartz_schema::settings::EffectiveUiSettings {
                         resident: Default::default(),
                         prewarm: Default::default(),
@@ -466,4 +467,122 @@ fn capture_post_commit_publish_disconnect_propagates() {
             source: SendMainCommandError::Disconnected,
         })
     ));
+}
+
+#[test]
+fn mcp_settings_published_before_settings_reply() {
+    use quartz_schema::settings::{McpPrivacy, McpSettings};
+    for notification_succeeds in [true, false] {
+        let mut fixture = Fixture::new();
+        let expected = McpSettings {
+            enabled: true,
+            privacy: McpPrivacy::Detailed,
+        };
+        let (published, settings) = tokio::sync::watch::channel(McpSettings::default());
+        let (reply, received) = tokio::sync::oneshot::channel();
+        let received = Arc::new(std::sync::Mutex::new(received));
+        let observed_reply = Arc::clone(&received);
+        let observed_settings = settings.clone();
+        let reader = std::sync::Mutex::new(
+            quartz_data::store::ReadOnlyStore::open_facts(
+                &fixture._directory.path().join("quartz.db"),
+            )
+            .expect("settings reader"),
+        );
+        let mut ports = crate::persistence::dispatch::SettingsPorts::for_test();
+        let system = ports.system;
+        ports.mcp = published;
+        ports.notify = Arc::new(move |_| {
+            assert_eq!(*observed_settings.borrow(), expected);
+            assert!(matches!(
+                observed_reply.lock().expect("reply lock").try_recv(),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+            ));
+            let stored = reader
+                .lock()
+                .expect("reader lock")
+                .settings_response(system, Default::default())
+                .expect("committed settings");
+            assert_eq!(stored.mcp, expected);
+            if notification_succeeds {
+                Ok(())
+            } else {
+                Err(crate::core::app::ports::QueueUiError)
+            }
+        });
+        fixture
+            .database
+            .write_command(WriteCommand {
+                completion: None,
+                request: WriteRequest::SettingsSet(
+                    serde_json::from_value(
+                        serde_json::json!({"mcp":{"enabled":true,"privacy":"detailed"}}),
+                    )
+                    .expect("MCP update"),
+                ),
+                settings: Some(PreparedSettings {
+                    mcp: ports.mcp,
+                    system: ports.system,
+                    notify: ports.notify,
+                    autostart: Default::default(),
+                }),
+                reply,
+            })
+            .expect("settings write");
+        assert_eq!(*settings.borrow(), expected);
+        let result = received
+            .lock()
+            .expect("reply lock")
+            .try_recv()
+            .expect("settings reply");
+        if notification_succeeds {
+            let WriteResponse::Settings(response) = result.expect("settings success") else {
+                panic!("settings response")
+            };
+            assert_eq!(response.mcp, expected);
+        } else {
+            assert!(result.is_err());
+        }
+    }
+}
+
+#[test]
+fn failed_mcp_settings_write_is_not_published() {
+    use quartz_schema::settings::McpSettings;
+    let mut fixture = Fixture::new();
+    quartz_data::store::test_support::capture::corrupt_setting(
+        &mut fixture.database.store,
+        quartz_data::store::SettingKey::MetadataVersion,
+        &i64::MAX.to_string(),
+    )
+    .expect("exhaust metadata version");
+    let (published, settings) = tokio::sync::watch::channel(McpSettings::default());
+    let (reply, mut received) = tokio::sync::oneshot::channel();
+    let ports = crate::persistence::dispatch::SettingsPorts::for_test();
+    fixture
+        .database
+        .write_command(WriteCommand {
+            completion: None,
+            request: WriteRequest::SettingsSet(
+                serde_json::from_value(
+                    serde_json::json!({"mcp":{"enabled":true,"privacy":"detailed"}}),
+                )
+                .expect("MCP update"),
+            ),
+            settings: Some(PreparedSettings {
+                mcp: published.clone(),
+                system: ports.system,
+                notify: Arc::new(|_| panic!("failed settings must not notify")),
+                autostart: Default::default(),
+            }),
+            reply,
+        })
+        .expect("failed write handled");
+    assert!(received.try_recv().expect("settings reply").is_err());
+    assert_eq!(*settings.borrow(), McpSettings::default());
+    assert!(!settings.has_changed().expect("publisher"));
+    assert_eq!(
+        fixture.database.store.mcp_settings().expect("rolled back"),
+        McpSettings::default()
+    );
 }
