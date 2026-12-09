@@ -53,11 +53,23 @@
 | 写入延迟（策略允许输出后到事务提交） | P95 < 1.5 s；网页隐私合流另有最多 2 秒等待 |
 | 崩溃丢失 | ≤ 60 s |
 
+### 1.5 MCP（`quartz-mcp.exe`）
+
+由 MCP 客户端按需启动，不计入核心与界面的常驻预算，不链接 GPUI，不创建 GPU 设备。
+
+| 资源 | 限制 |
+|---|---|
+| 异步运行时 | 单线程 `current-thread`；阻塞线程池最多 2 个线程，包含 stdin 阻塞读取 |
+| 核心连接 | 每个 MCP 进程一条命名管道连接，首次工具调用时建立 |
+| 请求队列 | 容量 8，队列满返回 `busy` |
+| 文档句柄 | 会话内最多 128 个，10 分钟过期；核心断连或档位变化时清空 |
+| 响应预算 | 默认在 16–32 KiB 范围内，当前为 24 KiB；`byte_budget` 可设为 4–64 KiB，计入完整工具结果；规则文本超预算整体拒绝 |
+
 ## 2. 测量方法
 
 ### 2.1 工具
 
-- `deno task measure --Exe ./target/release/quartz.exe --SettleSeconds 30 --IdleSeconds 600`：要求 Deno 2.9.8 与 Windows 桌面会话，先稳定再采样核心及界面进程，输出 Private Bytes、Private WS、线程数、句柄数、CPU 时间，并报告两个可执行文件的体积。`--ScreenshotPath <文件.png>` 可保存界面截图；稳定与空闲秒数均允许 1–3600。任务显式授予 FFI、进程启动和文件读写权限。
+- `deno task measure --Exe ./target/release/quartz.exe --SettleSeconds 30 --IdleSeconds 600`：要求 Deno 2.9.8 与 Windows 桌面会话，先稳定再采样核心及界面进程，输出 Private Bytes、Private WS、线程数、句柄数、CPU 时间，并报告 `quartz.exe` 及同目录存在的 `quartz-host.exe`、`quartz-mcp.exe` 体积。`--ScreenshotPath <文件.png>` 可保存界面截图；稳定与空闲秒数均允许 1–3600。任务显式授予 FFI、进程启动和文件读写权限。
 - 通过 Deno FFI 调用 `GetProcessMemoryInfo`、`GetProcessTimes`、`GetProcessHandleCount` 与进程快照接口采样。WMI 只在采样前读取机器信息。
 - `EmptyWorkingSet` 不作为优化手段，也不在验收时调用。
 - 模块检查：测量任务通过 `EnumProcessModulesEx` 列出核心与界面加载的模块，检查核心没有 `nv*.dll`。

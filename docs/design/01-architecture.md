@@ -16,15 +16,19 @@ quartz.exe（windows 子系统，核心与界面共用）
 
 quartz-host.exe（console 子系统，M5，由浏览器启动，不链接 GPUI）
 └─ 浏览器 stdio ⇄ 长度与格式校验 ⇄ 命名管道
+
+quartz-mcp.exe（console 子系统，由 MCP 客户端按需启动，不链接 GPUI）
+└─ MCP stdio ⇄ 工具参数校验与字段投影 ⇄ 命名管道（mcp 角色）
 ```
 
-进程数上限：1 个核心 + 最多 1 个界面进程 + 每个已连接浏览器 profile 1 个 host。
+进程数上限：1 个核心 + 最多 1 个界面进程 + 每个已连接浏览器 profile 1 个 host + 每个客户端启动的 MCP 服务实例 1 个 MCP 进程。核心不拉起 MCP 进程；每个 MCP 实例使用一条核心连接，与其他客户端共用最多 8 个管道槽位。
 
 | 模式 | 负责 | 不做 |
 |---|---|---|
 | 核心 | 采集、隐私策略、存储、分类与查询、托盘、管道服务、拉起界面 | 不初始化 GPU、字体系统或任何 GPUI 类型 |
 | 界面 | 展示、交互、规则编辑、标注；所有数据经管道请求核心 | 不打开数据库，不做分类匹配 |
 | host | 字节转发、帧长度与 JSON 结构校验、浏览器身份登记 | 不落盘，不缓冲，不拉起核心 |
+| MCP | 受控只读工具、规则校验、按核心下发档位投影字段、提供资源与提示模板 | 不打开数据库，不调用 AI 服务，不执行导入或自控写操作，不拉起核心 |
 
 **单一事实与计算源**：文档提取、分类匹配与聚合只在核心实现一份，避免服务端与前端各算一套导致口径分歧。
 
@@ -41,6 +45,7 @@ quartz-host.exe（console 子系统，M5，由浏览器启动，不链接 GPUI�
 | `settings get \| set ...` | 命令行 | 经管道读写语言、区域、常驻与预热设置 |
 | `restore-backup <文件> [--yes]` | 命令行 | 核心停止后用迁移备份原子替换生产库（无 `--yes` 仅提示并失败退出） |
 | `rules check <文件>...` | 命令行 | 离线校验规则文件及与已安装规则集组成的树（预览与导入在 UI 完成） |
+| 独立 `quartz-mcp.exe` | MCP 服务端 | MCP 客户端按需启动，通过 stdio 通信；首次工具调用时连接相邻 `quartz.exe` 的核心 |
 | 参数解析失败 | 报错退出 | 退出码 2，不进入核心，防止异常参数误拉起第二个核心 |
 
 **为什么界面必须使用显式 `ui` 子命令**：核心重启或崩溃恢复期间数据目录锁会短暂空出，不能靠“锁是否被占”推断应启动核心还是界面；显式子命令让进程角色仅由调用意图决定，并自然区分普通打开、预热与错误窗口。
@@ -91,6 +96,7 @@ crates/
 ├─ quartz-data     同步 SQLite 存储、迁移、规则存储与快照查询引擎
 ├─ quartz-dev      开发工具入口：模拟数据生成与查询基准，不随发布包交付
 ├─ quartz-host     独立 Native Messaging 主机（M5），不链接 GPUI
+├─ quartz-mcp      独立 stdio MCP 服务端：只读工具、规则校验与字段投影
 ├─ quartz-domain   纯逻辑：采集状态机、区间运算、规则匹配、提取、隐私与自控决策
 ├─ quartz-schema   纯 serde IPC 请求、响应、事件与共享数据结构
 ├─ quartz-protocol 消息信封、分帧编解码、操作表、角色授权、握手与稳定错误码
@@ -110,6 +116,7 @@ crates/
 | `quartz-data` | `quartz-domain`、`quartz-schema`、`quartz-types` |
 | `quartz-ui` | `quartz-i18n`、`quartz-pipe`、`quartz-protocol`、`quartz-schema`、`quartz-types` |
 | `quartz-host` | `quartz-pipe`、`quartz-protocol`、`quartz-schema` |
+| `quartz-mcp` | `quartz-pipe`、`quartz-protocol`、`quartz-schema` |
 | `quartz-pipe` | `quartz-protocol`、`quartz-schema` |
 | `quartz-protocol` | `quartz-schema` |
 | `quartz-schema` | `quartz-types` |

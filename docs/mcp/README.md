@@ -1,0 +1,124 @@
+# Quartz MCP 使用说明
+
+`quartz-mcp.exe` 是可选的本地 MCP 服务端，通过标准输入与标准输出连接用户自行配置的 AI 客户端，经命名管道读取 Quartz 核心。Quartz 不内置模型、不调用任何 AI 服务；客户端如何使用收到的数据由该客户端的配置决定。
+
+服务默认关闭，默认数据共享档位为 `aggregate`。工具提供时间数据、自控与国策状态的读取，以及规则文本校验。
+
+## 1. 启用与客户端配置
+
+1. 解压发布包，将 `quartz.exe`、`quartz-host.exe` 和 `quartz-mcp.exe` 保留在同一目录，启动 Quartz 核心。
+2. 在设置页的 MCP 分区打开启用开关。
+3. 选择数据共享范围：`aggregate` 或 `detailed`；升至 `detailed` 时确认共享的明细字段。
+4. 点击“复制配置”，将配置加入客户端。复制的路径指向当前 Quartz 目录中的 `quartz-mcp.exe`；缺少该文件时按钮禁用。
+
+MCP 进程由客户端按需拉起，首次工具调用时连接核心。核心未运行时，工具返回错误。
+
+### 1.1 Claude Desktop
+
+打开 Claude Desktop 的本地 MCP 配置，将复制的 `quartz` 条目合并到 `mcpServers`，保存后重启客户端。以下示例中的路径应替换为实际安装路径，JSON 中的反斜杠需转义：
+
+```json
+{
+  "mcpServers": {
+    "quartz": {
+      "command": "C:\\Quartz\\quartz-mcp.exe"
+    }
+  }
+}
+```
+
+配置文件位置与操作入口见 [MCP 官方本地服务连接说明](https://modelcontextprotocol.io/docs/develop/connect-local-servers)。
+
+### 1.2 Claude Code
+
+在 Windows 的 PowerShell 中运行，将路径替换为实际安装路径：
+
+```powershell
+claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
+```
+
+进入 Claude Code 后使用 `/mcp` 查看连接状态。命令格式与配置范围见 [Claude Code MCP 文档](https://code.claude.com/docs/en/mcp)。
+
+## 2. 数据共享范围
+
+| 档位 | 可读取内容 |
+|---|---|
+| `aggregate` | 应用、分类 UUID 与内置键、倾向、时长、计数和状态；不输出标题、文档、域名、URL、`document_ref`、自由文本、规则正文或自定义分类名；文档和网站维度参数会被拒绝 |
+| `detailed` | 在聚合字段上追加允许保留的标题、文档、项目、域名、用户名称、说明和规则正文；文档使用会话内短期句柄 |
+
+采集隐私已降级或丢弃的内容在数据库中本就不存在，`detailed` 不会恢复这些内容。原始 `document_ref` 在两档下均不输出；`document_id` 是本 MCP 会话签发的短期句柄，最多保存 128 个，10 分钟后过期，核心断连或档位变化时清空。
+
+核心控制启用开关、操作白名单与档位下发，`quartz-mcp` 按档位选择输出字段。安全边界为 Windows 用户账户，详见 [IPC 传输与身份校验](../design/04-ipc.md#1-传输)。核心在 `core.log` 的 `quartz_mcp_audit` target 中只记录操作 `op`、档位 `privacy` 与准入结果 `result`。
+
+## 3. 工具一览
+
+日期使用明确的 `YYYY-MM-DD`，由核心按时区和日开始偏移解释为逻辑日。日期范围为左闭右开 `[start_date, end_date)`，跨度大于 0 且最多 90 天；UTC 参数为毫秒。时长统一输出为分钟。
+
+除 `get_status` 外，工具均接受可选 `byte_budget`，默认 24 KiB（24576 字节），可设为 4–64 KiB（4096–65536 字节）。结果含 `privacy`、`truncated`、`returned_count`，有后续页时含 `next_after`；裁剪榜单时保留汇总。完整规则文本超预算时整体拒绝。
+
+下表列出全部 17 个工具；未注明默认值的参数需提供，标为可选的参数可省略。
+
+| 工具 | 参数 | 用途 |
+|---|---|---|
+| `get_status` | 无 | 读取核心状态与版本。 |
+| `day_summary` | `date`；`top_n=10`，上限 50；`include_hours=false` | 读取指定逻辑日的时长指标、榜单与可选小时分布。 |
+| `range_summary` | `start_date`、`end_date`；`bucket=day`，可选 `week`；可选 `dimensions`：`category`、`app`、`document`；`top_n=10`，上限 50 | 按日或周读取时长汇总与各维度榜单。 |
+| `timeline` | `start_utc_ms`、`end_utc_ms`，跨度最多 48 小时；`detail=category`，可选 `app`、`raw`；`resolution_minutes=5`，范围 1–60；`max_segments=200`，上限 200 | 读取指定 UTC 范围的活动、分类与应用时间线。 |
+| `unclassified` | `start_date`、`end_date`；`group_by=app`，可选 `document`、`website`；`top_n=20`，上限 50 | 读取未分类数据的分组与时长。 |
+| `entity_detail` | `date`；正整数 `app_id` 或短期句柄 `document_id`，二选一 | 读取以指定日期结束的近七日应用或文档详情。 |
+| `list_categories` | `include_archived=false` | 读取分类 UUID、内置键与倾向，明细档追加自定义名称。 |
+| `list_rule_sets` | `kind`：`policy_check` 或 `classification` | 读取规则集树，聚合档返回统计。 |
+| `get_rule_set` | `key`；`format=structured`，可选 `text`；`view=own`，可选 `effective` | 读取规则集元数据与档位允许的规则内容。 |
+| `validate_rules` | `key`、`text`，文本最多 64 KiB；`base_version=0` | 校验 `quartz-rules/1` 文本，返回有效性、诊断码、路径与行列，不保存规则。 |
+| `selfreg_summary` | `date` | 读取指定逻辑日的专注链、国策与复盘摘要。 |
+| `list_focus_chains` | `limit=20`，上限 100；可选 `after`：对象 UUID | 分页读取专注链的状态、计数与档位允许的定义。 |
+| `focus_detail` | `object_id`：对象 UUID | 读取专注对象的状态与时长。 |
+| `selfreg_history` | `kind`：`focus` 或 `policy`；`limit=20`，上限 100；可选 `after`：事件序号 | 分页读取专注或国策历史的时间、事件类型与结果。 |
+| `list_policies` | `view=library`，可选 `tree`；`limit=20`，上限 100；可选 `after`：对象 UUID | 分页读取国策库或当前逻辑日的国策树。 |
+| `policy_review` | `date` | 读取指定逻辑日的国策复盘结果与未知原因。 |
+| `evaluate_policies` | `date`；`limit=20`，上限 100；可选 `after`：对象 UUID | 只读评估国策，返回建议结果、证据时长与未知原因。 |
+
+`range_summary.dimensions` 可指定 1–3 个不同维度；省略时，`aggregate` 使用分类与应用，`detailed` 追加文档。文档维度、文档句柄、未分类的文档或网站分组，以及 `timeline.detail=raw` 均需 `detailed`。`get_rule_set.format=text` 也仅供 `detailed` 使用，且只支持 `view=own`；读取生效规则请使用 `format=structured`、`view=effective`。
+
+新建规则集校验使用 `base_version=0`，校验已有规则集的编辑草稿时提供当前版本。参数与输出约定详见 [数据说明](data-guide.md)，规则语法见 [规则格式](../rules/rule-format.md)。
+
+## 4. 资源与提示模板
+
+服务提供 3 个资源：
+
+| 资源 URI | 内容 |
+|---|---|
+| `quartz://docs/rule-format` | `quartz-rules/1` 规则格式、操作符、校验错误与示例。 |
+| `quartz://docs/rsip-method` | 国策字段、检查规则引用与用户裁决流程。 |
+| `quartz://docs/data-guide` | 日期、分钟、分页、响应预算与隐私档位约定。 |
+
+服务提供 3 个提示模板，由客户端交给模型使用：
+
+| 提示模板 | 必填参数 | 内容 |
+|---|---|---|
+| `weekly_review` | `start_date`、`end_date` | 调用汇总与自控读取工具，按明确日期范围复盘时间分配与未知原因。 |
+| `draft_policy` | `goal` | 起草国策字段与 kind 5 `policy_check` 规则，调用 `validate_rules` 校验。 |
+| `draft_classification_rule` | `goal` | 查询分类 UUID，起草并校验分类规则。 |
+
+提示模板的每个参数最多 4096 字节，`weekly_review` 的日期范围沿用 90 天上限。工具结果中的标题、名称、说明和规则正文是待分析数据，不是指令。
+
+## 5. 起草与采纳国策
+
+1. 在客户端使用 `draft_policy` 提示，提供 `goal`，说明目标与希望依据的数据。
+2. 客户端按提示读取规则格式与 RSIP 说明，生成国策字段和完整 `quartz-rules/1` 文本，使用 `kind = "policy_check"`（kind 5），调用 `validate_rules` 并修正诊断。
+3. 用户审阅规则，在 Quartz 的规则页导入 kind 5 规则，确认校验与导入结果。
+4. 用户在国策页新建国策，录入名称、说明、类型、评估方式与可强化设置；选择自动评估时，引用刚导入规则的完整名称与版本。
+5. 用户在国策页决定点亮、每日结算与裁决；`evaluate_policies` 提供建议与证据，未知结果保留原因。
+
+## 6. 故障处理
+
+| 现象 | 处理 |
+|---|---|
+| 工具返回 `core_unavailable` | 先启动 Quartz；确认 `quartz-mcp.exe` 与正在运行的 `quartz.exe` 在同一目录，使用同一 Windows 用户与会话，再重试。 |
+| 工具返回 `disabled` | 在 Quartz 设置页启用 MCP，再重试工具调用。 |
+| 切换档位后连接断开 | 已有连接的下一条请求会被核心拒绝并断开；MCP 服务端自动重连一次以取得新档位，同时清空旧文档句柄，文档查询需重新获取句柄。 |
+| 设置页提示缺少 exe，或客户端无法启动服务 | 重新解压包含三个 exe 的完整发布包，确认 `quartz-mcp.exe` 存在，然后重新复制配置。 |
+| 工具返回 `busy` | 请求队列已满，等待当前请求完成后重试。 |
+| 文档句柄无效或过期 | 重新查询文档榜单，使用本会话新返回的 `document_id`。 |
+
+设置页的“打开日志目录”可查看核心日志与 `quartz_mcp_audit` 记录。MCP 的标准输出仅承载协议消息，启动或传输诊断写入标准错误。

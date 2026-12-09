@@ -474,11 +474,12 @@ async function main(): Promise<void> {
     const sizes: Record<string, number> = {
       "quartz.exe": (await Deno.stat(exe)).size,
     };
-    try {
-      sizes["quartz-host.exe"] =
-        (await Deno.stat(join(dirname(exe), "quartz-host.exe"))).size;
-    } catch (error) {
-      if (!(error instanceof Deno.errors.NotFound)) throw error;
+    for (const binary of ["quartz-host.exe", "quartz-mcp.exe"]) {
+      try {
+        sizes[binary] = (await Deno.stat(join(dirname(exe), binary))).size;
+      } catch (error) {
+        if (!(error instanceof Deno.errors.NotFound)) throw error;
+      }
     }
     await Deno.writeTextFile(
       join(output, "report.json"),

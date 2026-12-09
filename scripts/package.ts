@@ -3,7 +3,7 @@ import { join, resolve } from "@std/path";
 import { zipSync } from "fflate";
 import { githubOutput, repository, run, workspaceVersion } from "./common.ts";
 
-const binaries = ["quartz.exe", "quartz-host.exe"];
+const binaries = ["quartz.exe", "quartz-host.exe", "quartz-mcp.exe"];
 
 async function hash(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -39,7 +39,16 @@ async function main(): Promise<void> {
   if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version)) {
     throw new Error(`Invalid package version: ${version}`);
   }
-  // Read both binaries before writing output, so missing input fails without a partial package.
+  const result = await packageBinaries(source, output, mode, version);
+  if (result) await githubOutput(result);
+}
+
+export async function packageBinaries(
+  source: string,
+  output: string,
+  mode: "collect" | "release",
+  version: string,
+): Promise<{ archive: string; checksum: string } | undefined> {
   const entries: Record<string, Uint8Array<ArrayBuffer>> = {};
   const sums: string[] = [];
   for (const binary of binaries) {
@@ -62,8 +71,8 @@ async function main(): Promise<void> {
   const zip = zipSync(entries, { level: 9 });
   await Deno.writeFile(archive, zip);
   await Deno.writeTextFile(checksum, `${await hash(zip)}  ${name}\n`);
-  await githubOutput({ archive, checksum });
   console.log(`Packaged ${archive}`);
+  return { archive, checksum };
 }
 
 if (import.meta.main) await run(main);

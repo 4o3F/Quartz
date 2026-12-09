@@ -4,6 +4,8 @@ A low-resource automatic time tracker for Windows.
 
 Installation and usage notes (Simplified Chinese) are in [docs/install.md](docs/install.md). The design documents are in [docs/design](docs/design/README.md), and the public rule format is described in [docs/rules/rule-format.md](docs/rules/rule-format.md).
 
+可选本地 MCP 服务端的启用、客户端配置与工具说明见 [MCP 使用说明](docs/mcp/README.md)。
+
 ## License
 
 Licensed under either of

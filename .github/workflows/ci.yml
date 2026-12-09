@@ -93,7 +93,7 @@ jobs:
         run: cargo test -p quartz-ui --features preview --locked
 
       - name: Build release binaries
-        run: cargo build --release --locked -p quartz -p quartz-host
+        run: cargo build --release --locked -p quartz -p quartz-host -p quartz-mcp
 
       - name: Collect release binaries and checksums
         run: deno task package collect --output "${{ runner.temp }}/quartz-artifact"

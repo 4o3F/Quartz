@@ -53,7 +53,7 @@ jobs:
           cache-bin: false
 
       - name: Build release binaries
-        run: cargo build --release --locked -p quartz -p quartz-host
+        run: cargo build --release --locked -p quartz -p quartz-host -p quartz-mcp
 
       - name: Package binaries and checksums
         id: package
