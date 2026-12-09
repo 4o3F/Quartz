@@ -108,7 +108,7 @@ async fn initialize_lists_tools_resources_prompts() {
             .as_array()
             .expect("resources")
             .len(),
-        3
+        6
     );
     let prompts = session.request("prompts/list", json!({})).await;
     assert_eq!(
@@ -122,6 +122,9 @@ async fn initialize_lists_tools_resources_prompts() {
         "quartz://docs/rule-format",
         "quartz://docs/rsip-method",
         "quartz://docs/data-guide",
+        "quartz://docs/selfreg-skill",
+        "quartz://docs/selfreg-method",
+        "quartz://docs/policy-design",
     ] {
         let response = session.request("resources/read", json!({"uri":uri})).await;
         assert!(response["result"]["contents"][0]["text"].as_str().is_some());

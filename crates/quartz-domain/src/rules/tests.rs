@@ -367,6 +367,28 @@ fn specification_examples_validate_current_capabilities() {
     }
 }
 #[test]
+fn self_regulation_skill_policy_check_examples_parse() {
+    let guide = include_str!(
+        "../../../../docs/mcp/skills/quartz-self-regulation/references/policy-design.md"
+    );
+    let mut count = 0;
+    for block in guide.split("```toml\n").skip(1) {
+        let source = block.split("```").next().expect("example body");
+        let set = RuleSet::parse(
+            "policy-design.toml",
+            source,
+            ParseContext {
+                origin: RuleOrigin::User,
+                references: &catalog(),
+            },
+        )
+        .expect("supported policy-design example");
+        assert_eq!(set.header.kind, RuleKind::PolicyCheck);
+        count += 1;
+    }
+    assert_eq!(count, 3);
+}
+#[test]
 fn ancestors_only_and_sibling_conflicts() {
     let root = installed(privacy("user.root", None, &rule("one")));
     let child = installed(privacy(

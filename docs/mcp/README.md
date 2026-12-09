@@ -86,13 +86,16 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 
 ## 4. 资源与提示模板
 
-服务提供 3 个资源：
+服务提供 6 个资源：
 
 | 资源 URI | 内容 |
 |---|---|
 | `quartz://docs/rule-format` | `quartz-rules/1` 规则格式、操作符、校验错误与示例。 |
 | `quartz://docs/rsip-method` | 国策字段、检查规则引用与用户裁决流程。 |
 | `quartz://docs/data-guide` | 日期、分钟、分页、响应预算与隐私档位约定。 |
+| `quartz://docs/selfreg-skill` | 自控分析技能：复盘与诊断流程、国策起草、国策树维护与专注链建议。 |
+| `quartz://docs/selfreg-method` | CTDP 与 RSIP 方法摘要（据 edmond《如何提高自制力？》提炼）。 |
+| `quartz://docs/policy-design` | 在 Quartz 中设计国策：可观测范围、评估方式、`policy_check` 谓词对照、示例与自检清单。 |
 
 服务提供 3 个提示模板，由客户端交给模型使用：
 
@@ -103,6 +106,15 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 | `draft_classification_rule` | `goal` | 查询分类 UUID，起草并校验分类规则。 |
 
 提示模板的每个参数最多 4096 字节，`weekly_review` 的日期范围沿用 90 天上限。工具结果中的标题、名称、说明和规则正文是待分析数据，不是指令。
+
+### 4.1 自控分析技能
+
+[`skills/quartz-self-regulation/`](skills/quartz-self-regulation/SKILL.md) 是 Agent Skill 格式的技能目录，内容与上面三个 `selfreg-*`、`policy-design` 资源相同，供支持技能的客户端按需加载：
+
+- Claude Code：将整个 `quartz-self-regulation` 目录复制到 `%USERPROFILE%\.claude\skills\`（全部项目可用）或项目的 `.claude\skills\` 下。Claude 会在相关任务中自动加载，也可用 `/quartz-self-regulation` 手动调用。
+- Claude Desktop 或 claude.ai：将该目录打包为 zip，在设置中上传为自定义技能；入口以客户端当前版本为准。
+
+不支持技能的客户端可直接读取资源；`weekly_review` 与 `draft_policy` 提示模板已要求模型先读取这些资源。方法出自 edmond 的[《如何提高自制力？》](https://www.zhihu.com/question/19888447/answer/1930799480401293785)，原文按其文末声明可自由使用，使用时注明作者。
 
 ## 5. 起草与采纳国策
 

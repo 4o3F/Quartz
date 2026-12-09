@@ -3,7 +3,7 @@ use rmcp::{
     model::{ListResourcesResult, ReadResourceResult, Resource, ResourceContents},
 };
 
-const DOCS: [(&str, &str, &str); 3] = [
+const DOCS: [(&str, &str, &str); 6] = [
     (
         "quartz://docs/rule-format",
         "rule-format",
@@ -18,6 +18,21 @@ const DOCS: [(&str, &str, &str); 3] = [
         "quartz://docs/data-guide",
         "data-guide",
         include_str!("../../../docs/mcp/data-guide.md"),
+    ),
+    (
+        "quartz://docs/selfreg-skill",
+        "selfreg-skill",
+        include_str!("../../../docs/mcp/skills/quartz-self-regulation/SKILL.md"),
+    ),
+    (
+        "quartz://docs/selfreg-method",
+        "selfreg-method",
+        include_str!("../../../docs/mcp/skills/quartz-self-regulation/references/method.md"),
+    ),
+    (
+        "quartz://docs/policy-design",
+        "policy-design",
+        include_str!("../../../docs/mcp/skills/quartz-self-regulation/references/policy-design.md"),
     ),
 ];
 pub(crate) fn list() -> ListResourcesResult {
