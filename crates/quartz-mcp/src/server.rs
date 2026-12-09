@@ -45,9 +45,7 @@ impl ServerHandler for QuartzMcp {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let mut result = ListToolsResult::default();
-        result.tools = tools::catalog();
-        Ok(result)
+        Ok(ListToolsResult::with_all_items(tools::catalog()))
     }
     async fn call_tool(
         &self,

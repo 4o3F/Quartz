@@ -8,8 +8,7 @@ use serde_json::Value;
 use crate::tools;
 
 pub(crate) fn list() -> ListPromptsResult {
-    let mut result = ListPromptsResult::default();
-    result.prompts = vec![
+    ListPromptsResult::with_all_items(vec![
         Prompt::new(
             "weekly_review",
             Some("按明确日期范围复盘时间分配与自控状态"),
@@ -25,8 +24,7 @@ pub(crate) fn list() -> ListPromptsResult {
             Some("起草并校验分类规则"),
             Some(vec![argument("goal")]),
         ),
-    ];
-    result
+    ])
 }
 fn argument(name: &str) -> PromptArgument {
     PromptArgument::new(name).with_required(true)

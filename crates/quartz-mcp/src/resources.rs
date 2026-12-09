@@ -21,16 +21,15 @@ const DOCS: [(&str, &str, &str); 3] = [
     ),
 ];
 pub(crate) fn list() -> ListResourcesResult {
-    let mut result = ListResourcesResult::default();
-    result.resources = DOCS
-        .iter()
-        .map(|(uri, name, text)| {
-            Resource::new(*uri, *name)
-                .with_mime_type("text/markdown")
-                .with_size(text.len() as u64)
-        })
-        .collect();
-    result
+    ListResourcesResult::with_all_items(
+        DOCS.iter()
+            .map(|(uri, name, text)| {
+                Resource::new(*uri, *name)
+                    .with_mime_type("text/markdown")
+                    .with_size(text.len() as u64)
+            })
+            .collect(),
+    )
 }
 pub(crate) fn read(uri: &str) -> Result<ReadResourceResult, ErrorData> {
     let (_, _, text) = DOCS

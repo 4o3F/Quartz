@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{
     output::{self, Handles},
-    tools::{ToolCall, invalid},
+    tools::ToolCall,
 };
 
 const QUEUE_CAPACITY: usize = 8;
