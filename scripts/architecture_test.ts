@@ -1327,3 +1327,66 @@ Deno.test("G9 permits settings_response schema parameters only in settings.rs", 
     ]);
   }
 });
+
+Deno.test("MCP permits only pipe and schema contracts and isolates storage", () => {
+  equal(dependencyWhitelist["quartz-mcp"], [
+    "quartz-pipe",
+    "quartz-protocol",
+    "quartz-schema",
+  ]);
+  for (const name of ["quartz-pipe", "quartz-protocol", "quartz-schema"]) {
+    equal(
+      dependencyViolations(
+        metadata("quartz-mcp", [{ name, kind: null, features: [] }]),
+      ),
+      [],
+    );
+  }
+  for (const kind of [null, "build", "dev"] as const) {
+    for (
+      const name of [
+        "diesel",
+        "diesel_migrations",
+        "rusqlite",
+        "libsqlite3-sys",
+      ]
+    ) {
+      equal(
+        dependencyViolations(
+          metadata("quartz-mcp", [{ name, kind, features: [] }]),
+        ),
+        [
+          `quartz-mcp: forbidden ${
+            kind ?? "normal"
+          } dependency on ${name} (storage dependencies belong in quartz-data)`,
+        ],
+      );
+    }
+  }
+  for (
+    const name of ["quartz-data", "quartz-core", "quartz-domain", "quartz-ui"]
+  ) {
+    const violations = dependencyViolations(
+      metadata("quartz-mcp", [{ name, kind: null, features: [] }]),
+    );
+    equal(violations.length, 1);
+    const source = sourceViolations([{
+      path: "crates/quartz-mcp/src/main.rs",
+      content: `use ${name.replaceAll("-", "_")}::Value;`,
+    }]);
+    equal(
+      source.some((item) => item.includes(`forbidden crate ${name}`)),
+      true,
+    );
+  }
+});
+
+Deno.test("source guard accepts a binary referencing its own package library", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-mcp/src/main.rs",
+      content: "fn main() { quartz_mcp::QuartzMcp::new(); }",
+    }]),
+    [],
+  );
+});

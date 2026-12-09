@@ -19,6 +19,7 @@ export const dependencyWhitelist: Readonly<Record<string, readonly string[]>> =
     "quartz-protocol": ["quartz-schema"],
     "quartz-pipe": ["quartz-protocol", "quartz-schema"],
     "quartz-host": ["quartz-pipe", "quartz-protocol", "quartz-schema"],
+    "quartz-mcp": ["quartz-pipe", "quartz-protocol", "quartz-schema"],
     "quartz-dev": [
       "quartz-core",
       "quartz-data",
@@ -110,6 +111,7 @@ const schemaTransportDependencies = [
 const platformDependencies = ["windows", "windows-core", "windows-sys"];
 // G1 covers dependency kinds and source references, including the process binary.
 const storageIsolatedCrates = [
+  "quartz-mcp",
   "quartz",
   "quartz-core",
   "quartz-ui",
@@ -783,7 +785,10 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
     }
     for (const match of code.matchAll(/\bquartz_[a-zA-Z0-9_]+\b/g)) {
       const dependency = match[0].replaceAll("_", "-");
-      if (!Object.hasOwn(dependencyWhitelist, dependency)) continue;
+      if (
+        (crate === "quartz-mcp" && dependency === crate) ||
+        !Object.hasOwn(dependencyWhitelist, dependency)
+      ) continue;
       if (!dependencyWhitelist[crate]?.includes(dependency)) {
         violations.push(
           `${

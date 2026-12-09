@@ -5,6 +5,7 @@ members = [
     "crates/quartz-data",
     "crates/quartz-dev",
     "crates/quartz-host",
+    "crates/quartz-mcp",
     "crates/quartz-domain",
     "crates/quartz-types",
     "crates/quartz-schema",
@@ -24,6 +25,8 @@ version = "0.3.0"
 publish = false
 
 [workspace.dependencies]
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "macros", "transport-io"] }
+schemars = "1.2.3"
 tokio-util = { version = "0.7.20", default-features = false, features = ["codec"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "io-util", "sync", "macros", "time"] }
