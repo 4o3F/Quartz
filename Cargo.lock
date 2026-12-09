@@ -1241,7 +1241,7 @@ dependencies = [
  "bitflags 2.13.2",
  "diesel_derives",
  "downcast-rs 2.0.2",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "libsqlite3-sys",
  "serde_json",
  "sqlite-wasm-rs",
@@ -2113,7 +2113,7 @@ dependencies = [
  "html5ever",
  "instant",
  "itertools 0.14.0",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "lsp-types",
  "markdown",
  "markup5ever_rcdom",
@@ -2155,7 +2155,7 @@ dependencies = [
  "gpui-pre-sum-tree",
  "instant",
  "itertools 0.14.0",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "log",
  "lsp-types",
  "markdown",
@@ -3362,12 +3362,12 @@ dependencies = [
 
 [[package]]
 name = "jiff"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
+checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
- "jiff-core 1.1.0",
- "jiff-static 1.1.0",
+ "jiff-core 1.1.1",
+ "jiff-static 1.1.1",
  "jiff-tzdb-platform 1.0.0",
  "js-sys",
  "log",
@@ -3389,9 +3389,9 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79"
+checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
 dependencies = [
  "log",
 ]
@@ -3410,11 +3410,11 @@ dependencies = [
 
 [[package]]
 name = "jiff-static"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
+checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
 dependencies = [
- "jiff-core 1.1.0",
+ "jiff-core 1.1.1",
  "proc-macro2",
  "quote",
  "syn 3.0.10",
@@ -5048,7 +5048,7 @@ dependencies = [
  "crossbeam-channel",
  "embed-resource",
  "futures-util",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "num_enum",
  "png",
  "quartz-core",
@@ -5079,7 +5079,7 @@ dependencies = [
  "crossbeam-channel",
  "futures-util",
  "hmac 0.13.0",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "png",
  "quartz-data",
  "quartz-domain",
@@ -5106,7 +5106,7 @@ version = "0.3.0"
 dependencies = [
  "diesel",
  "diesel_migrations",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "libsqlite3-sys",
  "num-traits",
  "num_enum",
@@ -5128,7 +5128,7 @@ name = "quartz-dev"
 version = "0.3.0"
 dependencies = [
  "clap",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "quartz-core",
  "quartz-data",
  "quartz-domain",
@@ -5150,7 +5150,7 @@ dependencies = [
  "icu_casemap",
  "icu_normalizer",
  "idna",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "quartz-types",
  "regex",
  "serde",
@@ -5185,7 +5185,7 @@ dependencies = [
 name = "quartz-mcp"
 version = "0.3.0"
 dependencies = [
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "quartz-pipe",
  "quartz-protocol",
  "quartz-schema",
@@ -5215,7 +5215,7 @@ dependencies = [
 name = "quartz-protocol"
 version = "0.3.0"
 dependencies = [
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "quartz-schema",
  "serde",
  "serde_json",
@@ -5228,7 +5228,7 @@ dependencies = [
 name = "quartz-schema"
 version = "0.3.0"
 dependencies = [
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "quartz-types",
  "serde",
  "serde_json",
@@ -5254,7 +5254,7 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "num-traits",
  "quartz-i18n",
  "quartz-pipe",
@@ -5705,7 +5705,7 @@ checksum = "cd5a841e76c67fd1268613d8117baaf6b021019b07bc152b2dca77865865fc2d"
 dependencies = [
  "futures",
  "indexmap",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "libc",
  "pastey 0.2.3",
  "percent-encoding",
