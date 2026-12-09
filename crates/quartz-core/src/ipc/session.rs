@@ -86,6 +86,9 @@ enum State {
 pub struct ConnectionSession {
     state: State,
     allowed: AllowedRoles,
+    /// Privacy level reported in the MCP hello; a later change closes the session so the
+    /// client reconnects and learns the new level.
+    mcp_privacy: Option<McpPrivacy>,
 }
 #[derive(Debug)]
 pub enum Action {
@@ -186,6 +189,7 @@ impl ConnectionSession {
         Self {
             state: State::HelloPending,
             allowed,
+            mcp_privacy: None,
         }
     }
     pub(crate) fn hello_pending(&self) -> bool {
@@ -266,6 +270,7 @@ impl ConnectionSession {
                     if !mcp.enabled {
                         return Action::error(Some(id), ErrorKind::Forbidden);
                     }
+                    self.mcp_privacy = Some(mcp.privacy);
                 }
                 let response = HelloResponse {
                     mcp_privacy: (role == Role::Mcp).then_some(mcp.privacy),
@@ -290,12 +295,13 @@ impl ConnectionSession {
             }
             State::Ready(role) => {
                 if role.role() == Role::Mcp {
+                    let unchanged = self.mcp_privacy == Some(mcp.privacy);
                     audit_mcp(
                         request.op,
                         mcp.privacy,
-                        mcp.enabled && Role::Mcp.authorize(request.op).is_ok(),
+                        mcp.enabled && unchanged && Role::Mcp.authorize(request.op).is_ok(),
                     );
-                    if !mcp.enabled {
+                    if !mcp.enabled || !unchanged {
                         self.state = State::Closing;
                         return Action::error(Some(id), ErrorKind::Forbidden);
                     }

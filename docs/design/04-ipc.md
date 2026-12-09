@@ -103,7 +103,7 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 `browser` 角色只接受同目录 `quartz-host.exe` 的连接，帧上限 256 KiB，握手 `hello` 须带 `browser {browser, profile_instance_id}`（见 05-browser.md）。M7 的 `selfreg.page`、`focus.*`、`policy.*` 与 `selfreg` 主题不向 `browser` 开放。`external` 业务权限为信号种类与对象作用域的交集，不能调用裁决、清零、熄灭或源管理；用户裁决入口只接受 `ui` 或明确列入白名单的 `cli` 操作。
 
-`mcp` 角色只接受同目录 `quartz-mcp.exe` 的连接，`hello` 无角色专属载荷，操作按上表逐项授权。`mcp.enabled` 默认关闭；关闭时握手返回 `forbidden` 并断开。握手后每条 MCP 请求在准入前重新检查当前设置，关闭后下一条请求返回 `forbidden` 并断开。订阅与取消订阅仅允许 `ui`。
+`mcp` 角色只接受同目录 `quartz-mcp.exe` 的连接，`hello` 无角色专属载荷，操作按上表逐项授权。`mcp.enabled` 默认关闭；关闭时握手返回 `forbidden` 并断开。握手后每条 MCP 请求在准入前重新检查当前设置，关闭后下一条请求返回 `forbidden` 并断开；隐私档与握手时下发的档位不同时同样返回 `forbidden` 并断开，客户端重连后取得新档位。订阅与取消订阅仅允许 `ui`。
 
 `settings.get` 与 `settings.set` 响应包含 `mcp: {enabled, privacy}`。`settings.set` 的 `mcp` 补丁只允许 `ui` 提交，CLI 提交该字段返回 `forbidden`；授权按字段存在性检查，对象、数组形式及字段值解码失败时均生效。补丁省略的字段保持原值，未知字段和显式 `null` 返回 `bad_request`。核心启动时读取 MCP 设置，每次设置事务提交成功后、回复前发布当前值，连接准入读取已发布的设置。
 

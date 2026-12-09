@@ -24,9 +24,11 @@ fn ready(role: ReadyRole) -> ConnectionSession {
         ReadyRole::Browser => AllowedRoles::Host,
         ReadyRole::Mcp => AllowedRoles::Mcp,
     };
+    let mcp_privacy = matches!(role, ReadyRole::Mcp).then(McpPrivacy::default);
     ConnectionSession {
         state: State::Ready(role),
         allowed,
+        mcp_privacy,
     }
 }
 #[test]
@@ -621,6 +623,7 @@ fn duplicate_hello_rejects_request_and_preserves_negotiated_role() {
     let mut session = ConnectionSession {
         state: State::Ready(ReadyRole::Cli),
         allowed: AllowedRoles::Quartz,
+        mcp_privacy: None,
     };
     let action = session.receive(request(2, Op::Hello, serde_json::json!({"proto":{"min":1,"max":1},"role":"ui","ui":{"state":"visible"},"client_version":"test"})), &receiver.borrow().status);
     assert_eq!(
@@ -1328,4 +1331,51 @@ fn mcp_audit_has_no_private_markers() {
         assert!(text.contains(expected), "{text}");
     }
     assert!(!text.contains("private-"), "{text}");
+}
+
+#[test]
+fn mcp_session_closes_after_privacy_change() {
+    let publisher =
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("mcp-privacy-change".into()));
+    let status = publisher.subscribe();
+    let detailed = McpSettings {
+        enabled: true,
+        privacy: McpPrivacy::Detailed,
+    };
+    let mut session = ConnectionSession::new(AllowedRoles::Mcp);
+    session.receive_with_mcp(
+        request(
+            1,
+            Op::Hello,
+            serde_json::json!({
+                "proto":{"min":1,"max":1}, "client_version":"test", "role":"mcp"
+            }),
+        ),
+        &status.borrow().status,
+        detailed,
+    );
+    let unchanged = session.receive_with_mcp(
+        request(2, Op::CoreStatus, serde_json::json!({})),
+        &status.borrow().status,
+        detailed,
+    );
+    assert!(!matches!(
+        unchanged.reply().outcome,
+        ResponseOutcome::Err { .. }
+    ));
+    let downgraded = session.receive_with_mcp(
+        request(3, Op::CoreStatus, serde_json::json!({})),
+        &status.borrow().status,
+        McpSettings {
+            enabled: true,
+            privacy: McpPrivacy::Aggregate,
+        },
+    );
+    assert_eq!(
+        downgraded.reply().outcome,
+        ResponseOutcome::Err {
+            error: ProtocolError::new(ErrorKind::Forbidden)
+        }
+    );
+    assert!(session.closing());
 }
