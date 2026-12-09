@@ -7,6 +7,7 @@ use quartz_protocol::ControlOp;
 pub(crate) enum PrewarmGate {
     #[default]
     Hidden,
+    Opening,
     Opened,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,18 +17,32 @@ pub(crate) enum PrewarmAction {
     Quit,
 }
 impl PrewarmGate {
+    /// Accepts an open result only while the session still wants that window.
+    pub(crate) fn finish_open(&mut self, lifecycle: SessionLifecycle) -> bool {
+        if lifecycle == SessionLifecycle::Running && *self == Self::Opening {
+            *self = Self::Opened;
+            true
+        } else {
+            false
+        }
+    }
     pub(crate) fn receive(&mut self, event: &LinkEvent) -> PrewarmAction {
         match event {
-            LinkEvent::Disconnected
-            | LinkEvent::Control(ControlOp::UiShutdown)
-            | LinkEvent::Connection(ConnectionState::Failed(_)) => PrewarmAction::Quit,
+            LinkEvent::Disconnected | LinkEvent::Control(ControlOp::UiShutdown) => {
+                *self = Self::Hidden;
+                PrewarmAction::Quit
+            }
+            LinkEvent::Connection(ConnectionState::Failed(_)) => match self {
+                Self::Hidden => PrewarmAction::Quit,
+                Self::Opening | Self::Opened => PrewarmAction::Wait,
+            },
             LinkEvent::Control(ControlOp::UiShow | ControlOp::UiActivate)
             | LinkEvent::OpenReview(_) => match self {
                 Self::Hidden => {
-                    *self = Self::Opened;
+                    *self = Self::Opening;
                     PrewarmAction::Open
                 }
-                Self::Opened => PrewarmAction::Wait,
+                Self::Opening | Self::Opened => PrewarmAction::Wait,
             },
             LinkEvent::Selfreg(_)
             | LinkEvent::SelfregConflict
@@ -73,10 +88,11 @@ impl WindowCloseDecision {
     }
 }
 
-/// Whether the UI session already owns a GPUI window.
+/// Whether the UI window is absent, being created or available for reuse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WindowPresence {
     Absent,
+    Opening,
     Present,
 }
 impl WindowPresence {
@@ -92,12 +108,14 @@ impl WindowPresence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShowWindowDecision {
     CreateWindow,
+    WaitForOpening,
     ReuseWindow,
 }
 impl ShowWindowDecision {
     pub(crate) const fn decide(presence: WindowPresence) -> Self {
         match presence {
             WindowPresence::Absent => Self::CreateWindow,
+            WindowPresence::Opening => Self::WaitForOpening,
             WindowPresence::Present => Self::ReuseWindow,
         }
     }
@@ -149,6 +167,52 @@ mod tests {
             PrewarmAction::Wait
         );
         assert_eq!(gate.receive(&LinkEvent::Disconnected), PrewarmAction::Quit);
+    }
+    #[test]
+    fn opening_waits_for_repeated_show_activate_and_review_requests() {
+        let mut gate = PrewarmGate::Opening;
+        for event in [
+            LinkEvent::Control(ControlOp::UiShow),
+            LinkEvent::Control(ControlOp::UiActivate),
+            LinkEvent::OpenReview(quartz_schema::selfreg::SelfregOpenReview::PendingList),
+        ] {
+            assert_eq!(gate.receive(&event), PrewarmAction::Wait);
+            assert_eq!(gate, PrewarmGate::Opening);
+        }
+        assert_eq!(
+            ShowWindowDecision::decide(WindowPresence::Opening),
+            ShowWindowDecision::WaitForOpening
+        );
+        assert!(gate.finish_open(SessionLifecycle::Running));
+        assert!(!gate.finish_open(SessionLifecycle::Running));
+    }
+    #[test]
+    fn cancelled_or_stopping_open_is_not_accepted() {
+        for (mut gate, lifecycle) in [
+            (PrewarmGate::Hidden, SessionLifecycle::Running),
+            (PrewarmGate::Opening, SessionLifecycle::Stopping),
+        ] {
+            assert!(!gate.finish_open(lifecycle));
+        }
+        for event in [
+            LinkEvent::Control(ControlOp::UiShutdown),
+            LinkEvent::Disconnected,
+        ] {
+            let mut gate = PrewarmGate::Opening;
+            assert_eq!(gate.receive(&event), PrewarmAction::Quit);
+            assert_eq!(gate, PrewarmGate::Hidden);
+            assert!(!gate.finish_open(SessionLifecycle::Running));
+            assert!(!gate.finish_open(SessionLifecycle::Stopping));
+        }
+    }
+    #[test]
+    fn opening_retains_connection_failure_for_the_recovery_window() {
+        let mut gate = PrewarmGate::Opening;
+        let event = LinkEvent::Connection(ConnectionState::Failed(crate::failure::Failure::new(
+            crate::failure::FailureKind::CoreNotRunning,
+        )));
+        assert_eq!(gate.receive(&event), PrewarmAction::Wait);
+        assert!(gate.finish_open(SessionLifecycle::Running));
     }
     #[test]
     fn shutdown_and_connection_failure_exit_without_opening() {
@@ -281,6 +345,8 @@ mod tests {
             ShowWindowDecision::decide(WindowPresence::Present),
             ShowWindowDecision::ReuseWindow
         );
+        assert_eq!(gate, PrewarmGate::Opening);
+        assert!(gate.finish_open(SessionLifecycle::Running));
         assert_eq!(gate, PrewarmGate::Opened);
         gate = PrewarmGate::Hidden;
         assert_eq!(

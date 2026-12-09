@@ -97,7 +97,7 @@ impl RunOptions {
             appearance,
             theme,
             crate::app::WindowClosePolicy::Managed,
-            move |cx| {
+            move |_, cx| {
                 let bridge = match &failure {
                     None => Some(match initial {
                         InitialWindow::Visible => LinkBridge::start(),

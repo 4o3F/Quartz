@@ -5,7 +5,7 @@ use super::{
     recovery_window::LaunchWindow,
     single_instance::RunUiError,
     state::LaunchState,
-    window::UiWindow,
+    window::{PendingWindow, UiWindow, WindowRequest},
 };
 use crate::{
     format::Formatter,
@@ -26,6 +26,8 @@ pub(super) struct UiSession {
     deferred_error: Rc<RefCell<Option<RunUiError>>>,
     state: Rc<RefCell<LaunchState>>,
     window: Option<UiWindow>,
+    pending_window: Option<PendingWindow>,
+    pending_events: Vec<LinkEvent>,
     gate: PrewarmGate,
     policy: crate::instance::InstancePolicy,
     lifecycle: SessionLifecycle,
@@ -45,6 +47,8 @@ impl UiSession {
                 deferred_error,
                 state: Rc::new(RefCell::new(LaunchState::new(formatter, connection, link))),
                 window: None,
+                pending_window: None,
+                pending_events: Vec::new(),
                 gate: PrewarmGate::Hidden,
                 policy,
                 lifecycle: SessionLifecycle::Running,
@@ -73,6 +77,8 @@ impl UiSession {
         )
     }
     pub(super) fn finish_hide(&mut self, cx: &mut gpui_kit::App) -> WindowCloseDecision {
+        let opening = self.pending_window.is_some();
+        self.cancel_pending_window(cx);
         if let Some(window) = &self.window {
             window.view().update(cx, |view, cx| view.prepare_hide(cx));
             if let Some(generations) = window.view().read(cx).query_generations(cx) {
@@ -90,9 +96,23 @@ impl UiSession {
             self.lifecycle = SessionLifecycle::Stopping;
             return WindowCloseDecision::Destroy;
         }
-        WindowCloseDecision::Hide
+        if opening {
+            WindowCloseDecision::Destroy
+        } else {
+            WindowCloseDecision::Hide
+        }
+    }
+    fn cancel_pending_window(&mut self, cx: &mut gpui_kit::App) {
+        if let Some(pending) = self.pending_window.take() {
+            pending.cancel(cx);
+        }
+        self.pending_events.clear();
+        if self.gate == PrewarmGate::Opening {
+            self.gate = PrewarmGate::Hidden;
+        }
     }
     fn destroy_existing_window(&mut self, cx: &mut gpui_kit::App) {
+        self.cancel_pending_window(cx);
         if let Some(window) = self.window.take() {
             if let Some(generations) = window.view().read(cx).query_generations(cx) {
                 self.query_generations = generations;
@@ -111,15 +131,87 @@ impl UiSession {
         cx.quit();
     }
     fn create_window(&mut self, cx: &mut gpui_kit::App) -> Result<(), RunUiError> {
-        let handle = UiWindow::open(
+        if self.pending_window.is_some() || self.lifecycle != SessionLifecycle::Running {
+            return Ok(());
+        }
+        let request = Rc::new(WindowRequest::default());
+        let task = UiWindow::open(
             Rc::clone(&self.state),
             self.query_generations,
             self.self_ref.clone(),
+            Rc::clone(&request),
             cx,
         )?;
-        self.window = Some(handle);
-        self.gate = PrewarmGate::Opened;
+        let session = self.self_ref.clone();
+        let completion = Rc::clone(&request);
+        // Retain the continuation: dropping it cancels the asynchronous window request.
+        let task = cx.spawn(async move |cx| {
+            let result = task.await;
+            cx.update(|cx| {
+                let Some(session) = session.upgrade() else {
+                    if let Ok(window) = result {
+                        window.remove(cx);
+                    }
+                    return;
+                };
+                session.borrow_mut().finish_open(completion, result, cx);
+            });
+        });
+        self.pending_window = Some(PendingWindow::new(task, request, cx));
+        self.gate = PrewarmGate::Opening;
         Ok(())
+    }
+    fn finish_open(
+        &mut self,
+        request: Rc<WindowRequest>,
+        result: Result<UiWindow, RunUiError>,
+        cx: &mut gpui_kit::App,
+    ) {
+        let current = self
+            .pending_window
+            .as_ref()
+            .is_some_and(|pending| Rc::ptr_eq(&pending.request, &request));
+        if !current {
+            if let Ok(window) = result {
+                window.remove(cx);
+            }
+            return;
+        }
+        match result {
+            Ok(window) if self.gate.finish_open(self.lifecycle) => {
+                if let Some(pending) = self.pending_window.take() {
+                    pending.accept();
+                }
+                let handle = window.handle();
+                let view = window.view().clone();
+                self.window = Some(window);
+                let events = std::mem::take(&mut self.pending_events);
+                if let Err(error) = handle.update(cx, |_, window, cx| {
+                    view.update(cx, |view, cx| {
+                        for event in events {
+                            Self::deliver(event, view, window, cx);
+                        }
+                    });
+                }) {
+                    tracing::debug!(%error, "UI window closed before pending event delivery");
+                    self.last_window_closed(cx);
+                }
+            }
+            Ok(window) => {
+                if let Some(pending) = self.pending_window.take() {
+                    pending.accept();
+                }
+                self.cancel_pending_window(cx);
+                window.remove(cx);
+            }
+            Err(error) => {
+                tracing::error!(%error, "could not open UI window");
+                self.cancel_pending_window(cx);
+                *self.deferred_error.borrow_mut() = Some(error);
+                self.lifecycle = SessionLifecycle::Stopping;
+                cx.quit();
+            }
+        }
     }
     fn is_running_opened(&self) -> bool {
         self.lifecycle == SessionLifecycle::Running && self.gate == PrewarmGate::Opened
@@ -137,6 +229,9 @@ impl UiSession {
         }
     }
     fn reuse_window(&mut self, cx: &mut gpui_kit::App) -> Result<(), RunUiError> {
+        if self.pending_window.is_some() {
+            return Ok(());
+        }
         let Some(existing) = &self.window else {
             return self.create_window(cx);
         };
@@ -204,13 +299,23 @@ impl UiSession {
         Ok(())
     }
     pub(super) fn open(&mut self, cx: &mut gpui_kit::App) -> Result<(), RunUiError> {
-        match ShowWindowDecision::decide(WindowPresence::from_option(self.window.as_ref())) {
+        if self.lifecycle != SessionLifecycle::Running {
+            return Ok(());
+        }
+        let presence = if self.pending_window.is_some() {
+            WindowPresence::Opening
+        } else {
+            WindowPresence::from_option(self.window.as_ref())
+        };
+        match ShowWindowDecision::decide(presence) {
             ShowWindowDecision::CreateWindow => self.create_window(cx),
+            ShowWindowDecision::WaitForOpening => Ok(()),
             ShowWindowDecision::ReuseWindow => self.reuse_window(cx),
         }
     }
     pub(super) fn last_window_closed(&mut self, cx: &mut gpui_kit::App) {
         if self.lifecycle == SessionLifecycle::Stopping {
+            self.cancel_pending_window(cx);
             self.window = None;
             cx.quit();
             return;
@@ -248,12 +353,16 @@ impl UiSession {
         event: LinkEvent,
         cx: &mut gpui_kit::App,
     ) -> Result<(), RunUiError> {
+        if self.lifecycle != SessionLifecycle::Running {
+            return Ok(());
+        }
         let event = match event {
             LinkEvent::OpenReview(intent) => {
-                if self.lifecycle != SessionLifecycle::Running {
+                self.open(cx)?;
+                if self.pending_window.is_some() {
+                    self.pending_events.push(LinkEvent::OpenReview(intent));
                     return Ok(());
                 }
-                self.open(cx)?;
                 if let Some(window) = &self.window {
                     let view = window.view().clone();
                     let _ = window.handle().update(cx, |_, window, cx| {
@@ -281,6 +390,18 @@ impl UiSession {
                 PrewarmAction::Wait => {}
                 PrewarmAction::Open => self.open(cx)?,
                 PrewarmAction::Quit => self.shutdown_and_quit(cx),
+            },
+            PrewarmGate::Opening => match self.gate.receive(&event) {
+                PrewarmAction::Quit => self.shutdown_and_quit(cx),
+                PrewarmAction::Wait => {
+                    if !matches!(
+                        event,
+                        LinkEvent::Control(ControlOp::UiShow | ControlOp::UiActivate)
+                    ) {
+                        self.pending_events.push(event);
+                    }
+                }
+                PrewarmAction::Open => self.open(cx)?,
             },
             PrewarmGate::Opened => {
                 let action = event.window_action();

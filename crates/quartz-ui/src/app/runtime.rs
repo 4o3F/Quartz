@@ -168,22 +168,42 @@ impl WindowClosePolicy {
     }
 }
 
+/// Returns failures from window tasks through the synchronous application run loop.
+pub(crate) struct GpuiFailure<E> {
+    failure: Rc<Cell<Option<E>>>,
+}
+impl<E> Clone for GpuiFailure<E> {
+    fn clone(&self) -> Self {
+        Self {
+            failure: Rc::clone(&self.failure),
+        }
+    }
+}
+impl<E> GpuiFailure<E> {
+    pub(crate) fn fail(&self, error: E, cx: &mut App) {
+        self.failure.set(self.failure.take().or(Some(error)));
+        cx.quit();
+    }
+}
+
 /// Starts GPUI in `language` and `appearance` with `theme`, lets `open` open the windows and runs
 /// until the selected window lifecycle quits the application.
 ///
 /// # Errors
-/// Returns the error of `open`, which also quits the application.
+/// Returns the first synchronous or reported asynchronous error, which also quits the application.
 pub(crate) fn run_gpui<E: 'static>(
     language: Language,
     appearance: Appearance,
     theme: ThemeBundle,
     close_policy: WindowClosePolicy,
-    open: impl FnOnce(&mut App) -> Result<(), E> + 'static,
+    open: impl FnOnce(GpuiFailure<E>, &mut App) -> Result<(), E> + 'static,
 ) -> Result<(), E> {
     language.set_global();
     gpui_kit::component::set_locale(language.code());
     let failure: Rc<Cell<Option<E>>> = Rc::new(Cell::new(None));
-    let report = Rc::clone(&failure);
+    let report = GpuiFailure {
+        failure: Rc::clone(&failure),
+    };
     gpui_kit::application()
         .with_assets(AppAssets)
         .with_quit_mode(close_policy.quit_mode())
@@ -193,9 +213,8 @@ pub(crate) fn run_gpui<E: 'static>(
             #[cfg(feature = "preview")]
             cx.set_global(theme.preview);
             SystemTheme::install(theme, appearance, cx);
-            if let Err(error) = open(cx) {
-                report.set(Some(error));
-                cx.quit();
+            if let Err(error) = open(report.clone(), cx) {
+                report.fail(error, cx);
             }
         });
     failure.take().map_or(Ok(()), Err)
