@@ -1558,6 +1558,8 @@ selfreg.page.form_unit:
   en: "Default unit type label (optional)"
 selfreg.page.form_arities:
   en: "Hierarchy arities (comma-separated; blank for none)"
+selfreg.page.form_description_error:
+  en: "Enter a description."
 selfreg.page.form_name_error:
   en: "Enter a name."
 selfreg.page.form_duration_error:

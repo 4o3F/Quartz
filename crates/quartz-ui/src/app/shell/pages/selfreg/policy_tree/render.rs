@@ -26,6 +26,10 @@ impl PolicyTreeView<'_> {
         let mut has_banners = false;
         if self.selfreg.page_error().is_some() || self.selfreg.conflicted() {
             has_banners = true;
+            let code = self
+                .selfreg
+                .page_error()
+                .map(|error| error.code().to_string());
             let title = shell_formatter.text(if self.selfreg.conflicted() {
                 Msg::FocusStateChanged
             } else {
@@ -41,7 +45,7 @@ impl PolicyTreeView<'_> {
                         },
                         title: Some(&title),
                         body: &shell_formatter.text(Msg::SettingsLoadFailedMessage),
-                        code: None,
+                        code: code.as_deref(),
                         page: true,
                     },
                     Some(

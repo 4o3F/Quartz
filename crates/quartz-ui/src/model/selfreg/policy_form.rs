@@ -68,6 +68,10 @@ impl PolicyForm {
         if self.name.trim().is_empty() {
             return Err(Msg::SelfregFormNameError);
         }
+        // The core rejects a blank description; catch it here so the field can say why.
+        if self.description.trim().is_empty() {
+            return Err(Msg::SelfregFormDescriptionError);
+        }
         let evaluation = if self.evaluation == Evaluation::Manual {
             wire::selfreg::PolicyEvaluationMode::Manual {}
         } else {

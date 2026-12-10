@@ -280,6 +280,7 @@ fn enabled_page() -> SelfRegPage {
 fn policy_definitions_validate_rule_references() {
     let mut policy = PolicyForm::new(id(3));
     policy.name = "Walk".into();
+    policy.description = "Daily walk".into();
     policy.evaluation = Evaluation::Automatic;
     assert_eq!(
         policy.definition().expect_err("reference"),
@@ -412,6 +413,11 @@ fn create_and_update_preserve_definition_and_use_their_existing_version_rules() 
     assert!(matches!(page.save_policy(&form, uuid()), Effect::None));
     assert_eq!(page.draft.validation, Some(Msg::SelfregFormNameError));
     form.name = " Walk ".into();
+    assert!(matches!(page.save_policy(&form, uuid()), Effect::None));
+    assert_eq!(
+        page.draft.validation,
+        Some(Msg::SelfregFormDescriptionError)
+    );
     form.description = "Daily walk".into();
     let definition = form.definition().expect("valid definition");
     let Effect::SendWrite(PolicyWrite::PolicyCreate(request)) = page.save_policy(&form, uuid())
@@ -436,6 +442,7 @@ fn create_and_update_preserve_definition_and_use_their_existing_version_rules() 
 fn automatic_strengthenable_form_round_trips_and_validates_description() {
     let mut form = PolicyForm::new(id(3));
     form.name = "Walk".into();
+    form.description = "Daily walk".into();
     form.evaluation = Evaluation::Suggestion;
     form.rule_name = "user.checks/walk".into();
     form.rule_version = "4".into();

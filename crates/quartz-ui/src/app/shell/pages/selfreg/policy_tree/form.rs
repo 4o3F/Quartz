@@ -37,7 +37,7 @@ impl PolicyTreeView<'_> {
                 ui,
                 Field::Description,
                 Msg::SelfregFormDescription,
-                false,
+                true,
                 cx,
             ))
             .child(self.render_policy_kind(ui, form, cx))
@@ -169,9 +169,21 @@ impl PolicyTreeView<'_> {
     ) -> AnyElement {
         let shell_formatter = self.context.env.read(cx).formatter;
 
-        let invalid = field == Field::Name
-            && matches!(&self.form,Some(Form::Policy(form)) if form.name.trim().is_empty())
-            && self.selfreg.validation().is_some();
+        let missing = match (&self.form, field) {
+            (Some(Form::Policy(form)), Field::Name) => form
+                .name
+                .trim()
+                .is_empty()
+                .then_some(Msg::SelfregFormNameError),
+            (Some(Form::Policy(form)), Field::Description) => form
+                .description
+                .trim()
+                .is_empty()
+                .then_some(Msg::SelfregFormDescriptionError),
+            _ => None,
+        }
+        .filter(|_| self.selfreg.validation().is_some());
+        let invalid = missing.is_some();
         let options = InputOptions {
             invalid,
             state: if self.selfreg.busy() {
@@ -219,7 +231,7 @@ impl PolicyTreeView<'_> {
         } else {
             div().into_any_element()
         };
-        let error = invalid.then(|| shell_formatter.text(Msg::SelfregFormNameError));
+        let error = missing.map(|message| shell_formatter.text(message));
         ui.field(
             FieldOptions {
                 label: Some(&shell_formatter.text(label)),

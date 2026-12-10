@@ -386,6 +386,7 @@ messages! {
     SelfregFormUnit => "selfreg.page.form_unit",
     SelfregFormArities => "selfreg.page.form_arities",
     SelfregFormNameError => "selfreg.page.form_name_error",
+    SelfregFormDescriptionError => "selfreg.page.form_description_error",
     SelfregFormDurationError => "selfreg.page.form_duration_error",
     SelfregFormAritiesError => "selfreg.page.form_arities_error",
     SelfregFormReservationNone => "selfreg.page.form_reservation_none",
