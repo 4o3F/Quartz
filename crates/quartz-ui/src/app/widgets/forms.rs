@@ -156,24 +156,24 @@ impl Widgets<'_> {
     }
 
     /// `TextArea` shares the input border and accepts live multiline editor content.
+    ///
+    /// The content is at least `rows` body lines tall and the box hugs it, so a growing
+    /// editor (`TextareaState::auto_grow`) pushes the counter down instead of leaving a gap.
     pub(crate) fn text_area(
         &self,
         id: impl Into<ElementId>,
         options: InputOptions,
-        rows: Option<u16>,
+        rows: u16,
         content: impl IntoElement,
         counter: Option<&str>,
     ) -> ControlDiv {
-        self.input(id, options, div().flex_1().w_full().child(content))
+        let content = div()
+            .w_full()
+            .min_h(self.line_height(Ramp::Body) * f32::from(rows))
+            .child(content);
+        self.input(id, options, content)
             .flex_col()
             .items_start()
-            .min_h(match rows {
-                Some(rows) => {
-                    self.line_height(Ramp::Body) * f32::from(rows)
-                        + self.metrics.components.textarea_extra
-                }
-                None => self.line_height(Ramp::Body) * 3. + self.metrics.space.m,
-            })
             .when_some(counter, |body, counter| {
                 body.child(
                     div()

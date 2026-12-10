@@ -328,12 +328,12 @@ impl FormPanel {
                 ui.text_area(
                     "chain-marker",
                     options,
-                    Some(2),
+                    2,
                     Textarea::new(input)
                         .appearance(false)
                         .bordered(false)
                         .p_0()
-                        .h(ui.line_height(Ramp::Body) * 2.)
+                        .w_full()
                         .ramp(ui, Ramp::Body)
                         .disabled(view.model.busy()),
                     Some(&format!("{} / 200", form.marker.chars().count())),

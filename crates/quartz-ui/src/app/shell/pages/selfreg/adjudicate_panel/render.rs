@@ -301,14 +301,13 @@ impl SelfRegScreen {
                                 },
                                 ..Default::default()
                             },
-                            Some(2),
+                            2,
                             Textarea::new(input)
                                 .appearance(false)
                                 .bordered(false)
                                 .p_0()
                                 .disabled(busy || !is_new)
                                 .ramp(ui, Ramp::Body)
-                                .h(ui.line_height(Ramp::Body) * 2.)
                                 .w_full()
                                 .min_w(px(0.)),
                             Some(&format!("{} / 2000", ready.new_text.chars().count())),

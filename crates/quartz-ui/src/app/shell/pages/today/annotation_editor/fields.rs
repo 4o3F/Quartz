@@ -604,7 +604,6 @@ impl AnnotationPanel {
                 .bordered(false)
                 .p_0()
                 .ramp(ui, Ramp::Body)
-                .h(ui.line_height(Ramp::Body) * 3.)
                 .disabled(busy)
                 .into_any_element(),
             None => div()
@@ -633,7 +632,7 @@ impl AnnotationPanel {
                     },
                     ..Default::default()
                 },
-                Some(3),
+                3,
                 content,
                 Some(&counter),
             ),

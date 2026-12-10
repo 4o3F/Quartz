@@ -374,7 +374,11 @@ impl AnnotationPanel {
             });
             return;
         }
-        let editor = cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder));
+        let editor = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(3, 10)
+                .placeholder(placeholder)
+        });
         editor.update(cx, |state, cx| {
             state.set_value(initial.to_owned(), window, cx);
         });

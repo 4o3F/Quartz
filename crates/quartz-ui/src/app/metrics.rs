@@ -98,7 +98,6 @@ pub(crate) struct Components {
     pub(crate) setting_height: Pixels,
     pub(crate) setting_sub_height: Pixels,
     pub(crate) setting_text_width: Pixels,
-    pub(crate) textarea_extra: Pixels,
     pub(crate) select_min_width: Pixels,
     pub(crate) dialog_width: Pixels,
     pub(crate) dialog_action_min_width: Pixels,

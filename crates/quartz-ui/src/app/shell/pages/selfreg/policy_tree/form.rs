@@ -190,7 +190,7 @@ impl PolicyTreeView<'_> {
                 ui.text_area(
                     "policy-description",
                     options,
-                    Some(2),
+                    3,
                     Textarea::new(input)
                         .appearance(false)
                         .bordered(false)

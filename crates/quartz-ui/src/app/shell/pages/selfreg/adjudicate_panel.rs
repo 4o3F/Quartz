@@ -91,6 +91,7 @@ impl SelfRegScreen {
         {
             let input = cx.new(|cx| {
                 TextareaState::new(window, cx)
+                    .auto_grow(2, 8)
                     .placeholder(shell_formatter.text(Msg::AdjudicateTextPlaceholder))
             });
             cx.subscribe(&input, |this, input, event: &InputEvent, cx| {

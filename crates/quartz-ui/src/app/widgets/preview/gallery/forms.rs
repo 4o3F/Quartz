@@ -293,7 +293,7 @@ impl Widgets<'_> {
                             self.text_area(
                                 "notes",
                                 InputOptions::default(),
-                                Some(2),
+                                2,
                                 div().child("讨论了时间轴缩放方案"),
                                 Some("10 / 4096"),
                             ),

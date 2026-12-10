@@ -118,12 +118,13 @@ impl FormPanel {
         self.inputs.clear();
         self.marker = None;
         {
-            let textarea_field = if matches!(form, Form::Chain(_)) {
-                Field::Marker
+            // Rows match the `text_area` call sites; the field grows with its text.
+            let (textarea_field, min_rows, max_rows) = if matches!(form, Form::Chain(_)) {
+                (Field::Marker, 2, 6)
             } else {
-                Field::Description
+                (Field::Description, 3, 10)
             };
-            let input = cx.new(|cx| TextareaState::new(window, cx));
+            let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(min_rows, max_rows));
             input.update(cx, |input, cx| {
                 input.set_value(form.field(textarea_field).to_owned(), window, cx)
             });

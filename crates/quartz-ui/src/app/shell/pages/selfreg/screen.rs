@@ -764,7 +764,7 @@ impl SelfRegScreen {
                             mono: true,
                             ..Default::default()
                         },
-                        Some(1),
+                        1,
                         gpui_kit::component::input::Textarea::new(copy)
                             .appearance(false)
                             .bordered(false)
