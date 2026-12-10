@@ -27,7 +27,7 @@ description: 用 Quartz MCP 的时间记录分析用户的时间分配与自控�
 
 目标是找出**反复出现的负面稳态**和它们的**有效干预节点**，而不是罗列时长。
 
-1. **总览**：`range_summary`（`bucket=day`；跨度较长时用 `week`）看每天的总时长、分类与应用分布、专注倾向与娱乐倾向的比例。用 `unclassified` 检查未分类占比：过高时先说明数据偏差，可建议用 `draft_classification_rule` 补分类。
+1. **总览**：`range_summary`（`bucket=day`；跨度较长时用 `week`）看每天的总时长、分类与应用分布、专注倾向与娱乐倾向的比例。用 `unclassified` 检查未分类占比：过高时先说明数据偏差，再建议补分类：读 `quartz://docs/rule-format`，用 `list_categories` 取分类 UUID，起草 classification 规则并用 `validate_rules` 校验（用户也可在客户端调用 `draft_classification_rule` 提示模板走同一流程）。
 2. **找典型日**：挑出表现最好和最差的几天，用 `day_summary`（`include_hours=true`）比较小时分布：
    - 深夜的娱乐长尾，以及当天末次活跃时刻；
    - 当天首次活跃后第一小时在做什么；

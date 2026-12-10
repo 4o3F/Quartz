@@ -37,7 +37,7 @@ Quartz 的国策树规则：
 | 电脑上可观测，但分类可能有误、或有合理例外 | `automatic_suggestion`：Quartz 给出建议与证据，用户确认（默认推荐） |
 | 电脑上可观测、口径明确、分类已可靠，用户明确想要全自动结算 | `automatic` |
 
-起草检查规则前，先用 `unclassified` 看未分类时长。未分类比例高时，基于 `category` 或 `category.tendency` 的检查会偏松：先用 `draft_classification_rule` 补分类，或在草稿中说明风险。
+起草检查规则前，先用 `unclassified` 看未分类时长。未分类比例高时，基于 `category` 或 `category.tendency` 的检查会偏松：先按 SKILL.md 第 1 步补分类（`list_categories` + `validate_rules` 起草 classification 规则），或在草稿中说明风险。
 
 ## 4. `policy_check` 谓词对照
 
