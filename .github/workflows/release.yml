@@ -23,7 +23,7 @@ jobs:
       - name: Install pinned Deno
         uses: denoland/setup-deno@v2.0.5
         with:
-          deno-version: v2.9.8
+          deno-version: v2.9.9
           cache: true
 
       - name: Check scripts
