@@ -386,7 +386,7 @@ fn self_regulation_skill_policy_check_examples_parse() {
         assert_eq!(set.header.kind, RuleKind::PolicyCheck);
         count += 1;
     }
-    assert_eq!(count, 3);
+    assert_eq!(count, 4);
 }
 #[test]
 fn ancestors_only_and_sibling_conflicts() {
@@ -1691,6 +1691,10 @@ fn policy_predicate_shapes_validate_and_remain_pending_without_a_query() {
         "{kind='anchor_absence',anchor='wake',within_minutes=30}",
         "{kind='active_time',edge='first',comparison='before',time='09:30'}",
         "{kind='active_time',edge='last',comparison='after',time='21:00'}",
+        "{kind='continuous_limit',max_duration_ms=1800000}",
+        "{kind='continuous_limit',max_duration_ms=0,max_gap_ms=0}",
+        "{kind='continuous_limit',start='09:00',end='18:00',max_duration_ms=1800000,max_gap_ms=120000}",
+        "{kind='continuous_limit',start='23:00',end='06:00',max_duration_ms=600000}",
     ];
     for predicate in predicates {
         let entry = format!("{}predicate={predicate}\n", precedent_entry("check"));
@@ -1708,6 +1712,9 @@ fn policy_predicate_shapes_validate_and_remain_pending_without_a_query() {
     let entry = "[[rule]]\nid='first'\nlabel='First activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:30'}\n";
     let set = user(&protocol_source("policy_check", entry));
     assert_eq!(user(&set.canonical_text()).content, set.content);
+    let entry = "[[rule]]\nid='cont'\nlabel='Max continuous'\npredicate={kind='continuous_limit',max_duration_ms=5400000,max_gap_ms=60000}\n";
+    let set = user(&protocol_source("policy_check", entry));
+    assert_eq!(user(&set.canonical_text()).content, set.content);
     for predicate in [
         "{kind='duration_limit',start='09:00',end='09:00',max_duration_ms=1}",
         "{kind='duration_limit',start='9:00',end='17:00',max_duration_ms=1}",
@@ -1717,6 +1724,12 @@ fn policy_predicate_shapes_validate_and_remain_pending_without_a_query() {
         "{kind='active_time',edge='middle',comparison='before',time='09:30'}",
         "{kind='active_time',edge='last',comparison='before',time='24:00'}",
         "{kind='active_time',edge='last',comparison='before',time='09:30',unknown=1}",
+        "{kind='continuous_limit',start='09:00',max_duration_ms=1000}",
+        "{kind='continuous_limit',end='18:00',max_duration_ms=1000}",
+        "{kind='continuous_limit',start='09:00',end='09:00',max_duration_ms=1000}",
+        "{kind='continuous_limit',start='9:00',end='18:00',max_duration_ms=1000}",
+        "{kind='continuous_limit',max_duration_ms=-1}",
+        "{kind='continuous_limit',max_duration_ms=1000,max_gap_ms=-1}",
     ] {
         let entry = format!("{}predicate={predicate}\n", precedent_entry("check"));
         let error = RuleSet::parse(

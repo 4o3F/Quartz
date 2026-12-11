@@ -122,6 +122,18 @@ pub(super) fn rule_entry(e: &RuleSetEntry) -> Value {
             "comparison":comparison,
             "time":time,
         }),
+        PolicyPredicate::ContinuousLimit {
+            start,
+            end,
+            max_duration_ms,
+            max_gap_ms,
+        } => json!({
+            "kind":"continuous_limit",
+            "start":start,
+            "end":end,
+            "max_duration_minutes":unsigned_minutes(*max_duration_ms),
+            "max_gap_minutes":max_gap_ms.map(unsigned_minutes),
+        }),
     });
     json!({
         "entry_kind":e.entry_kind,

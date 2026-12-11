@@ -151,8 +151,10 @@ impl Check<'_> {
                 return None;
             }
         };
-        let when = if matches!(predicate, PolicyPredicate::ActiveTime { .. })
-            && entry.get("when").is_none()
+        let when = if matches!(
+            predicate,
+            PolicyPredicate::ActiveTime { .. } | PolicyPredicate::ContinuousLimit { .. }
+        ) && entry.get("when").is_none()
         {
             Vec::new()
         } else {

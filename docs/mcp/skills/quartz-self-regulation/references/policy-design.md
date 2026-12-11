@@ -46,8 +46,9 @@ Quartz 的国策树规则：
 | `duration_limit`（`start`、`end`、`max_duration_ms`） | 时间窗内命中条件的活跃时长不超过上限；窗口可跨午夜 | 电子宵禁、工作时段娱乐上限 |
 | `anchor_absence`（`anchor`、`within_minutes`） | 锚点后若干分钟内不出现命中活动；目前可用的锚点是 `first_active`（当天首次活跃） | 先发制人（开机后 30 分钟内不碰娱乐） |
 | `active_time`（`edge`、`comparison`、`time`） | 当天首次或末次命中活跃的时刻早于或晚于某时刻（严格比较） | 末次活跃早于 00:30（作息代理）、首次专注早于 10:00 |
+| `continuous_limit`（`max_duration_ms`；可选 `start`、`end`、`max_gap_ms`） | 最长单次连续命中活跃块不超过上限；`max_gap_ms` 允许短暂切换/空闲而不打断计数（间隔本身不计入时长）；省略 `start`/`end` 时覆盖全天 | 单次连续娱乐不超过 30 分钟、连续用电脑不超过 90 分钟 |
 
-条件 `when` 可使用分类规则的全部字段，另加 `category`、`category.tendency`、`activity`（仅 `equals`）。分类写 `builtin:<键>` 或已存在的分类名，导入后保存为 UUID；不确定时先调用 `list_categories`。`active_time` 可以省略 `when`，表示任何活跃。
+条件 `when` 可使用分类规则的全部字段，另加 `category`、`category.tendency`、`activity`（仅 `equals`）。分类写 `builtin:<键>` 或已存在的分类名，导入后保存为 UUID；不确定时先调用 `list_categories`。`active_time` 和 `continuous_limit` 可以省略 `when`，表示任何活跃。
 
 缺少数据、锚点不可用或字段被隐私规则隐藏时，结果为**未知**（unknown）并附原因。未知交给用户裁决，不能当作满足或未满足。
 
@@ -104,6 +105,23 @@ name = "作息储备检查"
 id = "last-active-before"
 label = "当天末次电脑活跃早于 00:30（睡眠的代理指标）"
 predicate = { kind = "active_time", edge = "last", comparison = "before", time = "00:30" }
+```
+
+**防沉迷熔断（单次连续块上限）**：被动；`automatic_suggestion`。
+
+```toml
+format = "quartz-rules/1"
+
+[set]
+key = "user.policy-no-binge"
+kind = "policy_check"
+name = "单次连续娱乐上限检查"
+
+[[rule]]
+id = "max-entertainment-block"
+label = "单次连续娱乐不超过 30 分钟（2 分钟内短暂切窗视为连续）"
+when = [{ field = "category.tendency", op = "equals", value = "distraction" }]
+predicate = { kind = "continuous_limit", max_duration_ms = 1800000, max_gap_ms = 120000 }
 ```
 
 **饭后洗碗、回家 15 分钟内洗澡、不在沙发上用手机**：半被动或被动；`manual`。不写检查规则，在 `description` 中写清触发条件，由用户每晚结算。

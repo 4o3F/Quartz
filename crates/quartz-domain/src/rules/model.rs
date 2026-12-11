@@ -443,6 +443,20 @@ pub enum PolicyPredicate {
         /// HH:MM local clock boundary.
         time: String,
     },
+    /// Upper bound on the longest continuous matched active block.
+    ContinuousLimit {
+        /// Optional inclusive HH:MM local window start (must be paired with `end`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<String>,
+        /// Optional exclusive HH:MM local window end (must be paired with `start`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<String>,
+        /// Maximum continuous matched active milliseconds.
+        max_duration_ms: u64,
+        /// Optional maximum gap milliseconds tolerated between matched segments (defaults to 0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_gap_ms: Option<u64>,
+    },
 }
 pub use quartz_types::ActiveEdge;
 pub use quartz_types::TimeComparison;
@@ -482,6 +496,23 @@ impl PolicyPredicate {
                     && *within_minutes > 0
             }
             Self::ActiveTime { time, .. } => clock(time).is_some(),
+            Self::ContinuousLimit {
+                start,
+                end,
+                max_duration_ms,
+                max_gap_ms,
+            } => {
+                let window_ok = match (start.as_deref(), end.as_deref()) {
+                    (None, None) => true,
+                    (Some(start), Some(end)) => match (clock(start), clock(end)) {
+                        (Some(start), Some(end)) => start != end,
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                let gap_ok = max_gap_ms.is_none_or(|gap| i64::try_from(gap).is_ok());
+                window_ok && i64::try_from(*max_duration_ms).is_ok() && gap_ok
+            }
         };
         if valid {
             Ok(())

@@ -501,6 +501,17 @@ fn policy_predicate(predicate: &domain::registry::PolicyPredicate) -> wire::rule
             comparison: *comparison,
             time: time.clone(),
         },
+        PolicyPredicate::ContinuousLimit {
+            start,
+            end,
+            max_duration_ms,
+            max_gap_ms,
+        } => wire::rules::PolicyPredicate::ContinuousLimit {
+            start: start.clone(),
+            end: end.clone(),
+            max_duration_ms: *max_duration_ms,
+            max_gap_ms: *max_gap_ms,
+        },
     }
 }
 

@@ -317,6 +317,43 @@ fn overlap(segment: &DerivedSegment, range: QueryRange) -> Option<QueryRange> {
     (range.start < range.end).then_some(range)
 }
 
+#[derive(Default)]
+struct ContinuousState {
+    run_clock: Option<quartz_types::ClockSegmentId>,
+    run_range_index: Option<usize>,
+    run_end: Option<i64>,
+    run_evidence: Evidence,
+    longest: Evidence,
+}
+
+impl ContinuousState {
+    fn push(
+        &mut self,
+        range_index: usize,
+        segment: &DerivedSegment,
+        range: QueryRange,
+        max_gap_ms: Option<u64>,
+    ) -> Result<(), RunQueryError> {
+        let max_gap = i64::try_from(max_gap_ms.unwrap_or(0)).unwrap_or(i64::MAX);
+        let continues = self.run_range_index == Some(range_index)
+            && self.run_clock == segment.clock_segment_id
+            && self.run_end.is_some_and(|prev_end| {
+                range.start >= prev_end && range.start - prev_end <= max_gap
+            });
+        if !continues {
+            self.run_evidence = Evidence::default();
+        }
+        self.run_evidence.push(segment, range)?;
+        self.run_clock = segment.clock_segment_id;
+        self.run_range_index = Some(range_index);
+        self.run_end = Some(range.end);
+        if self.run_evidence.duration_ms > self.longest.duration_ms {
+            self.longest = self.run_evidence.clone();
+        }
+        Ok(())
+    }
+}
+
 struct Accumulator {
     request: PolicyCheck,
     specification: Option<Specification>,
@@ -324,6 +361,7 @@ struct Accumulator {
     anchor: Option<i64>,
     threshold: Option<i64>,
     evidence: Evidence,
+    continuous: ContinuousState,
     unknown: BTreeSet<UnknownReason>,
 }
 impl Accumulator {
@@ -341,6 +379,7 @@ impl Accumulator {
             anchor: None,
             threshold: None,
             evidence: Evidence::default(),
+            continuous: ContinuousState::default(),
             unknown: BTreeSet::new(),
         };
         match value
@@ -393,6 +432,11 @@ impl Accumulator {
                 }
                 value.ranges.push(day.range);
             }
+            Some(PolicyPredicate::ContinuousLimit { start, end, .. }) => match (start, end) {
+                (Some(start), Some(end)) => value.ranges = day.window(start, end)?,
+                (None, None) => value.ranges.push(day.range),
+                _ => return Err(RunQueryError::InvalidRuleEntry),
+            },
         }
         Ok(value)
     }
@@ -404,8 +448,8 @@ impl Accumulator {
         let Some((predicate, mode, rules)) = &self.specification else {
             return Ok(());
         };
-        for range in &self.ranges {
-            let Some(range) = overlap(segment, *range) else {
+        for (range_index, window) in self.ranges.iter().enumerate() {
+            let Some(range) = overlap(segment, *window) else {
                 continue;
             };
             if let Some(reason) = uncertainty(segment) {
@@ -422,6 +466,11 @@ impl Accumulator {
                     continue;
                 }
                 Match::Yes => {}
+            }
+            if let PolicyPredicate::ContinuousLimit { max_gap_ms, .. } = predicate {
+                self.continuous
+                    .push(range_index, segment, range, *max_gap_ms)?;
+                continue;
             }
             self.evidence.push(segment, range)?;
             if let PolicyPredicate::ActiveTime { edge, .. } = predicate {
@@ -461,6 +510,12 @@ impl Accumulator {
                         false
                     }
                 }
+            }
+            Some(PolicyPredicate::ContinuousLimit {
+                max_duration_ms, ..
+            }) => {
+                self.evidence = self.continuous.longest;
+                self.evidence.duration_ms <= *max_duration_ms
             }
             None => false,
         };

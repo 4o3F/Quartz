@@ -85,7 +85,10 @@ fn snapshot(predicate: &str, condition: &str) -> Arc<RuleSnapshot> {
     let mut references = quartz_domain::rules::ReferenceCatalog::default();
     references.insert_category(CATEGORY, None, None);
     let mut sets = std::collections::BTreeMap::new();
-    let condition = if condition.is_empty() && !predicate.contains("active_time") {
+    let condition = if condition.is_empty()
+        && !predicate.contains("active_time")
+        && !predicate.contains("continuous_limit")
+    {
         "when=[{field='activity',op='equals',value='active'}]"
     } else {
         condition
@@ -677,4 +680,99 @@ fn website_policy_missing_web_remains_unknown() {
     assert_eq!(results[0].result, SettlementResult::Pending);
     assert_eq!(results[0].evidence.duration_ms, 0);
     assert_eq!(results[0].unknown, vec![UnknownReason::HiddenFields]);
+}
+
+#[test]
+fn continuous_limit_tracks_longest_run_and_respects_max_gap_and_window() {
+    let day = day(0);
+    let s = day.range.start;
+    // Two matched runs separated by a 30s idle gap:
+    // Run 1: [0, 40s) + [40s, 60s) = 60s contiguous (facts 1..=2)
+    // Gap:   [60s, 90s) = 30s idle
+    // Run 2: [90s, 170s) = 80s (fact 4)
+    // Idle:  [170s, end)
+    let rows = || {
+        vec![
+            clock(&day),
+            active(1, s, s + 40_000, &day),
+            active(2, s + 40_000, s + 60_000, &day),
+            inactive(3, s + 60_000, s + 90_000, &day),
+            active(4, s + 90_000, s + 170_000, &day),
+            inactive(5, s + 170_000, day.range.end, &day),
+        ]
+    };
+
+    // Without max_gap_ms (defaults to 0): longest run is 80s (fact 4).
+    let satisfied = evaluate(
+        &day,
+        rows(),
+        snapshot("{kind='continuous_limit',max_duration_ms=80000}", fields()),
+    );
+    assert_eq!(satisfied.result, SettlementResult::Satisfied);
+    assert_eq!(satisfied.evidence.duration_ms, 80_000);
+    assert_eq!(
+        (satisfied.evidence.first_fact, satisfied.evidence.last_fact),
+        (Some(4), Some(4))
+    );
+
+    let unsatisfied = evaluate(
+        &day,
+        rows(),
+        snapshot("{kind='continuous_limit',max_duration_ms=79999}", fields()),
+    );
+    assert_eq!(unsatisfied.result, SettlementResult::Unsatisfied);
+    assert_eq!(unsatisfied.evidence.duration_ms, 80_000);
+
+    // With max_gap_ms = 30s: bridges the 30s idle gap without counting the idle time -> 60s + 80s = 140s.
+    let bridged = evaluate(
+        &day,
+        rows(),
+        snapshot(
+            "{kind='continuous_limit',max_duration_ms=140000,max_gap_ms=30000}",
+            fields(),
+        ),
+    );
+    assert_eq!(bridged.result, SettlementResult::Satisfied);
+    assert_eq!(bridged.evidence.duration_ms, 140_000);
+    assert_eq!(
+        (bridged.evidence.first_fact, bridged.evidence.last_fact),
+        (Some(1), Some(4))
+    );
+
+    // With max_gap_ms = 29_999ms: does not bridge 30s gap -> longest stays 80s.
+    let unbridged = evaluate(
+        &day,
+        rows(),
+        snapshot(
+            "{kind='continuous_limit',max_duration_ms=80000,max_gap_ms=29999}",
+            fields(),
+        ),
+    );
+    assert_eq!(unbridged.result, SettlementResult::Satisfied);
+    assert_eq!(unbridged.evidence.duration_ms, 80_000);
+
+    // Windowed continuous_limit clips to [00:00, 00:02) (120s): Run 1 = 60s, Run 2 clipped to [90s, 120s) = 30s -> longest = 60s.
+    let windowed = evaluate(
+        &day,
+        rows(),
+        snapshot(
+            "{kind='continuous_limit',start='00:00',end='00:02',max_duration_ms=60000}",
+            fields(),
+        ),
+    );
+    assert_eq!(windowed.result, SettlementResult::Satisfied);
+    assert_eq!(windowed.evidence.duration_ms, 60_000);
+    assert_eq!(
+        (windowed.evidence.first_fact, windowed.evidence.last_fact),
+        (Some(1), Some(2))
+    );
+
+    // Omitted `when` matches any active segment.
+    let no_when = evaluate(
+        &day,
+        rows(),
+        snapshot("{kind='continuous_limit',max_duration_ms=80000}", ""),
+    );
+    assert_eq!(no_when.result, SettlementResult::Satisfied);
+    assert_eq!(no_when.evidence.duration_ms, 80_000);
 }

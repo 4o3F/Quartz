@@ -257,6 +257,16 @@ pub enum PolicyPredicate {
         comparison: TimeComparison,
         time: String,
     },
+    /// Upper bound on the longest continuous matched active block.
+    ContinuousLimit {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<String>,
+        max_duration_ms: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_gap_ms: Option<u64>,
+    },
 }
 pub use quartz_types::ActiveEdge;
 pub use quartz_types::TimeComparison;

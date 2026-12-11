@@ -87,7 +87,8 @@ impl Rule {
             let empty_allowed = matches!(
                 self.body,
                 RuleBody::PolicyCheck {
-                    predicate: PolicyPredicate::ActiveTime { .. },
+                    predicate: PolicyPredicate::ActiveTime { .. }
+                        | PolicyPredicate::ContinuousLimit { .. },
                     ..
                 }
             );
