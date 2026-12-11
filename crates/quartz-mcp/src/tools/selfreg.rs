@@ -4,10 +4,12 @@ use super::{
 };
 use crate::output::OutputKind;
 use quartz_protocol::Op;
+use quartz_schema::selfreg::{PolicyEvaluationMode, SelfregRuleReference};
 use rmcp::{ErrorData, model::Tool};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::num::NonZeroU32;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -137,7 +139,7 @@ pub(super) fn catalog() -> Vec<Tool> {
         ),
         definition::<Policies>(
             "list_policies",
-            "读取国策库或国策树，limit 默认 20，上限 100；tree 的 after 为上一页对象 UUID",
+            "读取国策库（未点亮国策）或国策树（已点亮国策），limit 默认 20，上限 100；tree 的 after 为上一页对象 UUID",
         ),
         definition::<Day>(
             "policy_review",
@@ -266,30 +268,40 @@ pub(super) fn parse(name: &str, args: Value) -> Result<ToolCall, ErrorData> {
                 return Err(invalid("国策名称不能为空"));
             }
             let evaluation = match a.evaluation {
-                CreatePolicyEvaluation::Manual {} => json!({"kind":"manual"}),
+                CreatePolicyEvaluation::Manual {} => PolicyEvaluationMode::Manual {},
                 CreatePolicyEvaluation::Automatic {
                     rule_name,
                     rule_version,
                 } => {
-                    if rule_name.trim().is_empty() || rule_version == 0 {
+                    let Some(version) = NonZeroU32::new(rule_version) else {
+                        return Err(invalid("自动评估规则名称不能为空且版本必须大于 0"));
+                    };
+                    if rule_name.trim().is_empty() {
                         return Err(invalid("自动评估规则名称不能为空且版本必须大于 0"));
                     }
-                    json!({
-                        "kind":"automatic",
-                        "check":{"rule_name":rule_name,"rule_version":rule_version},
-                    })
+                    PolicyEvaluationMode::Automatic {
+                        check: SelfregRuleReference {
+                            full_name: rule_name,
+                            version,
+                        },
+                    }
                 }
                 CreatePolicyEvaluation::AutomaticSuggestion {
                     rule_name,
                     rule_version,
                 } => {
-                    if rule_name.trim().is_empty() || rule_version == 0 {
+                    let Some(version) = NonZeroU32::new(rule_version) else {
+                        return Err(invalid("自动建议规则名称不能为空且版本必须大于 0"));
+                    };
+                    if rule_name.trim().is_empty() {
                         return Err(invalid("自动建议规则名称不能为空且版本必须大于 0"));
                     }
-                    json!({
-                        "kind":"automatic_suggestion",
-                        "check":{"rule_name":rule_name,"rule_version":rule_version},
-                    })
+                    PolicyEvaluationMode::AutomaticSuggestion {
+                        check: SelfregRuleReference {
+                            full_name: rule_name,
+                            version,
+                        },
+                    }
                 }
             };
             let mut definition = json!({

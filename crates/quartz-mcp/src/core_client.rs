@@ -7,7 +7,7 @@ use quartz_pipe::CallCoreError;
 use quartz_protocol::HelloRole;
 use quartz_protocol::{ErrorKind, Op};
 use quartz_schema::{
-    query::QueryDayResponse, selfreg::PolicyLibraryResponse, settings::McpPrivacy,
+    query::QueryDayResponse, selfreg::SELFREG_CREATE_VERSION, settings::McpPrivacy,
 };
 use rmcp::{ErrorData, model::CallToolResult};
 use serde_json::{Value, json};
@@ -100,6 +100,7 @@ enum Failure {
     WriteLimit,
     Conflict,
     ValidationFailed,
+    BadRequest,
     Unavailable,
     Request,
     Arguments(ErrorData),
@@ -119,6 +120,9 @@ impl From<CallCoreError> for Failure {
             CallCoreError::Protocol {
                 kind: ErrorKind::RuleValidationFailed { .. },
             } => Self::ValidationFailed,
+            CallCoreError::Protocol {
+                kind: ErrorKind::BadRequest,
+            } => Self::BadRequest,
             _ => Self::Request,
         }
     }
@@ -209,6 +213,7 @@ impl Worker {
                 Err(Failure::WriteLimit) => return Self::failure(Failure::WriteLimit),
                 Err(Failure::Conflict) => return Self::failure(Failure::Conflict),
                 Err(Failure::ValidationFailed) => return Self::failure(Failure::ValidationFailed),
+                Err(Failure::BadRequest) => return Self::failure(Failure::BadRequest),
                 Err(Failure::Forbidden) if attempt == 0 => {
                     self.disconnect();
                 }
@@ -242,6 +247,10 @@ impl Worker {
             Failure::ValidationFailed => Ok(tool_error(
                 "validation_failed",
                 "规则校验未通过，请先调用 validate_rules 查看详细诊断并修正",
+            )),
+            Failure::BadRequest => Ok(tool_error(
+                "bad_request",
+                "请求参数或引用的规则不被 Quartz 核心接受，请检查字段值及引用的 policy_check 规则是否已保存且启用",
             )),
             Failure::Unavailable => Ok(tool_error(
                 "core_unavailable",
@@ -305,19 +314,10 @@ impl Worker {
         }
         let mut created_policy_id = None;
         if call.policy_create {
-            let library = connection
-                .transport
-                .request(
-                    Op::PolicyLibrary,
-                    &json!({"archived":null,"after":null,"limit":1}),
-                )
-                .await?;
-            let library: PolicyLibraryResponse =
-                serde_json::from_value(library).map_err(|_| Failure::Request)?;
             let request_uuid = quartz_schema::Uuid::new_v4().map_err(|_| Failure::Request)?;
             let policy_id = quartz_schema::Uuid::new_v4().map_err(|_| Failure::Request)?;
             body["request_uuid"] = json!(request_uuid);
-            body["expected_version"] = json!(library.version);
+            body["expected_version"] = json!(SELFREG_CREATE_VERSION);
             body["definition"]["id"] = json!(policy_id);
             created_policy_id = Some(policy_id);
         }
@@ -718,62 +718,79 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn create_policy_fetches_version_and_respects_session_write_limit() {
+    async fn create_policy_sends_valid_wire_request_and_respects_session_write_limit() {
         let (conn, mut peer) = memory_with_write(McpPrivacy::Aggregate, true);
         let mut worker = Worker {
             connection: Some(conn),
             ..Worker::default()
         };
-        let peer_task = tokio::spawn(async move {
-            let lib_req = receive(&mut peer).await;
-            assert_eq!(lib_req.op, Op::PolicyLibrary);
-            respond(
-                &mut peer,
-                lib_req.id,
-                ResponseOutcome::Ok {
-                    body: json!({"policies":[],"next":null,"version":7}),
-                },
-            )
-            .await;
-            let create_req = receive(&mut peer).await;
-            assert_eq!(create_req.op, Op::PolicyCreate);
-            assert_eq!(create_req.body["expected_version"], 7);
-            assert!(create_req.body["request_uuid"].is_string());
-            assert!(create_req.body["definition"]["id"].is_string());
-            respond(
-                &mut peer,
-                create_req.id,
-                ResponseOutcome::Ok {
-                    body: json!({
-                        "request_uuid": create_req.body["request_uuid"],
-                        "event_ids": [1],
-                        "state_version": 8,
-                    }),
-                },
-            )
-            .await;
-        });
-        let call = tools::parse(
-            "create_policy",
+        let cases = [
             json!({
                 "name":"早睡",
                 "description":"23 点后不看视频",
                 "kind":"passive",
                 "evaluation":{"kind":"manual"}
             }),
-        )
-        .expect("args");
-        let result = worker.execute(&call).await.expect("created");
-        assert_eq!(result.is_error, Some(false));
-        let data = result.structured_content.expect("data");
-        assert_eq!(data["summary"]["lit"], false);
-        assert_eq!(data["summary"]["state_version"], 8);
-        assert!(data["summary"]["object_id"].is_string());
-        assert_eq!(worker.write_count, 1);
+            json!({
+                "name":"控制娱乐",
+                "description":"每日娱乐不超过 30 分钟",
+                "kind":"semi_passive",
+                "evaluation":{
+                    "kind":"automatic",
+                    "rule_name":"user.check/entertainment_limit",
+                    "rule_version":1
+                },
+                "strengthenable":"每次收紧 5 分钟"
+            }),
+            json!({
+                "name":"避免连续刷视频",
+                "description":"单次连续不超过 20 分钟",
+                "kind":"active",
+                "evaluation":{
+                    "kind":"automatic_suggestion",
+                    "rule_name":"user.check/video_burst",
+                    "rule_version":2
+                }
+            }),
+        ];
+        let count = cases.len();
+        let peer_task = tokio::spawn(async move {
+            for index in 0..count {
+                let create_req = receive(&mut peer).await;
+                assert_eq!(create_req.op, Op::PolicyCreate);
+                let decoded: quartz_schema::selfreg::PolicyCreateRequest =
+                    serde_json::from_value(create_req.body.clone())
+                        .expect("must match PolicyCreateRequest wire schema");
+                assert_eq!(decoded.expected_version, SELFREG_CREATE_VERSION);
+                respond(
+                    &mut peer,
+                    create_req.id,
+                    ResponseOutcome::Ok {
+                        body: json!({
+                            "request_uuid": decoded.request_uuid,
+                            "event_ids": [index as u64 + 1],
+                            "state_version": index as u64 + 8,
+                        }),
+                    },
+                )
+                .await;
+            }
+        });
+        for (index, args) in cases.iter().enumerate() {
+            let call = tools::parse("create_policy", args.clone()).expect("args");
+            let result = worker.execute(&call).await.expect("created");
+            assert_eq!(result.is_error, Some(false));
+            let data = result.structured_content.expect("data");
+            assert_eq!(data["summary"]["lit"], false);
+            assert_eq!(data["summary"]["state_version"], index as u64 + 8);
+            assert!(data["summary"]["object_id"].is_string());
+        }
+        assert_eq!(worker.write_count, count);
         peer_task.await.expect("peer task");
 
         // Reaching MAX_SESSION_WRITES blocks further writes without hitting core.
         worker.write_count = MAX_SESSION_WRITES;
+        let call = tools::parse("create_policy", cases[0].clone()).expect("args");
         let limited = worker.execute(&call).await.expect("limit error");
         assert_eq!(limited.is_error, Some(true));
         assert!(
