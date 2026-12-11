@@ -2,7 +2,7 @@
 
 use quartz_schema as wire;
 
-use super::{McpPrivacyConfirm, RequestState, SettingsEffect, SettingsGeneration};
+use super::{McpPrivacyConfirm, McpWriteConfirm, RequestState, SettingsEffect, SettingsGeneration};
 use crate::{format::Msg, request::LoadDataError};
 use quartz_types::McpPrivacy;
 
@@ -221,6 +221,7 @@ enum SaveGroup {
     Recording,
     McpEnabled,
     McpPrivacy,
+    McpWrite,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,6 +243,7 @@ struct SettingsSave {
     retention_confirm: RetentionConfirm,
     mcp_error: Option<LoadDataError>,
     mcp_privacy_confirm: McpPrivacyConfirm,
+    mcp_write_confirm: McpWriteConfirm,
 }
 
 #[derive(Debug)]
@@ -273,6 +275,7 @@ impl Preferences {
                 retention_confirm: RetentionConfirm::None,
                 mcp_error: None,
                 mcp_privacy_confirm: McpPrivacyConfirm::None,
+                mcp_write_confirm: McpWriteConfirm::None,
             },
         }
     }
@@ -366,6 +369,7 @@ impl Preferences {
         self.save.retention_confirm = RetentionConfirm::None;
         self.save.mcp_error = None;
         self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+        self.save.mcp_write_confirm = McpWriteConfirm::None;
         SettingsEffect::LoadSettings {
             generation: self.settings.generation,
         }
@@ -391,6 +395,7 @@ impl Preferences {
                 self.save.recording_error = None;
                 self.save.mcp_error = None;
                 self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+                self.save.mcp_write_confirm = McpWriteConfirm::None;
             }
             Err(error) => {
                 if matches!(self.settings.state, SettingsLoadState::Ready(_)) {
@@ -532,7 +537,9 @@ impl Preferences {
                 match group {
                     SaveGroup::General => self.save.general_error = None,
                     SaveGroup::Recording => self.save.recording_error = None,
-                    SaveGroup::McpEnabled | SaveGroup::McpPrivacy => self.save.mcp_error = None,
+                    SaveGroup::McpEnabled | SaveGroup::McpPrivacy | SaveGroup::McpWrite => {
+                        self.save.mcp_error = None
+                    }
                 }
             }
             Err(error) => {
@@ -540,7 +547,7 @@ impl Preferences {
                 match group {
                     SaveGroup::General => self.save.general_error = Some(error.into()),
                     SaveGroup::Recording => self.save.recording_error = Some(error),
-                    SaveGroup::McpEnabled | SaveGroup::McpPrivacy => {
+                    SaveGroup::McpEnabled | SaveGroup::McpPrivacy | SaveGroup::McpWrite => {
                         self.save.mcp_error = Some(error);
                     }
                 }
@@ -554,7 +561,7 @@ impl Preferences {
         matches!(
             self.save.pending,
             PendingSave::InFlight {
-                group: SaveGroup::McpEnabled | SaveGroup::McpPrivacy,
+                group: SaveGroup::McpEnabled | SaveGroup::McpPrivacy | SaveGroup::McpWrite,
                 ..
             }
         )
@@ -580,12 +587,26 @@ impl Preferences {
         )
     }
 
+    pub(super) const fn saving_mcp_write(&self) -> bool {
+        matches!(
+            self.save.pending,
+            PendingSave::InFlight {
+                group: SaveGroup::McpWrite,
+                ..
+            }
+        )
+    }
+
     pub(super) const fn mcp_error(&self) -> Option<&LoadDataError> {
         self.save.mcp_error.as_ref()
     }
 
     pub(super) const fn mcp_privacy_confirm(&self) -> McpPrivacyConfirm {
         self.save.mcp_privacy_confirm
+    }
+
+    pub(super) const fn mcp_write_confirm(&self) -> McpWriteConfirm {
+        self.save.mcp_write_confirm
     }
 
     pub(super) const fn displayed_mcp_privacy(&self) -> Option<McpPrivacy> {
@@ -603,9 +624,11 @@ impl Preferences {
             return SettingsEffect::None;
         }
         self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+        self.save.mcp_write_confirm = McpWriteConfirm::None;
         self.begin_mcp_save(wire::settings::McpUpdate {
             enabled: Some(enabled),
             privacy: None,
+            allow_write: None,
         })
     }
 
@@ -621,6 +644,7 @@ impl Preferences {
         }
         let current = values.mcp.privacy;
         self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+        self.save.mcp_write_confirm = McpWriteConfirm::None;
         if current == target {
             return SettingsEffect::None;
         }
@@ -632,6 +656,7 @@ impl Preferences {
             self.begin_mcp_save(wire::settings::McpUpdate {
                 enabled: None,
                 privacy: Some(target),
+                allow_write: None,
             })
         }
     }
@@ -650,11 +675,63 @@ impl Preferences {
         self.begin_mcp_save(wire::settings::McpUpdate {
             enabled: None,
             privacy: Some(McpPrivacy::Detailed),
+            allow_write: None,
         })
     }
 
     pub(super) fn cancel_mcp_privacy(&mut self) {
         self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+    }
+
+    pub(super) fn change_mcp_write(&mut self, allow_write: bool) -> SettingsEffect {
+        if self.save_activity() == SaveActivity::Saving {
+            return SettingsEffect::None;
+        }
+        let Some(values) = self.values() else {
+            return SettingsEffect::None;
+        };
+        if !values.mcp.enabled {
+            return SettingsEffect::None;
+        }
+        let current = values.mcp.allow_write;
+        self.save.mcp_privacy_confirm = McpPrivacyConfirm::None;
+        self.save.mcp_write_confirm = McpWriteConfirm::None;
+        if current == allow_write {
+            return SettingsEffect::None;
+        }
+        if allow_write {
+            self.save.mcp_error = None;
+            self.save.mcp_write_confirm = McpWriteConfirm::Pending;
+            SettingsEffect::None
+        } else {
+            self.begin_mcp_save(wire::settings::McpUpdate {
+                enabled: None,
+                privacy: None,
+                allow_write: Some(false),
+            })
+        }
+    }
+
+    pub(super) fn confirm_mcp_write(&mut self) -> SettingsEffect {
+        if !self.values().is_some_and(|values| values.mcp.enabled) {
+            self.save.mcp_write_confirm = McpWriteConfirm::None;
+            return SettingsEffect::None;
+        }
+        if self.save_activity() == SaveActivity::Saving
+            || self.save.mcp_write_confirm != McpWriteConfirm::Pending
+        {
+            return SettingsEffect::None;
+        }
+        self.save.mcp_write_confirm = McpWriteConfirm::None;
+        self.begin_mcp_save(wire::settings::McpUpdate {
+            enabled: None,
+            privacy: None,
+            allow_write: Some(true),
+        })
+    }
+
+    pub(super) fn cancel_mcp_write(&mut self) {
+        self.save.mcp_write_confirm = McpWriteConfirm::None;
     }
 
     fn begin_mcp_save(&mut self, update: wire::settings::McpUpdate) -> SettingsEffect {
@@ -664,6 +741,7 @@ impl Preferences {
         let next = wire::settings::McpSettings {
             enabled: update.enabled.unwrap_or(current.mcp.enabled),
             privacy: update.privacy.unwrap_or(current.mcp.privacy),
+            allow_write: update.allow_write.unwrap_or(current.mcp.allow_write),
         };
         if current.mcp == next {
             return SettingsEffect::None;
@@ -677,8 +755,10 @@ impl Preferences {
             previous,
             group: if update.enabled.is_some() {
                 SaveGroup::McpEnabled
-            } else {
+            } else if update.privacy.is_some() {
                 SaveGroup::McpPrivacy
+            } else {
+                SaveGroup::McpWrite
             },
         };
         SettingsEffect::SaveSettings {

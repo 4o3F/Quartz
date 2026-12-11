@@ -477,6 +477,7 @@ fn mcp_settings_published_before_settings_reply() {
         let expected = McpSettings {
             enabled: true,
             privacy: McpPrivacy::Detailed,
+            allow_write: false,
         };
         let (published, settings) = tokio::sync::watch::channel(McpSettings::default());
         let (reply, received) = tokio::sync::oneshot::channel();

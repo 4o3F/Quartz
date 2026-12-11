@@ -6,7 +6,9 @@ use quartz_pipe::CallCoreError;
 #[cfg(windows)]
 use quartz_protocol::HelloRole;
 use quartz_protocol::{ErrorKind, Op};
-use quartz_schema::{query::QueryDayResponse, settings::McpPrivacy};
+use quartz_schema::{
+    query::QueryDayResponse, selfreg::PolicyLibraryResponse, settings::McpPrivacy,
+};
 use rmcp::{ErrorData, model::CallToolResult};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -18,6 +20,7 @@ use crate::{
 
 const QUEUE_CAPACITY: usize = 8;
 const CALL_DEADLINE: Duration = Duration::from_secs(15);
+const MAX_SESSION_WRITES: usize = 32;
 
 #[derive(Debug)]
 struct Request {
@@ -88,27 +91,35 @@ impl Transport {
 struct Connection {
     transport: Transport,
     privacy: McpPrivacy,
+    allow_write: bool,
 }
 #[derive(Debug)]
 enum Failure {
     Forbidden,
+    WriteDisabled,
+    WriteLimit,
+    Conflict,
+    ValidationFailed,
     Unavailable,
     Request,
     Arguments(ErrorData),
 }
 impl From<CallCoreError> for Failure {
     fn from(error: CallCoreError) -> Self {
-        if matches!(
-            error,
+        match error {
             CallCoreError::Protocol {
-                kind: ErrorKind::Forbidden
-            } | CallCoreError::ConnectionProtocol {
-                kind: ErrorKind::Forbidden
+                kind: ErrorKind::Forbidden,
             }
-        ) {
-            Self::Forbidden
-        } else {
-            Self::Request
+            | CallCoreError::ConnectionProtocol {
+                kind: ErrorKind::Forbidden,
+            } => Self::Forbidden,
+            CallCoreError::Protocol {
+                kind: ErrorKind::VersionConflict { .. } | ErrorKind::RuleSetStale { .. },
+            } => Self::Conflict,
+            CallCoreError::Protocol {
+                kind: ErrorKind::RuleValidationFailed { .. },
+            } => Self::ValidationFailed,
+            _ => Self::Request,
         }
     }
 }
@@ -116,6 +127,7 @@ impl From<CallCoreError> for Failure {
 struct Worker {
     connection: Option<Connection>,
     handles: Handles,
+    write_count: usize,
     #[cfg(test)]
     pending_connections: VecDeque<Result<Connection, Failure>>,
 }
@@ -160,9 +172,11 @@ impl Worker {
                 .await
                 .map_err(Failure::from)?;
             let privacy = hello.mcp_privacy.ok_or(Failure::Request)?;
+            let allow_write = hello.mcp_allow_write.unwrap_or(false);
             self.connection = Some(Connection {
                 transport: Transport::Pipe(core),
                 privacy,
+                allow_write,
             });
             Ok(())
         }
@@ -180,10 +194,10 @@ impl Worker {
                 return Self::failure(error);
             }
             if attempt == 0
-                && self
-                    .connection
-                    .as_ref()
-                    .is_some_and(|connection| call.check_privacy(connection.privacy).is_err())
+                && self.connection.as_ref().is_some_and(|connection| {
+                    call.check_privacy(connection.privacy).is_err()
+                        || (call.write_op && !connection.allow_write)
+                })
             {
                 self.disconnect();
                 continue;
@@ -191,6 +205,10 @@ impl Worker {
             match self.request(call).await {
                 Ok(result) => return Ok(result),
                 Err(Failure::Arguments(error)) => return Err(error),
+                Err(Failure::WriteDisabled) => return Self::failure(Failure::WriteDisabled),
+                Err(Failure::WriteLimit) => return Self::failure(Failure::WriteLimit),
+                Err(Failure::Conflict) => return Self::failure(Failure::Conflict),
+                Err(Failure::ValidationFailed) => return Self::failure(Failure::ValidationFailed),
                 Err(Failure::Forbidden) if attempt == 0 => {
                     self.disconnect();
                 }
@@ -205,7 +223,26 @@ impl Worker {
     fn failure(error: Failure) -> Result<CallToolResult, ErrorData> {
         match error {
             Failure::Arguments(error) => Err(error),
-            Failure::Forbidden => Ok(tool_error("disabled", "MCP 未在 Quartz 设置中启用")),
+            Failure::Forbidden => Ok(tool_error(
+                "disabled",
+                "MCP 未在 Quartz 设置中启用或操作被拒绝",
+            )),
+            Failure::WriteDisabled => Ok(tool_error(
+                "write_disabled",
+                "MCP 写入权限未在 Quartz 设置中启用，请先在设置页开启“允许新建草稿”",
+            )),
+            Failure::WriteLimit => Ok(tool_error(
+                "write_limit",
+                "本次 MCP 会话写入次数已达上限，请重启会话后再试",
+            )),
+            Failure::Conflict => Ok(tool_error(
+                "conflict",
+                "目标已存在或版本冲突；新建规则集不能覆盖已有 key",
+            )),
+            Failure::ValidationFailed => Ok(tool_error(
+                "validation_failed",
+                "规则校验未通过，请先调用 validate_rules 查看详细诊断并修正",
+            )),
             Failure::Unavailable => Ok(tool_error(
                 "core_unavailable",
                 "Quartz 核心未运行或无法验证相邻 quartz.exe，请先打开 Quartz",
@@ -220,6 +257,14 @@ impl Worker {
         let connection = self.connection.as_mut().ok_or(Failure::Unavailable)?;
         let privacy = connection.privacy;
         call.check_privacy(privacy).map_err(Failure::Arguments)?;
+        if call.write_op {
+            if !connection.allow_write {
+                return Err(Failure::WriteDisabled);
+            }
+            if self.write_count >= MAX_SESSION_WRITES {
+                return Err(Failure::WriteLimit);
+            }
+        }
         let mut body = call.body.clone();
         if call.default_dimensions && privacy == McpPrivacy::Detailed {
             body["dimensions"] = json!(["category", "app", "document"]);
@@ -258,7 +303,31 @@ impl Worker {
                 "end_utc_ms":last.end_utc_ms,
             });
         }
-        let value = connection.transport.request(call.op, &body).await?;
+        let mut created_policy_id = None;
+        if call.policy_create {
+            let library = connection
+                .transport
+                .request(
+                    Op::PolicyLibrary,
+                    &json!({"archived":null,"after":null,"limit":1}),
+                )
+                .await?;
+            let library: PolicyLibraryResponse =
+                serde_json::from_value(library).map_err(|_| Failure::Request)?;
+            let request_uuid = quartz_schema::Uuid::new_v4().map_err(|_| Failure::Request)?;
+            let policy_id = quartz_schema::Uuid::new_v4().map_err(|_| Failure::Request)?;
+            body["request_uuid"] = json!(request_uuid);
+            body["expected_version"] = json!(library.version);
+            body["definition"]["id"] = json!(policy_id);
+            created_policy_id = Some(policy_id);
+        }
+        let mut value = connection.transport.request(call.op, &body).await?;
+        if call.write_op {
+            self.write_count += 1;
+        }
+        if let Some(policy_id) = created_policy_id {
+            value["object_id"] = json!(policy_id);
+        }
         output::project(call, value, privacy)
             .map_err(Failure::Arguments)?
             .finish(privacy, call.budget, &mut self.handles)
@@ -292,11 +361,18 @@ mod tests {
         peer.write_all(&bytes).await.expect("body");
     }
     fn memory(privacy: McpPrivacy) -> (Connection, tokio::io::DuplexStream) {
+        memory_with_write(privacy, false)
+    }
+    fn memory_with_write(
+        privacy: McpPrivacy,
+        allow_write: bool,
+    ) -> (Connection, tokio::io::DuplexStream) {
         let (local, peer) = tokio::io::duplex(8192);
         (
             Connection {
                 transport: Transport::Memory(AsyncCoreClient::new(local)),
                 privacy,
+                allow_write,
             },
             peer,
         )
@@ -618,5 +694,92 @@ mod tests {
             assert_eq!(result.is_error, Some(false));
             peer_task.await.expect("peer task");
         }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn write_tool_returns_write_disabled_and_refreshes_once() {
+        let (first, _first_peer) = memory_with_write(McpPrivacy::Aggregate, false);
+        let (second, _second_peer) = memory_with_write(McpPrivacy::Aggregate, false);
+        let mut worker = Worker {
+            connection: Some(first),
+            pending_connections: VecDeque::from([Ok(second)]),
+            ..Worker::default()
+        };
+        let call = tools::parse("create_rule_set", json!({"key":"user.mcp_test","text":""}))
+            .expect("args");
+        let result = worker.execute(&call).await.expect("tool error");
+        assert_eq!(result.is_error, Some(true));
+        assert!(
+            serde_json::to_string(&result)
+                .expect("json")
+                .contains("write_disabled")
+        );
+        assert!(worker.pending_connections.is_empty());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn create_policy_fetches_version_and_respects_session_write_limit() {
+        let (conn, mut peer) = memory_with_write(McpPrivacy::Aggregate, true);
+        let mut worker = Worker {
+            connection: Some(conn),
+            ..Worker::default()
+        };
+        let peer_task = tokio::spawn(async move {
+            let lib_req = receive(&mut peer).await;
+            assert_eq!(lib_req.op, Op::PolicyLibrary);
+            respond(
+                &mut peer,
+                lib_req.id,
+                ResponseOutcome::Ok {
+                    body: json!({"policies":[],"next":null,"version":7}),
+                },
+            )
+            .await;
+            let create_req = receive(&mut peer).await;
+            assert_eq!(create_req.op, Op::PolicyCreate);
+            assert_eq!(create_req.body["expected_version"], 7);
+            assert!(create_req.body["request_uuid"].is_string());
+            assert!(create_req.body["definition"]["id"].is_string());
+            respond(
+                &mut peer,
+                create_req.id,
+                ResponseOutcome::Ok {
+                    body: json!({
+                        "request_uuid": create_req.body["request_uuid"],
+                        "event_ids": [1],
+                        "state_version": 8,
+                    }),
+                },
+            )
+            .await;
+        });
+        let call = tools::parse(
+            "create_policy",
+            json!({
+                "name":"早睡",
+                "description":"23 点后不看视频",
+                "kind":"passive",
+                "evaluation":{"kind":"manual"}
+            }),
+        )
+        .expect("args");
+        let result = worker.execute(&call).await.expect("created");
+        assert_eq!(result.is_error, Some(false));
+        let data = result.structured_content.expect("data");
+        assert_eq!(data["summary"]["lit"], false);
+        assert_eq!(data["summary"]["state_version"], 8);
+        assert!(data["summary"]["object_id"].is_string());
+        assert_eq!(worker.write_count, 1);
+        peer_task.await.expect("peer task");
+
+        // Reaching MAX_SESSION_WRITES blocks further writes without hitting core.
+        worker.write_count = MAX_SESSION_WRITES;
+        let limited = worker.execute(&call).await.expect("limit error");
+        assert_eq!(limited.is_error, Some(true));
+        assert!(
+            serde_json::to_string(&limited)
+                .expect("json")
+                .contains("write_limit")
+        );
     }
 }

@@ -181,7 +181,8 @@
     },
     "mcp": {
       "enabled": false,
-      "privacy": "aggregate"
+      "privacy": "aggregate",
+      "allow_write": false
     }
   },
   "settings_response_disabled": {
@@ -235,7 +236,8 @@
     },
     "mcp": {
       "enabled": false,
-      "privacy": "aggregate"
+      "privacy": "aggregate",
+      "allow_write": false
     }
   }
 }

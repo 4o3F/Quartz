@@ -167,13 +167,18 @@ pub(super) fn request(request: Request, role: Role, status: &CoreStatusResponse)
                 Err(error) => Action::Reply(Action::error_response(Some(id), error)),
             }
         }
-        Op::RulesTextImport => Action::Write {
-            id,
-            request: WriteRequest::Rules(
-                RuleMutation::Import(decode!(request, quartz_schema::rules::RuleSetsEditRequest))
-                    .into(),
-            ),
-        },
+        Op::RulesTextImport => {
+            let decoded = decode!(request, quartz_schema::rules::RuleSetsEditRequest);
+            let mutation = if role == Role::Mcp {
+                RuleMutation::CreateMcp(decoded)
+            } else {
+                RuleMutation::Import(decoded)
+            };
+            Action::Write {
+                id,
+                request: WriteRequest::Rules(mutation.into()),
+            }
+        }
         Op::RuleSetsEdit => Action::Write {
             id,
             request: WriteRequest::Rules(

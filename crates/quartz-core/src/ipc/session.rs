@@ -89,6 +89,9 @@ pub struct ConnectionSession {
     /// Privacy level reported in the MCP hello; a later change closes the session so the
     /// client reconnects and learns the new level.
     mcp_privacy: Option<McpPrivacy>,
+    /// Write permission reported in the MCP hello; a later change closes the session so the
+    /// client reconnects and learns the new permission.
+    mcp_allow_write: Option<bool>,
 }
 #[derive(Debug)]
 pub enum Action {
@@ -190,6 +193,7 @@ impl ConnectionSession {
             state: State::HelloPending,
             allowed,
             mcp_privacy: None,
+            mcp_allow_write: None,
         }
     }
     pub(crate) fn hello_pending(&self) -> bool {
@@ -271,9 +275,11 @@ impl ConnectionSession {
                         return Action::error(Some(id), ErrorKind::Forbidden);
                     }
                     self.mcp_privacy = Some(mcp.privacy);
+                    self.mcp_allow_write = Some(mcp.allow_write);
                 }
                 let response = HelloResponse {
                     mcp_privacy: (role == Role::Mcp).then_some(mcp.privacy),
+                    mcp_allow_write: (role == Role::Mcp).then_some(mcp.allow_write),
                     proto,
                     instance_id: status.instance_id.clone(),
                     core_version: status.core_version.clone(),
@@ -295,14 +301,22 @@ impl ConnectionSession {
             }
             State::Ready(role) => {
                 if role.role() == Role::Mcp {
-                    let unchanged = self.mcp_privacy == Some(mcp.privacy);
+                    let unchanged = self.mcp_privacy == Some(mcp.privacy)
+                        && self.mcp_allow_write == Some(mcp.allow_write);
+                    let write_permitted = !is_mcp_write_op(request.op) || mcp.allow_write;
                     audit_mcp(
                         request.op,
                         mcp.privacy,
-                        mcp.enabled && unchanged && Role::Mcp.authorize(request.op).is_ok(),
+                        mcp.enabled
+                            && unchanged
+                            && write_permitted
+                            && Role::Mcp.authorize(request.op).is_ok(),
                     );
                     if !mcp.enabled || !unchanged {
                         self.state = State::Closing;
+                        return Action::error(Some(id), ErrorKind::Forbidden);
+                    }
+                    if !write_permitted {
                         return Action::error(Some(id), ErrorKind::Forbidden);
                     }
                 }
@@ -311,6 +325,10 @@ impl ConnectionSession {
             State::Closing => Action::error(Some(id), ErrorKind::BadRequest),
         }
     }
+}
+
+fn is_mcp_write_op(op: Op) -> bool {
+    matches!(op, Op::RulesTextImport | Op::PolicyCreate)
 }
 
 fn audit_mcp(op: Op, privacy: McpPrivacy, admitted: bool) {

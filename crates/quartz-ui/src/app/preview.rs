@@ -129,6 +129,7 @@ pub enum PreviewState {
     SettingsBrowser,
     SettingsMcp,
     SettingsMcpPrivacyConfirm,
+    SettingsMcpWriteConfirm,
     SettingsMcpMissing,
     /// Settings page About group with versions, core status, and logs directory.
     SettingsAbout,
@@ -396,6 +397,7 @@ impl FromStr for PreviewState {
             "settings-browser" => Ok(Self::SettingsBrowser),
             "settings-mcp" => Ok(Self::SettingsMcp),
             "settings-mcp-privacy-confirm" => Ok(Self::SettingsMcpPrivacyConfirm),
+            "settings-mcp-write-confirm" => Ok(Self::SettingsMcpWriteConfirm),
             "settings-mcp-missing" => Ok(Self::SettingsMcpMissing),
             "settings-about" => Ok(Self::SettingsAbout),
             "connecting" => Ok(Self::Error(ErrorPreviewState::Connecting)),
@@ -595,6 +597,7 @@ impl PreviewState {
             | Self::SettingsBrowser
             | Self::SettingsMcp
             | Self::SettingsMcpPrivacyConfirm
+            | Self::SettingsMcpWriteConfirm
             | Self::SettingsMcpMissing
             | Self::SettingsAbout => Page::Settings,
             Self::Rules
@@ -658,6 +661,7 @@ impl PreviewState {
             | Self::SettingsBrowser
             | Self::SettingsMcp
             | Self::SettingsMcpPrivacyConfirm
+            | Self::SettingsMcpWriteConfirm
             | Self::SettingsMcpMissing
             | Self::SettingsAbout
             | Self::Rules
@@ -711,6 +715,7 @@ impl PreviewState {
             | Self::SettingsBrowser
             | Self::SettingsMcp
             | Self::SettingsMcpPrivacyConfirm
+            | Self::SettingsMcpWriteConfirm
             | Self::SettingsMcpMissing
             | Self::SettingsAbout
             | Self::Rules
@@ -1073,6 +1078,11 @@ mod tests {
             (
                 "settings-mcp-privacy-confirm",
                 PreviewState::SettingsMcpPrivacyConfirm,
+                Page::Settings,
+            ),
+            (
+                "settings-mcp-write-confirm",
+                PreviewState::SettingsMcpWriteConfirm,
                 Page::Settings,
             ),
             (

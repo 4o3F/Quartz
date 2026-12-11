@@ -44,6 +44,7 @@ impl From<wire_settings::McpUpdate> for StoreInput<settings::McpPatch> {
         Self(settings::McpPatch {
             enabled: value.enabled,
             privacy: value.privacy,
+            allow_write: value.allow_write,
         })
     }
 }

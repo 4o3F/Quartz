@@ -1146,6 +1146,16 @@ settings.mcp.privacy.confirm.body:
   en: MCP clients may send your local window titles, website domains, document and project names, custom category names, free text such as focus and policy names and descriptions, and rule text to external AI model services. Content hidden or downgraded by collection privacy rules is not shared.
 settings.mcp.privacy.confirm.action:
   en: Allow sharing
+settings.mcp.write.label:
+  en: Allow creating drafts
+settings.mcp.write.description:
+  en: Allow MCP to create disabled classification rule sets, policy check rule sets, and unlit policies; cannot edit existing rules or light/settle policies
+settings.mcp.write.confirm.title:
+  en: Allow MCP to create rule and policy drafts?
+settings.mcp.write.confirm.body:
+  en: When enabled, local MCP clients can create new classification rule sets (disabled by default), policy check rule sets, and unlit policies in the library. MCP cannot modify or delete existing rule sets, write privacy rules, or light, extinguish, or settle policies. Only enable this for clients you trust.
+settings.mcp.write.confirm.action:
+  en: Allow creating drafts
 settings.mcp.config.label:
   en: Client configuration
 settings.mcp.config.description:

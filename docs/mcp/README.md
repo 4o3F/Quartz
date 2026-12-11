@@ -2,7 +2,7 @@
 
 `quartz-mcp.exe` 是可选的本地 MCP 服务端，通过标准输入与标准输出连接用户自行配置的 AI 客户端，经命名管道读取 Quartz 核心。Quartz 不内置模型、不调用任何 AI 服务；客户端如何使用收到的数据由该客户端的配置决定。
 
-服务默认关闭，默认数据共享档位为 `aggregate`。工具提供时间数据、自控与国策状态的读取，以及规则文本校验。
+服务默认关闭，默认数据共享档位为 `aggregate`，默认禁止写入。工具提供时间数据、自控与国策状态的读取、规则文本校验，以及开启“允许新建草稿”后的受限新建能力。
 
 ## 1. 启用与客户端配置
 
@@ -56,7 +56,7 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 
 除 `get_status` 外，工具均接受可选 `byte_budget`，默认 24 KiB（24576 字节），可设为 4–64 KiB（4096–65536 字节）。结果含 `privacy`、`truncated`、`returned_count`，有后续页时含 `next_after`；裁剪榜单时保留汇总。完整规则文本超预算时整体拒绝。
 
-下表列出全部 17 个工具；未注明默认值的参数需提供，标为可选的参数可省略。
+下表列出全部 19 个工具；未注明默认值的参数需提供，标为可选的参数可省略。
 
 | 工具 | 参数 | 用途 |
 |---|---|---|
@@ -70,6 +70,7 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 | `list_rule_sets` | `kind`：`policy_check` 或 `classification` | 读取规则集树，聚合档返回统计。 |
 | `get_rule_set` | `key`；`format=structured`，可选 `text`；`view=own`，可选 `effective` | 读取规则集元数据与档位允许的规则内容。 |
 | `validate_rules` | `key`、`text`，文本最多 64 KiB；`base_version=0` | 校验 `quartz-rules/1` 文本，返回有效性、诊断码、路径与行列，不保存规则。 |
+| `create_rule_set` | `key`、`text`，文本最多 64 KiB | 需开启“允许新建草稿”。新建 `classification`（默认停用，可用 `parent` 指向已有分类集做差异覆盖）或 `policy_check` 规则集；不可覆盖已有规则集，不可创建 `privacy` / `extraction`。 |
 | `selfreg_summary` | `date` | 读取指定逻辑日的专注链、国策与复盘摘要。 |
 | `list_focus_chains` | `limit=20`，上限 100；可选 `after`：对象 UUID | 分页读取专注链的状态、计数与档位允许的定义。 |
 | `focus_detail` | `object_id`：对象 UUID | 读取专注对象的状态与时长。 |
@@ -77,6 +78,7 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 | `list_policies` | `view=library`，可选 `tree`；`limit=20`，上限 100；可选 `after`：对象 UUID | 分页读取国策库或当前逻辑日的国策树。 |
 | `policy_review` | `date` | 读取指定逻辑日的国策复盘结果与未知原因。 |
 | `evaluate_policies` | `date`；`limit=20`，上限 100；可选 `after`：对象 UUID | 只读评估国策，返回建议结果、证据时长与未知原因。 |
+| `create_policy` | `name`、`description`、`kind`、`evaluation`；可选 `strengthenable` | 需开启“允许新建草稿”。在国策库新建未点亮的国策，不自动点亮；自动评估/建议引用已保存的 `policy_check` 规则。 |
 
 `range_summary.dimensions` 可指定 1–3 个不同维度；省略时，`aggregate` 使用分类与应用，`detailed` 追加文档。文档维度、文档句柄、未分类的文档或网站分组，以及 `timeline.detail=raw` 均需 `detailed`。`get_rule_set.format=text` 也仅供 `detailed` 使用，且只支持 `view=own`；读取生效规则请使用 `format=structured`、`view=effective`。
 

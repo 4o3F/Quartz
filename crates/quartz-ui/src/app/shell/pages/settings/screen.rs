@@ -274,6 +274,11 @@ impl SettingsScreen {
             cx.notify();
             return true;
         }
+        if self.settings.mcp_write_confirm() == crate::model::McpWriteConfirm::Pending {
+            self.cancel_mcp_write_state();
+            cx.notify();
+            return true;
+        }
         if self.settings_index_open {
             self.dismiss_index(cx);
             return true;
@@ -439,6 +444,7 @@ impl SettingsScreen {
 
     pub(super) fn reset_mcp_state(&mut self) {
         self.cancel_mcp_privacy_state();
+        self.cancel_mcp_write_state();
         self.mcp_config_copied = false;
     }
 
@@ -468,5 +474,18 @@ impl SettingsScreen {
     pub(super) fn cancel_mcp_privacy_state(&mut self) {
         self.settings.cancel_mcp_privacy();
         self.settings_selects.mark_dirty();
+    }
+
+    pub(super) fn change_mcp_write_state(&mut self, allow_write: bool) -> SettingsEffect {
+        self.mcp_config_copied = false;
+        self.settings.change_mcp_write(allow_write)
+    }
+
+    pub(super) fn confirm_mcp_write_state(&mut self) -> SettingsEffect {
+        self.settings.confirm_mcp_write()
+    }
+
+    pub(super) fn cancel_mcp_write_state(&mut self) {
+        self.settings.cancel_mcp_write();
     }
 }

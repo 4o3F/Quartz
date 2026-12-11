@@ -493,6 +493,7 @@ impl AppShell {
             }
             PreviewState::SettingsMcp
             | PreviewState::SettingsMcpPrivacyConfirm
+            | PreviewState::SettingsMcpWriteConfirm
             | PreviewState::SettingsMcpMissing => {
                 self.settings_screen.update(cx, |page, cx| {
                     page.preview_mcp(state, first_day_of_week, &mut settings_section, cx)

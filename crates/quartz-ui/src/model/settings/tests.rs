@@ -662,7 +662,8 @@ fn mcp_toggle_is_optimistic_and_failure_restores_hidden_subrows() {
         wire::settings::SettingsSetRequest {
             mcp: Some(wire::settings::McpUpdate {
                 enabled: Some(true),
-                privacy: None
+                privacy: None,
+                allow_write: None,
             }),
             ..Default::default()
         }
@@ -703,6 +704,7 @@ fn mcp_ready_page(privacy: quartz_types::McpPrivacy) -> SettingsPage {
     response.mcp = wire::settings::McpSettings {
         enabled: true,
         privacy,
+        allow_write: false,
     };
     page.apply_loaded(generation, Ok(response));
     page
@@ -758,6 +760,7 @@ fn mcp_privacy_save_marks_only_privacy_busy() {
             mcp: wire::settings::McpSettings {
                 enabled: true,
                 privacy: target,
+                allow_write: false,
             },
             ..sample_response(
                 wire::settings::ResidentEnabled::Enabled,
@@ -806,7 +809,8 @@ fn mcp_privacy_upgrade_requires_confirmation_and_cancel_restores_selection() {
         wire::settings::SettingsSetRequest {
             mcp: Some(wire::settings::McpUpdate {
                 enabled: None,
-                privacy: Some(McpPrivacy::Detailed)
+                privacy: Some(McpPrivacy::Detailed),
+                allow_write: None,
             }),
             ..Default::default()
         }
@@ -838,6 +842,7 @@ fn mcp_reload_clears_pending_privacy_confirmation() {
             mcp: wire::settings::McpSettings {
                 enabled,
                 privacy: McpPrivacy::Aggregate,
+                allow_write: false,
             },
             ..sample_response(
                 wire::settings::ResidentEnabled::Enabled,
@@ -899,7 +904,8 @@ fn mcp_privacy_downgrade_saves_directly_and_accepts_committed_values() {
         wire::settings::SettingsSetRequest {
             mcp: Some(wire::settings::McpUpdate {
                 enabled: None,
-                privacy: Some(McpPrivacy::Aggregate)
+                privacy: Some(McpPrivacy::Aggregate),
+                allow_write: None,
             }),
             ..Default::default()
         }
@@ -1032,4 +1038,66 @@ fn mcp_retry_ignores_the_previous_save_reply() {
     assert_eq!(page.save_activity(), SaveActivity::Idle);
     assert!(page.values().expect("committed value").mcp.enabled);
     assert!(page.mcp_error().is_none());
+}
+
+#[test]
+fn mcp_write_enable_requires_confirmation_and_disable_saves_directly() {
+    let mut page = mcp_ready_page(quartz_types::McpPrivacy::Aggregate);
+    assert_eq!(page.change_mcp_write(true), SettingsEffect::None);
+    assert_eq!(page.mcp_write_confirm(), McpWriteConfirm::Pending);
+    assert!(!page.values().expect("saved").mcp.allow_write);
+
+    page.cancel_mcp_write();
+    assert_eq!(page.mcp_write_confirm(), McpWriteConfirm::None);
+    assert_eq!(page.confirm_mcp_write(), SettingsEffect::None);
+
+    assert_eq!(page.change_mcp_write(true), SettingsEffect::None);
+    let SettingsEffect::SaveSettings {
+        request,
+        generation,
+    } = page.confirm_mcp_write()
+    else {
+        panic!("confirmation saves allow_write");
+    };
+    assert_eq!(
+        request,
+        wire::settings::SettingsSetRequest {
+            mcp: Some(wire::settings::McpUpdate {
+                enabled: None,
+                privacy: None,
+                allow_write: Some(true),
+            }),
+            ..Default::default()
+        }
+    );
+    assert!(page.saving_mcp_write());
+    assert!(page.values().expect("optimistic").mcp.allow_write);
+
+    let mut committed = sample_response(
+        wire::settings::ResidentEnabled::Enabled,
+        wire::settings::PrewarmEnabled::Enabled,
+        wire::settings::PrewarmOnBattery::Blocked,
+    );
+    committed.mcp = wire::settings::McpSettings {
+        enabled: true,
+        privacy: quartz_types::McpPrivacy::Aggregate,
+        allow_write: true,
+    };
+    page.apply_saved(generation, Ok(committed));
+    assert!(!page.saving_mcp_write());
+
+    let SettingsEffect::SaveSettings { request, .. } = page.change_mcp_write(false) else {
+        panic!("disabling write saves directly");
+    };
+    assert_eq!(
+        request,
+        wire::settings::SettingsSetRequest {
+            mcp: Some(wire::settings::McpUpdate {
+                enabled: None,
+                privacy: None,
+                allow_write: Some(false),
+            }),
+            ..Default::default()
+        }
+    );
 }

@@ -25,10 +25,12 @@ fn ready(role: ReadyRole) -> ConnectionSession {
         ReadyRole::Mcp => AllowedRoles::Mcp,
     };
     let mcp_privacy = matches!(role, ReadyRole::Mcp).then(McpPrivacy::default);
+    let mcp_allow_write = matches!(role, ReadyRole::Mcp).then_some(false);
     ConnectionSession {
         state: State::Ready(role),
         allowed,
         mcp_privacy,
+        mcp_allow_write,
     }
 }
 #[test]
@@ -624,6 +626,7 @@ fn duplicate_hello_rejects_request_and_preserves_negotiated_role() {
         state: State::Ready(ReadyRole::Cli),
         allowed: AllowedRoles::Quartz,
         mcp_privacy: None,
+        mcp_allow_write: None,
     };
     let action = session.receive(request(2, Op::Hello, serde_json::json!({"proto":{"min":1,"max":1},"role":"ui","ui":{"state":"visible"},"client_version":"test"})), &receiver.borrow().status);
     assert_eq!(
@@ -1057,6 +1060,7 @@ fn only_ui_can_update_mcp_settings() {
         Some(quartz_schema::settings::McpUpdate {
             enabled: Some(true),
             privacy: Some(McpPrivacy::Detailed),
+            allow_write: None,
         })
     );
     for role in [
@@ -1159,6 +1163,7 @@ fn enabled_mcp_hello_reports_privacy() {
                 McpSettings {
                     enabled: true,
                     privacy,
+                    allow_write: false,
                 },
             )
             .reply();
@@ -1167,6 +1172,7 @@ fn enabled_mcp_hello_reports_privacy() {
         };
         let hello: HelloResponse = serde_json::from_value(body).expect("hello body");
         assert_eq!(hello.mcp_privacy, Some(privacy));
+        assert_eq!(hello.mcp_allow_write, Some(false));
         assert_eq!(session.role(), Some(Role::Mcp));
         assert!(!session.closing());
         assert!(matches!(
@@ -1176,7 +1182,8 @@ fn enabled_mcp_hello_reports_privacy() {
                     &status.borrow().status,
                     McpSettings {
                         enabled: true,
-                        privacy
+                        privacy,
+                        allow_write: false,
                     }
                 )
                 .reply()
@@ -1190,7 +1197,8 @@ fn enabled_mcp_hello_reports_privacy() {
                     &status.borrow().status,
                     McpSettings {
                         enabled: true,
-                        privacy
+                        privacy,
+                        allow_write: false,
                     }
                 )
                 .reply()
@@ -1246,6 +1254,7 @@ fn non_mcp_hello_response_has_no_mcp_privacy() {
             McpSettings {
                 enabled: true,
                 privacy: McpPrivacy::Detailed,
+                allow_write: false,
             },
         );
         let body = match action {
@@ -1293,6 +1302,7 @@ fn mcp_audit_has_no_private_markers() {
         let settings = McpSettings {
             enabled: true,
             privacy: McpPrivacy::Detailed,
+            allow_write: false,
         };
         session.receive_with_mcp(request(1, Op::Hello, serde_json::json!({
             "proto":{"min":1,"max":1}, "client_version":"private-client-marker", "role":"mcp"
@@ -1341,6 +1351,7 @@ fn mcp_session_closes_after_privacy_change() {
     let detailed = McpSettings {
         enabled: true,
         privacy: McpPrivacy::Detailed,
+        allow_write: false,
     };
     let mut session = ConnectionSession::new(AllowedRoles::Mcp);
     session.receive_with_mcp(
@@ -1369,6 +1380,7 @@ fn mcp_session_closes_after_privacy_change() {
         McpSettings {
             enabled: true,
             privacy: McpPrivacy::Aggregate,
+            allow_write: false,
         },
     );
     assert_eq!(
@@ -1378,4 +1390,102 @@ fn mcp_session_closes_after_privacy_change() {
         }
     );
     assert!(session.closing());
+}
+
+#[test]
+fn mcp_write_ops_require_allow_write_and_session_closes_on_change() {
+    let publisher =
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("mcp-write-gate".into()));
+    let status = publisher.subscribe();
+    let read_only = McpSettings {
+        enabled: true,
+        privacy: McpPrivacy::Aggregate,
+        allow_write: false,
+    };
+    let writable = McpSettings {
+        enabled: true,
+        privacy: McpPrivacy::Aggregate,
+        allow_write: true,
+    };
+    let mut session = ConnectionSession::new(AllowedRoles::Mcp);
+    session.receive_with_mcp(
+        request(
+            1,
+            Op::Hello,
+            serde_json::json!({
+                "proto":{"min":1,"max":1}, "client_version":"test", "role":"mcp"
+            }),
+        ),
+        &status.borrow().status,
+        read_only,
+    );
+    // Write ops are forbidden when allow_write is false.
+    for (id, op, body) in [
+        (
+            2,
+            Op::RulesTextImport,
+            serde_json::json!({"key":"user.mcp_test","base_version":0,"text":""}),
+        ),
+        (3, Op::PolicyCreate, serde_json::json!({})),
+    ] {
+        assert_eq!(
+            session
+                .receive_with_mcp(request(id, op, body), &status.borrow().status, read_only)
+                .reply()
+                .outcome,
+            ResponseOutcome::Err {
+                error: ProtocolError::new(ErrorKind::Forbidden)
+            }
+        );
+        assert!(!session.closing());
+    }
+    // Enabling allow_write invalidates existing session so client reconnects.
+    assert_eq!(
+        session
+            .receive_with_mcp(
+                request(4, Op::CoreStatus, serde_json::json!({})),
+                &status.borrow().status,
+                writable
+            )
+            .reply()
+            .outcome,
+        ResponseOutcome::Err {
+            error: ProtocolError::new(ErrorKind::Forbidden)
+        }
+    );
+    assert!(session.closing());
+
+    // Fresh session with allow_write = true admits RulesTextImport as CreateMcp.
+    let mut session = ConnectionSession::new(AllowedRoles::Mcp);
+    let ResponseOutcome::Ok { body } = session
+        .receive_with_mcp(
+            request(
+                1,
+                Op::Hello,
+                serde_json::json!({
+                    "proto":{"min":1,"max":1}, "client_version":"test", "role":"mcp"
+                }),
+            ),
+            &status.borrow().status,
+            writable,
+        )
+        .reply()
+        .outcome
+    else {
+        panic!("hello");
+    };
+    let hello: HelloResponse = serde_json::from_value(body).expect("hello");
+    assert_eq!(hello.mcp_allow_write, Some(true));
+    assert!(matches!(
+        session.receive_with_mcp(
+            request(
+                2,
+                Op::RulesTextImport,
+                serde_json::json!({"key":"user.mcp_test","base_version":0,"text":""})
+            ),
+            &status.borrow().status,
+            writable
+        ),
+        Action::Write { .. }
+    ));
 }

@@ -1,4 +1,7 @@
-use super::{ToolCall, bounded, budget, date, decode, default_budget, definition, invalid, twenty};
+use super::{
+    ToolCall, bounded, budget, date, decode, default_budget, definition, invalid, twenty,
+    write_definition,
+};
 use crate::output::OutputKind;
 use quartz_protocol::Op;
 use rmcp::{ErrorData, model::Tool};
@@ -73,6 +76,38 @@ struct Evaluate {
     #[serde(default = "default_budget")]
     byte_budget: usize,
 }
+#[derive(Debug, Deserialize, serde::Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum CreatePolicyKind {
+    Passive,
+    SemiPassive,
+    Active,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum CreatePolicyEvaluation {
+    Manual {},
+    Automatic {
+        rule_name: String,
+        rule_version: u32,
+    },
+    AutomaticSuggestion {
+        rule_name: String,
+        rule_version: u32,
+    },
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CreatePolicy {
+    name: String,
+    description: String,
+    kind: CreatePolicyKind,
+    evaluation: CreatePolicyEvaluation,
+    #[serde(default)]
+    strengthenable: Option<String>,
+    #[serde(default = "default_budget")]
+    byte_budget: usize,
+}
 fn object(value: &str) -> Result<(), ErrorData> {
     value
         .parse::<quartz_schema::selfreg::ProtocolObjectId>()
@@ -111,6 +146,10 @@ pub(super) fn catalog() -> Vec<Tool> {
         definition::<Evaluate>(
             "evaluate_policies",
             "只读评估指定逻辑日的国策，limit 默认 20，上限 100；建议交由用户裁决",
+        ),
+        write_definition::<CreatePolicy>(
+            "create_policy",
+            "在国策库中新建未点亮的国策（需先开启 MCP 写入权限）；不会自动点亮，点亮与结算仍由用户在 Quartz 国策页完成。自动评估或自动建议需引用已保存的 policy_check 规则全名与版本",
         ),
     ]
 }
@@ -218,6 +257,58 @@ pub(super) fn parse(name: &str, args: Value) -> Result<ToolCall, ErrorData> {
             c.date = Some(date(&a.date)?);
             c.after = a.after.map(Value::String);
             c.top_n = a.limit;
+            c.budget = budget(a.byte_budget)?;
+            c
+        }
+        "create_policy" => {
+            let a: CreatePolicy = decode(args)?;
+            if a.name.trim().is_empty() {
+                return Err(invalid("国策名称不能为空"));
+            }
+            let evaluation = match a.evaluation {
+                CreatePolicyEvaluation::Manual {} => json!({"kind":"manual"}),
+                CreatePolicyEvaluation::Automatic {
+                    rule_name,
+                    rule_version,
+                } => {
+                    if rule_name.trim().is_empty() || rule_version == 0 {
+                        return Err(invalid("自动评估规则名称不能为空且版本必须大于 0"));
+                    }
+                    json!({
+                        "kind":"automatic",
+                        "check":{"rule_name":rule_name,"rule_version":rule_version},
+                    })
+                }
+                CreatePolicyEvaluation::AutomaticSuggestion {
+                    rule_name,
+                    rule_version,
+                } => {
+                    if rule_name.trim().is_empty() || rule_version == 0 {
+                        return Err(invalid("自动建议规则名称不能为空且版本必须大于 0"));
+                    }
+                    json!({
+                        "kind":"automatic_suggestion",
+                        "check":{"rule_name":rule_name,"rule_version":rule_version},
+                    })
+                }
+            };
+            let mut definition = json!({
+                "version": 1,
+                "name": a.name,
+                "description": a.description,
+                "kind": a.kind,
+                "evaluation": evaluation,
+            });
+            if let Some(strengthenable) = a.strengthenable.filter(|s| !s.trim().is_empty()) {
+                definition["strengthenable"] = json!(strengthenable);
+            }
+            let mut c = ToolCall::new(
+                Op::PolicyCreate,
+                json!({ "definition": definition }),
+                OutputKind::CreatedPolicy,
+            );
+            c.write_op = true;
+            c.policy_create = true;
             c.budget = budget(a.byte_budget)?;
             c
         }

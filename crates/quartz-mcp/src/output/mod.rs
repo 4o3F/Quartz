@@ -14,12 +14,12 @@ use quartz_schema::{
     categories::CategoriesListResponse,
     query::{QueryEntityDetailResponse, QueryUnclassifiedResponse},
     rules::{
-        RuleSetsGetResponse, RuleSetsTreeResponse, RulesTextExportResponse,
+        RuleSetsGetResponse, RuleSetsTreeResponse, RuleSetsWriteResponse, RulesTextExportResponse,
         RulesTextValidateResponse,
     },
     selfreg::{
         FocusChainsResponse, FocusGetResponse, PolicyEvaluateResponse, PolicyLibraryResponse,
-        PolicyTreeResponse, SelfregPageResponse,
+        PolicyTreeResponse, SelfregPageResponse, SelfregReceipt,
     },
     settings::McpPrivacy,
     status::CoreStatusResponse,
@@ -51,6 +51,7 @@ pub(crate) enum OutputKind {
     RuleSet,
     RuleText,
     Validation,
+    CreatedRuleSet,
     Selfreg,
     FocusList,
     Focus,
@@ -59,6 +60,7 @@ pub(crate) enum OutputKind {
     PolicyTree,
     Review,
     Evaluate,
+    CreatedPolicy,
 }
 
 fn read<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ErrorData> {
@@ -240,6 +242,31 @@ pub(crate) fn project(
                 }));
             }
             p
+        }
+        OutputKind::CreatedRuleSet => {
+            let r: RuleSetsWriteResponse = read(value)?;
+            let first = r
+                .sets
+                .first()
+                .ok_or_else(|| ErrorData::internal_error("核心响应缺少规则集版本", None))?;
+            Projection::new(json!({
+                "key": first.key,
+                "version": first.version,
+                "deleted": first.deleted,
+            }))
+        }
+        OutputKind::CreatedPolicy => {
+            let object_id = value
+                .get("object_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| ErrorData::internal_error("核心响应缺少国策 ID", None))?;
+            let receipt: SelfregReceipt = read(value)?;
+            Projection::new(json!({
+                "object_id": object_id,
+                "lit": false,
+                "state_version": receipt.state_version,
+            }))
         }
         OutputKind::FocusList => {
             let r: FocusChainsResponse = read(value)?;

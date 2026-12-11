@@ -28,6 +28,7 @@ pub struct SelfregSettingsPatch {
 pub struct McpPatch {
     pub enabled: Option<bool>,
     pub privacy: Option<quartz_types::McpPrivacy>,
+    pub allow_write: Option<bool>,
 }
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SettingsPatch {

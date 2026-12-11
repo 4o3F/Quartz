@@ -1146,6 +1146,16 @@ settings.mcp.privacy.confirm.body:
   zh-CN: 开启后，MCP 客户端可将你本地的窗口标题、网站域名、文档和项目名、自定义分类名、专注与国策的名称和说明等自由文本，以及规则正文发送至外部 AI 模型服务。采集隐私规则已隐藏或降级的内容不会共享。
 settings.mcp.privacy.confirm.action:
   zh-CN: 允许共享
+settings.mcp.write.label:
+  zh-CN: 允许新建草稿
+settings.mcp.write.description:
+  zh-CN: 允许 MCP 新建停用状态的分类规则集、国策检查规则集与未点亮的国策；不可修改已有规则或点亮、结算国策
+settings.mcp.write.confirm.title:
+  zh-CN: 允许 MCP 新建规则与国策草稿？
+settings.mcp.write.confirm.body:
+  zh-CN: 开启后，本地 MCP 客户端可新建分类规则集（默认停用）、国策检查规则集以及国策库中的未点亮国策。MCP 无法修改或删除已有规则集、无法写入隐私规则，也不能替你点亮、熄灭或结算国策。请确保你信任所连接的客户端。
+settings.mcp.write.confirm.action:
+  zh-CN: 允许新建草稿
 settings.mcp.config.label:
   zh-CN: 客户端配置
 settings.mcp.config.description:

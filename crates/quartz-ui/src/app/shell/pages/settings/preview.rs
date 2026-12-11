@@ -391,6 +391,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
                     } else {
                         McpPrivacy::Aggregate
                     },
+                    allow_write: false,
                 },
                 selfreg: None,
                 autostart: values.autostart,
@@ -407,6 +408,9 @@ impl crate::app::shell::pages::settings::SettingsScreen {
         });
         if state == PreviewState::SettingsMcpPrivacyConfirm {
             let _ = self.settings.select_mcp_privacy(McpPrivacy::Detailed);
+        }
+        if state == PreviewState::SettingsMcpWriteConfirm {
+            let _ = self.settings.change_mcp_write(true);
         }
         self.mcp_config_copied = false;
         self.settings_selects.mark_dirty();

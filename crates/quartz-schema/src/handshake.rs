@@ -129,6 +129,8 @@ pub struct UiHello {
 pub struct HelloResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_privacy: Option<crate::settings::McpPrivacy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_allow_write: Option<bool>,
     /// Highest common negotiated protocol version.
     pub proto: ProtoVersion,
     /// Core program version.

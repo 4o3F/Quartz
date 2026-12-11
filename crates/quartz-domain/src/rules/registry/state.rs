@@ -229,6 +229,14 @@ impl RegistryState {
         set: RuleSet,
         origin: RuleOrigin,
     ) -> Result<RuleSetWrite, DecideRegistryCommandError> {
+        self.save_text_with_enablement(set, origin, Enablement::Enabled)
+    }
+    pub(super) fn save_text_with_enablement(
+        &mut self,
+        set: RuleSet,
+        origin: RuleOrigin,
+        initial_enablement: Enablement,
+    ) -> Result<RuleSetWrite, DecideRegistryCommandError> {
         let key: RuleSetKey = set
             .header
             .key
@@ -259,7 +267,8 @@ impl RegistryState {
             .transpose()?
             .unwrap_or(INITIAL_REVISION);
         let builtin_revision = old.and_then(|entry| entry.builtin_revision);
-        let update = self.content_update(set, version, origin, builtin_revision)?;
+        let update =
+            self.content_update(set, version, origin, builtin_revision, initial_enablement)?;
         self.apply_update(&update);
         Ok(RuleSetWrite::CommitVersion(update))
     }
@@ -293,6 +302,7 @@ impl RegistryState {
         version: u32,
         origin: RuleOrigin,
         builtin_revision: Option<u32>,
+        initial_enablement: Enablement,
     ) -> Result<RuleSetUpdate, DecideRegistryCommandError> {
         let key: RuleSetKey = set
             .header
@@ -303,7 +313,7 @@ impl RegistryState {
         let parent_version = self.parent_version(&set)?;
         let enabled = old
             .filter(|entry| entry.deletion == RuleSetDeletion::Active)
-            .map_or(Enablement::Enabled, |entry| entry.current.enabled);
+            .map_or(initial_enablement, |entry| entry.current.enabled);
         let sibling_order = match old {
             Some(entry) => entry.current.sibling_order,
             None if origin == RuleOrigin::Builtin => 0,

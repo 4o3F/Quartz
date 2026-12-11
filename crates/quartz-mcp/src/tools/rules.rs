@@ -1,4 +1,4 @@
-use super::{ToolCall, budget, decode, default_budget, definition, invalid};
+use super::{ToolCall, budget, decode, default_budget, definition, invalid, write_definition};
 use crate::output::OutputKind;
 use quartz_protocol::Op;
 use rmcp::{ErrorData, model::Tool};
@@ -54,6 +54,14 @@ struct Validate {
     #[serde(default = "default_budget")]
     byte_budget: usize,
 }
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CreateRuleSet {
+    key: String,
+    text: String,
+    #[serde(default = "default_budget")]
+    byte_budget: usize,
+}
 fn key(value: &str) -> Result<(), ErrorData> {
     if value.is_empty()
         || !value
@@ -77,6 +85,10 @@ pub(super) fn catalog() -> Vec<Tool> {
         definition::<Validate>(
             "validate_rules",
             "校验最多 64 KiB 的 quartz-rules/1 文本，返回诊断码、路径和行列，不保存；语法见 quartz://docs/rule-format，国策检查写法见 quartz://docs/policy-design",
+        ),
+        write_definition::<CreateRuleSet>(
+            "create_rule_set",
+            "新建用户规则集（仅限 classification 或 policy_check，需先开启 MCP 写入权限）。classification 规则集创建后默认停用（可用 parent 指向已有分类集以 override/disable 差异修改）；policy_check 创建后可供 create_policy 引用。不可覆盖已有规则集，调用前应先用 validate_rules 校验",
         ),
     ]
 }
@@ -139,6 +151,28 @@ pub(super) fn parse(name: &str, args: Value) -> Result<ToolCall, ErrorData> {
                 OutputKind::Validation,
             );
             c.top_n = 100;
+            c.budget = budget(a.byte_budget)?;
+            Ok(c)
+        }
+        "create_rule_set" => {
+            let a: CreateRuleSet = decode(args)?;
+            key(&a.key)?;
+            if a.key.starts_with("builtin.") {
+                return Err(invalid("用户规则集不能使用 builtin. 前缀"));
+            }
+            if a.text.len() > 65536 {
+                return Err(invalid("text 超过 64 KiB"));
+            }
+            let mut c = ToolCall::new(
+                Op::RulesTextImport,
+                json!({
+                    "key":a.key,
+                    "text":a.text,
+                    "base_version":0,
+                }),
+                OutputKind::CreatedRuleSet,
+            );
+            c.write_op = true;
             c.budget = budget(a.byte_budget)?;
             Ok(c)
         }

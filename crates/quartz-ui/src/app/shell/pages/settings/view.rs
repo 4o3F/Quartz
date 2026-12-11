@@ -965,6 +965,9 @@ impl SettingsScreen {
         if self.settings.mcp_privacy_confirm() == crate::model::McpPrivacyConfirm::Pending {
             return Some(self.render_mcp_privacy_dialog(ui, cx));
         }
+        if self.settings.mcp_write_confirm() == crate::model::McpWriteConfirm::Pending {
+            return Some(self.render_mcp_write_dialog(ui, cx));
+        }
 
         let cancel = ui
             .button(

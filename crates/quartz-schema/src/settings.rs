@@ -323,6 +323,8 @@ pub struct SelfregUpdate {
 pub struct McpSettings {
     pub enabled: bool,
     pub privacy: McpPrivacy,
+    #[serde(default)]
+    pub allow_write: bool,
 }
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -339,6 +341,12 @@ pub struct McpUpdate {
         skip_serializing_if = "Option::is_none"
     )]
     pub privacy: Option<McpPrivacy>,
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub allow_write: Option<bool>,
 }
 /// Partial settings.set body with typed preferences and nested prewarm updates.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -486,6 +494,8 @@ mod tests {
             serde_json::json!({"mcp":{"enabled":null}}),
             serde_json::json!({"mcp":{"privacy":null}}),
             serde_json::json!({"mcp":{"privacy":"unknown"}}),
+            serde_json::json!({"mcp":{"allow_write":null}}),
+            serde_json::json!({"mcp":{"allow_write":"yes"}}),
             serde_json::json!({"autostart":null}),
             serde_json::json!({"autostart":"yes"}),
             serde_json::json!({"language":null}),

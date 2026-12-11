@@ -292,7 +292,7 @@ impl RuleWrite {
         use quartz_protocol::Op;
         match &self.0 {
             RuleMutation::Edit(_) => Op::RuleSetsEdit,
-            RuleMutation::Import(_) => Op::RulesTextImport,
+            RuleMutation::Import(_) | RuleMutation::CreateMcp(_) => Op::RulesTextImport,
             RuleMutation::SetEnabled(_) => Op::RuleSetsSetEnabled,
             RuleMutation::Delete(_) => Op::RuleSetsDelete,
         }
@@ -618,6 +618,7 @@ mod tests {
             Some(quartz_data::store::settings_commands::McpPatch {
                 enabled: Some(true),
                 privacy: Some(quartz_schema::settings::McpPrivacy::Detailed),
+                allow_write: None,
             })
         );
         assert_eq!(

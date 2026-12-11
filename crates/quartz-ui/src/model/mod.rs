@@ -92,7 +92,8 @@ pub(crate) use settings::{
     BrowserHostDisplayStatus, BrowserHostsLoadState, CompactNotice, CoreStatusLoadState,
     DataInfoLoadState, DataInfoView, DataOperation, DeleteNotice, DeleteRangeConfirm,
     GeneralSettingChange, MAX_DELETE_RANGE_DAYS, McpBinaryStatus, McpPrivacyConfirm,
-    RetentionConfirm, RowVisibility, SaveActivity, SettingsEffect, SettingsLoadState, SettingsPage,
+    McpWriteConfirm, RetentionConfirm, RowVisibility, SaveActivity, SettingsEffect,
+    SettingsLoadState, SettingsPage,
     SettingsValues, ValidateDeleteRangeError, browser_host_presentation,
     build_claude_desktop_config_json, max_deletable_date,
 };

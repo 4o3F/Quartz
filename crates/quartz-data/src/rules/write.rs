@@ -22,6 +22,7 @@ use quartz_types::BUILTIN_RULE_SET_KEY_PREFIX;
 pub enum RuleMutation {
     Edit(wire::rules::RuleSetsEditRequest),
     Import(wire::rules::RuleSetsEditRequest),
+    CreateMcp(wire::rules::RuleSetsEditRequest),
     SetEnabled(wire::rules::RuleSetsSetEnabledRequest),
     Delete(wire::rules::RuleSetsDeleteRequest),
 }
@@ -30,6 +31,7 @@ impl std::fmt::Debug for RuleMutation {
         let kind = match self {
             Self::Edit(_) => "Edit",
             Self::Import(_) => "Import",
+            Self::CreateMcp(_) => "CreateMcp",
             Self::SetEnabled(_) => "SetEnabled",
             Self::Delete(_) => "Delete",
         };
@@ -63,7 +65,9 @@ impl From<wire::rules::RulePreviewMutation> for RuleMutation {
 impl RuleMutation {
     pub(crate) fn target_key(&self) -> Result<&str, DataError> {
         match self {
-            Self::Edit(request) | Self::Import(request) => Ok(&request.key),
+            Self::Edit(request) | Self::Import(request) | Self::CreateMcp(request) => {
+                Ok(&request.key)
+            }
             Self::SetEnabled(request) => Ok(&request.key),
             Self::Delete(request) => Ok(&request.key),
         }
@@ -184,6 +188,18 @@ impl RuleMutation {
                     file: "ipc-rule-set.toml".into(),
                     text: request.text,
                     base_version: request.base_version,
+                }
+            }
+            Self::CreateMcp(request) => {
+                if request.base_version != 0 {
+                    return Err(DataError::new(DataErrorKind::Forbidden));
+                }
+                let key = Self::key(request.key)?;
+                keys.push(key.clone());
+                RegistryCommand::CreateMcpDraft {
+                    key,
+                    file: "ipc-rule-set.toml".into(),
+                    text: request.text,
                 }
             }
             Self::SetEnabled(request) => {
@@ -361,6 +377,7 @@ impl MutationTargets {
                         truncated: false,
                     }
                 }
+                DecideRegistryCommandError::DisallowedRuleKind => DataErrorKind::Forbidden,
                 DecideRegistryCommandError::Identity { .. }
                 | DecideRegistryCommandError::RevisionConflict
                 | DecideRegistryCommandError::InvalidBuiltin => DataErrorKind::BadRequest,
@@ -1096,5 +1113,80 @@ mod tests {
             .get(&"user.draft".parse().expect("key"))
             .expect("moved set");
         assert_eq!(entry.current.set.header.parent, None);
+    }
+
+    #[test]
+    fn mcp_create_enforces_base_zero_allowed_kinds_and_initial_enablement() {
+        let mut fixture = ValidationFixture::new();
+        let limit = crate::store::test_support::QUERY_LIMITS.max_rule_response_bytes;
+        let now = UtcInstant::try_from(0).expect("UTC");
+
+        // Classification set (including overlay child) is created disabled.
+        let cls_text = "format='quartz-rules/1'\n[set]\nkey='user.mcp_cls'\nkind='classification'\nname='MCP Classification'\nparent='builtin.classification'\n[[rule]]\nid='r1'\nlabel='Test'\ncategory='builtin:development'\nwhen=[{field='app.exe_name',op='equals',value='code.exe'}]\n";
+        let created = RuleMutation::CreateMcp(wire::rules::RuleSetsEditRequest {
+            key: "user.mcp_cls".into(),
+            base_version: 0,
+            text: cls_text.into(),
+        })
+        .execute(&mut fixture.registry, &mut fixture.store, now, limit)
+        .expect("create classification draft");
+        assert_eq!(created.sets[0].version, 1);
+        let stored = fixture.store.rule_sets().load().expect("stored");
+        let cls_entry = stored
+            .sets()
+            .get(&"user.mcp_cls".parse().expect("key"))
+            .expect("cls entry");
+        assert_eq!(cls_entry.current.enabled, domain::Enablement::Disabled);
+
+        // PolicyCheck set is created enabled so policies can reference it immediately.
+        let pc_text = "format='quartz-rules/1'\n[set]\nkey='user.mcp_pc'\nkind='policy_check'\nname='MCP Policy Check'\n[[rule]]\nid='p1'\nlabel='Morning'\npredicate={kind='active_time',edge='first',comparison='before',time='09:00'}\n";
+        RuleMutation::CreateMcp(wire::rules::RuleSetsEditRequest {
+            key: "user.mcp_pc".into(),
+            base_version: 0,
+            text: pc_text.into(),
+        })
+        .execute(&mut fixture.registry, &mut fixture.store, now, limit)
+        .expect("create policy_check draft");
+        let stored = fixture.store.rule_sets().load().expect("stored");
+        let pc_entry = stored
+            .sets()
+            .get(&"user.mcp_pc".parse().expect("key"))
+            .expect("pc entry");
+        assert_eq!(pc_entry.current.enabled, domain::Enablement::Enabled);
+
+        // Overwriting existing key with base_version > 0 is forbidden.
+        let err = RuleMutation::CreateMcp(wire::rules::RuleSetsEditRequest {
+            key: "user.mcp_cls".into(),
+            base_version: 1,
+            text: cls_text.into(),
+        })
+        .execute(&mut fixture.registry, &mut fixture.store, now, limit)
+        .expect_err("non-zero base_version forbidden");
+        assert_eq!(err.kind, DataErrorKind::Forbidden);
+
+        // Existing active key with base_version == 0 conflicts.
+        let err = RuleMutation::CreateMcp(wire::rules::RuleSetsEditRequest {
+            key: "user.mcp_cls".into(),
+            base_version: 0,
+            text: cls_text.into(),
+        })
+        .execute(&mut fixture.registry, &mut fixture.store, now, limit)
+        .expect_err("duplicate key conflicts");
+        assert!(matches!(err.kind, DataErrorKind::RuleSetStale { .. }));
+
+        // Privacy and extraction rule sets are forbidden.
+        for (key, kind) in [("user.mcp_priv", "privacy"), ("user.mcp_ext", "extraction")] {
+            let text = format!(
+                "format='quartz-rules/1'\n[set]\nkey='{key}'\nkind='{kind}'\nname='Disallowed'\n"
+            );
+            let err = RuleMutation::CreateMcp(wire::rules::RuleSetsEditRequest {
+                key: key.into(),
+                base_version: 0,
+                text,
+            })
+            .execute(&mut fixture.registry, &mut fixture.store, now, limit)
+            .expect_err("disallowed kind forbidden");
+            assert_eq!(err.kind, DataErrorKind::Forbidden);
+        }
     }
 }

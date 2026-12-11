@@ -10,6 +10,13 @@ pub(crate) enum McpPrivacyConfirm {
     Pending,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum McpWriteConfirm {
+    #[default]
+    None,
+    Pending,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum McpBinaryStatus {
     Available(String),
@@ -63,12 +70,20 @@ impl SettingsPage {
         self.preferences.saving_mcp_privacy()
     }
 
+    pub(crate) const fn saving_mcp_write(&self) -> bool {
+        self.preferences.saving_mcp_write()
+    }
+
     pub(crate) const fn mcp_error(&self) -> Option<&LoadDataError> {
         self.preferences.mcp_error()
     }
 
     pub(crate) const fn mcp_privacy_confirm(&self) -> McpPrivacyConfirm {
         self.preferences.mcp_privacy_confirm()
+    }
+
+    pub(crate) const fn mcp_write_confirm(&self) -> McpWriteConfirm {
+        self.preferences.mcp_write_confirm()
     }
 
     pub(crate) const fn displayed_mcp_privacy(&self) -> Option<McpPrivacy> {
@@ -89,5 +104,17 @@ impl SettingsPage {
 
     pub(crate) fn cancel_mcp_privacy(&mut self) {
         self.preferences.cancel_mcp_privacy();
+    }
+
+    pub(crate) fn change_mcp_write(&mut self, allow_write: bool) -> SettingsEffect {
+        self.preferences.change_mcp_write(allow_write)
+    }
+
+    pub(crate) fn confirm_mcp_write(&mut self) -> SettingsEffect {
+        self.preferences.confirm_mcp_write()
+    }
+
+    pub(crate) fn cancel_mcp_write(&mut self) {
+        self.preferences.cancel_mcp_write();
     }
 }

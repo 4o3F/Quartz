@@ -613,6 +613,7 @@ pub(crate) mod tests {
         let (published, settings) = tokio::sync::watch::channel(McpSettings {
             enabled: true,
             privacy: McpPrivacy::Detailed,
+            allow_write: false,
         });
         connection.services.mcp = settings;
         let mut client = MemoryClient::connect(connection, HelloRole::Mcp).await;

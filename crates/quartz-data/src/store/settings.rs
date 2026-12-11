@@ -35,6 +35,7 @@ pub enum SettingKey {
     UiFirstDayOfWeek,
     McpEnabled,
     McpPrivacy,
+    McpAllowWrite,
     SelfregEnabled,
     SelfregHotkeyChain,
     SelfregHotkeys,
@@ -59,6 +60,7 @@ impl SettingKey {
             Self::UiFirstDayOfWeek => "ui.first_day_of_week",
             Self::McpEnabled => "mcp.enabled",
             Self::McpPrivacy => "mcp.privacy",
+            Self::McpAllowWrite => "mcp.allow_write",
             Self::SelfregEnabled => "selfreg.enabled",
             Self::SelfregHotkeyChain => "selfreg.hotkey_chain",
             Self::SelfregHotkeys => "selfreg.hotkeys",
@@ -151,6 +153,7 @@ impl Settings<'_> {
         Ok(McpSettings {
             enabled: self.mcp_value::<bool>(SettingKey::McpEnabled)?,
             privacy: self.mcp_value::<McpPrivacy>(SettingKey::McpPrivacy)?,
+            allow_write: self.mcp_value::<bool>(SettingKey::McpAllowWrite)?,
         })
     }
     fn update_mcp(&mut self, update: commands::McpPatch) -> Result<(), AccessSettingError> {
@@ -159,6 +162,9 @@ impl Settings<'_> {
         }
         if let Some(value) = update.privacy {
             self.put(SettingKey::McpPrivacy, &value)?;
+        }
+        if let Some(value) = update.allow_write {
+            self.put(SettingKey::McpAllowWrite, &value)?;
         }
         Ok(())
     }
@@ -593,6 +599,7 @@ mod tests {
             McpSettings {
                 enabled: false,
                 privacy: McpPrivacy::Aggregate,
+                allow_write: false,
             }
         );
     }
@@ -606,6 +613,7 @@ mod tests {
                 mcp: Some(commands::McpPatch {
                     enabled: Some(true),
                     privacy: Some(McpPrivacy::Detailed),
+                    allow_write: Some(true),
                 }),
                 ..Default::default()
             })
@@ -613,7 +621,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(updated.mcp).expect("JSON"),
             serde_json::json!({
-                "enabled": true, "privacy": "detailed"
+                "enabled": true, "privacy": "detailed", "allow_write": true
             })
         );
         drop(store);
@@ -632,13 +640,15 @@ mod tests {
             updated.mcp,
             McpSettings {
                 enabled: false,
-                privacy: McpPrivacy::Detailed
+                privacy: McpPrivacy::Detailed,
+                allow_write: true,
             }
         );
         let updated = store
             .update_settings(SettingsPatch {
                 mcp: Some(commands::McpPatch {
                     privacy: Some(McpPrivacy::Aggregate),
+                    allow_write: Some(false),
                     ..Default::default()
                 }),
                 ..Default::default()

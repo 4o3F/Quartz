@@ -106,10 +106,13 @@ async fn initialize_lists_tools_resources_prompts() {
     let tools = session.request("tools/list", json!({})).await;
     assert_eq!(
         tools["result"]["tools"].as_array().expect("tools").len(),
-        17
+        19
     );
     for tool in tools["result"]["tools"].as_array().expect("tools") {
-        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+        let name = tool["name"].as_str().expect("tool name");
+        let is_write = matches!(name, "create_rule_set" | "create_policy");
+        assert_eq!(tool["annotations"]["readOnlyHint"], !is_write, "{name}");
+        assert_eq!(tool["annotations"]["destructiveHint"], false, "{name}");
     }
     let resources = session.request("resources/list", json!({})).await;
     assert_eq!(

@@ -130,7 +130,7 @@ operations! {
     /// The `rules_text.validate` request.
     RulesTextValidate => ("rules_text.validate", RulesText, [Ui, Cli, Mcp]);
     /// The `rules_text.import` request.
-    RulesTextImport => ("rules_text.import", RulesText, [Ui]);
+    RulesTextImport => ("rules_text.import", RulesText, [Ui, Mcp]);
     /// The `rules_text.export` request.
     RulesTextExport => ("rules_text.export", RulesText, [Ui, Cli, Mcp]);
     /// The `categories.list` request.
@@ -197,7 +197,7 @@ operations! {
     PolicyTree => ("policy.tree", Policy, [Ui, Cli, Mcp]);
     PolicyHistory => ("policy.history", Policy, [Ui, Cli, Mcp]);
     PolicyReview => ("policy.review", Policy, [Ui, Cli, Mcp]);
-    PolicyCreate => ("policy.create", Policy, [Ui]);
+    PolicyCreate => ("policy.create", Policy, [Ui, Mcp]);
     PolicyUpdate => ("policy.update", Policy, [Ui]);
     PolicyArchive => ("policy.archive", Policy, [Ui]);
     PolicyLight => ("policy.light", Policy, [Ui]);

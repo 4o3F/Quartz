@@ -65,7 +65,9 @@ impl PreviewRequest {
             check_preview_kind(entry.current.set.header.kind)?;
         }
         match &self.mutation {
-            RuleMutation::Edit(request) | RuleMutation::Import(request) => {
+            RuleMutation::Edit(request)
+            | RuleMutation::Import(request)
+            | RuleMutation::CreateMcp(request) => {
                 if request.text.len() <= wire::rules::MAX_RULE_TEXT_BYTES
                     && let Ok(set) = domain::RuleSet::parse(
                         "ipc-rule-set.toml",

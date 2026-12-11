@@ -76,6 +76,15 @@ pub enum RegistryCommand {
         /// Current revision observed by the client; zero denotes a new or deleted key.
         base_version: u32,
     },
+    /// Creates a new MCP-authored classification (disabled) or policy_check (enabled) rule set.
+    CreateMcpDraft {
+        /// Stable key of the new rule set.
+        key: RuleSetKey,
+        /// Source file label used in structured diagnostic locations.
+        file: PathBuf,
+        /// Complete quartz-rules/1 source to validate.
+        text: String,
+    },
     /// Appends a revision with the requested subtree enablement.
     Toggle {
         /// Stable key of the rule set affected by this value.
@@ -106,6 +115,7 @@ impl RegistryCommand {
         match self {
             Self::Apply { key, .. }
             | Self::Import { key, .. }
+            | Self::CreateMcpDraft { key, .. }
             | Self::Toggle { key, .. }
             | Self::Delete { key, .. } => state.check_user_target(key),
             Self::InstallBuiltin { .. } => Ok(()),
@@ -171,6 +181,9 @@ pub enum DecideRegistryCommandError {
         /// Builtin or reserved rule-set identity rejected by the command.
         key: RuleSetKey,
     },
+    /// Rule kind is not permitted for this creation path.
+    #[snafu(display("rule kind is not permitted for this creation path"))]
+    DisallowedRuleKind,
     /// Rule revision exceeds the supported range.
     #[snafu(display("rule revision exceeds the supported range"))]
     RevisionOverflow,
@@ -614,6 +627,33 @@ impl RuleRegistry {
                 let write = state.save_text(set, RuleOrigin::User)?;
                 writes.push(write);
             }
+            RegistryCommand::CreateMcpDraft { key, file, text } => {
+                state.check_base(&key, 0)?;
+                let set = RuleSet::parse(
+                    &file.to_string_lossy(),
+                    &text,
+                    ParseContext {
+                        origin: RuleOrigin::User,
+                        references: state.references(),
+                    },
+                )
+                .context(command_error::ParseSnafu)?;
+                if set.header.key != key.as_str() {
+                    return Err(DecideRegistryCommandError::IdentityMismatch);
+                }
+                let initial_enablement = match set.header.kind {
+                    rules::RuleKind::Classification => Enablement::Disabled,
+                    rules::RuleKind::PolicyCheck => Enablement::Enabled,
+                    rules::RuleKind::Extraction
+                    | rules::RuleKind::Privacy
+                    | rules::RuleKind::Precedent => {
+                        return Err(DecideRegistryCommandError::DisallowedRuleKind);
+                    }
+                };
+                let write =
+                    state.save_text_with_enablement(set, RuleOrigin::User, initial_enablement)?;
+                writes.push(write);
+            }
             RegistryCommand::Toggle {
                 key,
                 base_version,
@@ -692,8 +732,13 @@ impl RuleRegistry {
                         .max(revision),
                     None => revision,
                 };
-                let update =
-                    state.content_update(set, version, RuleOrigin::Builtin, Some(revision))?;
+                let update = state.content_update(
+                    set,
+                    version,
+                    RuleOrigin::Builtin,
+                    Some(revision),
+                    Enablement::Enabled,
+                )?;
                 state.apply_update(&update);
                 writes.push(RuleSetWrite::InstallBuiltin(update));
             }

@@ -106,6 +106,32 @@ impl SettingsScreen {
                 self.settings_selects.state.mcp_privacy.as_ref(),
                 self.settings.save_activity(),
             );
+            let allow_write = values.mcp.allow_write;
+            let write_label = formatter.text(if allow_write {
+                Msg::SettingsOn
+            } else {
+                Msg::SettingsOff
+            });
+            let write_toggle = ui
+                .toggle(
+                    "settings-mcp-write",
+                    ToggleOptions {
+                        on: allow_write,
+                        label: Some(&write_label),
+                        busy: self.settings.saving_mcp_write(),
+                        state: if saving {
+                            ControlState::Disabled
+                        } else {
+                            ControlState::Rest
+                        },
+                    },
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let effect = this.change_mcp_write_state(!allow_write);
+                    this.run_settings_effect(effect, cx);
+                    cx.notify();
+                }))
+                .into_any_element();
             let available = matches!(self.settings.mcp_binary(), McpBinaryStatus::Available(_));
             let copy = ui
                 .button_in_state(
@@ -180,6 +206,11 @@ impl SettingsScreen {
                     privacy,
                 ),
                 (
+                    Msg::SettingsMcpWriteLabel,
+                    Msg::SettingsMcpWriteDescription,
+                    write_toggle,
+                ),
+                (
                     Msg::SettingsMcpConfigLabel,
                     Msg::SettingsMcpConfigDescription,
                     config,
@@ -239,6 +270,42 @@ impl SettingsScreen {
         ui.dialog_smoke(ui.dialog(
             &formatter.text(Msg::SettingsMcpPrivacyConfirmTitle),
             div().child(formatter.text(Msg::SettingsMcpPrivacyConfirmBody)),
+            [cancel, confirm],
+        ))
+        .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+        .into_any_element()
+    }
+
+    pub(super) fn render_mcp_write_dialog(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let formatter = self.context.env.read(cx).formatter;
+        let cancel = ui
+            .button(
+                "settings-mcp-write-cancel",
+                Density::Standard,
+                ButtonContent::Label(formatter.text(Msg::SettingsCancel)),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cancel_mcp_write_state();
+                cx.notify();
+            }));
+        let confirm = ui
+            .accent_button(
+                "settings-mcp-write-confirm",
+                Density::Standard,
+                ButtonContent::Label(formatter.text(Msg::SettingsMcpWriteConfirmAction)),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                let effect = this.confirm_mcp_write_state();
+                this.run_settings_effect(effect, cx);
+                cx.notify();
+            }));
+        ui.dialog_smoke(ui.dialog(
+            &formatter.text(Msg::SettingsMcpWriteConfirmTitle),
+            div().child(formatter.text(Msg::SettingsMcpWriteConfirmBody)),
             [cancel, confirm],
         ))
         .on_any_mouse_down(|_, _, cx| cx.stop_propagation())

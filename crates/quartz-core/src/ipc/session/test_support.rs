@@ -9,6 +9,7 @@ pub(crate) fn action(op: Op, body: serde_json::Value) -> Result<Action, Protocol
         }),
         allowed: AllowedRoles::Quartz,
         mcp_privacy: None,
+        mcp_allow_write: None,
     };
     match session.receive(
         Envelope::Request(quartz_protocol::Request {

@@ -24,6 +24,8 @@ pub(crate) struct ToolCall {
     pub date: Option<LocalDate>,
     pub document_handle: Option<String>,
     pub detailed_only: bool,
+    pub write_op: bool,
+    pub policy_create: bool,
     pub include_hours: bool,
     pub default_dimensions: bool,
     pub after: Option<Value>,
@@ -40,6 +42,8 @@ impl ToolCall {
             date: None,
             document_handle: None,
             detailed_only: false,
+            write_op: false,
+            policy_create: false,
             include_hours: false,
             default_dimensions: false,
             after: None,
@@ -124,6 +128,23 @@ fn definition<T: JsonSchema>(name: &'static str, description: &'static str) -> T
     tool
 }
 
+fn write_definition<T: JsonSchema>(name: &'static str, description: &'static str) -> Tool {
+    let schema = schemars::schema_for!(T).to_value();
+    let mut tool = Tool::new(
+        name,
+        description,
+        schema.as_object().expect("object schema").clone(),
+    );
+    tool.annotations = Some(
+        ToolAnnotations::new()
+            .read_only(false)
+            .destructive(false)
+            .idempotent(false)
+            .open_world(false),
+    );
+    tool
+}
+
 pub(crate) fn catalog() -> Vec<Tool> {
     let mut tools = query::catalog();
     tools.extend(rules::catalog());
@@ -135,9 +156,13 @@ pub(crate) fn parse(name: &str, args: Value) -> Result<ToolCall, ErrorData> {
     match name {
         "get_status" | "day_summary" | "range_summary" | "timeline" | "unclassified"
         | "entity_detail" | "list_categories" => query::parse(name, args),
-        "list_rule_sets" | "get_rule_set" | "validate_rules" => rules::parse(name, args),
+        "list_rule_sets" | "get_rule_set" | "validate_rules" | "create_rule_set" => {
+            rules::parse(name, args)
+        }
         "selfreg_summary" | "list_focus_chains" | "focus_detail" | "selfreg_history"
-        | "list_policies" | "policy_review" | "evaluate_policies" => selfreg::parse(name, args),
+        | "list_policies" | "policy_review" | "evaluate_policies" | "create_policy" => {
+            selfreg::parse(name, args)
+        }
         _ => Err(invalid("未知工具")),
     }
 }
@@ -147,7 +172,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
-    fn tool_catalog_contains_only_reads_and_validation() {
+    fn tool_catalog_matches_expected_read_and_draft_write_tools() {
         let tools = catalog();
         let expected = [
             "get_status",
@@ -160,6 +185,7 @@ mod tests {
             "list_rule_sets",
             "get_rule_set",
             "validate_rules",
+            "create_rule_set",
             "selfreg_summary",
             "list_focus_chains",
             "focus_detail",
@@ -167,16 +193,17 @@ mod tests {
             "list_policies",
             "policy_review",
             "evaluate_policies",
+            "create_policy",
         ];
         assert_eq!(
             tools.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(),
             expected
         );
         for tool in tools {
-            assert_eq!(
-                tool.annotations.expect("annotations").read_only_hint,
-                Some(true)
-            );
+            let annotations = tool.annotations.expect("annotations");
+            let is_write = matches!(tool.name.as_ref(), "create_rule_set" | "create_policy");
+            assert_eq!(annotations.read_only_hint, Some(!is_write), "{}", tool.name);
+            assert_eq!(annotations.destructive_hint, Some(false), "{}", tool.name);
         }
         for (name, args) in [
             ("get_status", json!({})),
@@ -196,6 +223,7 @@ mod tests {
             ("get_rule_set", json!({"key":"user.rules"})),
             ("get_rule_set", json!({"key":"user.rules","format":"text"})),
             ("validate_rules", json!({"key":"user.rules","text":""})),
+            ("create_rule_set", json!({"key":"user.new_rules","text":""})),
             ("selfreg_summary", json!({"date":"2026-01-01"})),
             ("list_focus_chains", json!({})),
             (
@@ -208,6 +236,15 @@ mod tests {
             ("list_policies", json!({"view":"tree"})),
             ("policy_review", json!({"date":"2026-01-01"})),
             ("evaluate_policies", json!({"date":"2026-01-01"})),
+            (
+                "create_policy",
+                json!({
+                    "name":"早睡",
+                    "description":"23 点前停止娱乐",
+                    "kind":"passive",
+                    "evaluation":{"kind":"manual"}
+                }),
+            ),
         ] {
             let call = parse(name, args).expect("catalog arguments");
             assert!(
