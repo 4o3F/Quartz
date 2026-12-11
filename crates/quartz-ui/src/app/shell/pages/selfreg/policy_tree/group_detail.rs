@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::{
+    icons::DesignIcon,
     metrics::{Density, Ramp},
     widgets::{ButtonContent, ButtonStyle, ChipTone, ControlState, RampExt as _},
 };
@@ -77,6 +78,24 @@ impl PolicyTreeView<'_> {
     ) -> AnyElement {
         let shell_formatter = self.context.env.read(cx).formatter;
 
+        let parent = self.selfreg.policies().parent().as_ref() == Some(&policy.definition.id);
+        let mut chips = div()
+            .flex()
+            .flex_wrap()
+            .gap(ui.metrics.space.s)
+            .child(ui.chip(
+                ChipTone::Neutral,
+                shell_formatter.text(Msg::PolicyGroupType),
+            ))
+            .child(ui.chip(ChipTone::Neutral, self.group_caption(policy, cx)));
+        if parent {
+            chips = chips.child(self.policy_chip(
+                ui,
+                ChipTone::Neutral,
+                shell_formatter.text(Msg::PolicyParent),
+                Some(DesignIcon::Branch),
+            ));
+        }
         let object = policy.definition.id.clone();
         let head = div()
             .flex()
@@ -94,27 +113,26 @@ impl PolicyTreeView<'_> {
                             .ramp(ui, Ramp::Subtitle)
                             .child(policy.definition.name.clone()),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(ui.metrics.space.s)
-                            .child(ui.chip(
-                                ChipTone::Neutral,
-                                shell_formatter.text(Msg::PolicyGroupType),
-                            ))
-                            .child(ui.chip(ChipTone::Neutral, self.group_caption(policy, cx))),
-                    ),
+                    .child(chips),
             )
             .child(
-                ui.button(
-                    "group-extinguish",
-                    Density::Standard,
-                    ButtonContent::Label(shell_formatter.text(Msg::PolicyExtinguish)),
-                )
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.preview_extinguish(object.clone(), cx)),
-                ),
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_start()
+                    .justify_end()
+                    .gap(ui.metrics.space.s)
+                    .child(self.render_parent_toggle_button(ui, policy, cx))
+                    .child(
+                        ui.button(
+                            "group-extinguish",
+                            Density::Standard,
+                            ButtonContent::Label(shell_formatter.text(Msg::PolicyExtinguish)),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.preview_extinguish(object.clone(), cx)
+                        })),
+                    ),
             );
         let mut card = ui
             .card()

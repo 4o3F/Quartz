@@ -8,9 +8,9 @@ use crate::app::{
     },
 };
 use gpui_kit::{
-    AnyElement, Div, InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _,
-    PathBuilder, StatefulInteractiveElement as _, Styled as _, assets::IconName, canvas, div,
-    point, prelude::FluentBuilder as _, px,
+    AnyElement, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, PathBuilder,
+    StatefulInteractiveElement as _, Styled as _, assets::IconName, canvas, div, point,
+    prelude::FluentBuilder as _, px,
 };
 
 impl PolicyTreeView<'_> {
@@ -262,6 +262,20 @@ impl PolicyTreeView<'_> {
                 list = list.child(self.render_group_tree_members(ui, row, cx));
             }
         }
+        let use_root = self.selfreg.policy_parent().is_some().then(|| {
+            ui.button_in_state(
+                "policy-use-root",
+                Density::Compact,
+                ButtonContent::Label(shell_formatter.text(Msg::PolicyUseRoot)),
+                crate::app::widgets::ButtonStyle::Subtle,
+                ControlState::Rest,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.policy_model().policies_mut().set_parent(None);
+                cx.notify();
+            }))
+            .into_any_element()
+        });
         ui.card_with(
             "policy-lit-card",
             CardOptions {
@@ -270,7 +284,7 @@ impl PolicyTreeView<'_> {
                 list: true,
                 ..Default::default()
             },
-            None,
+            use_root,
         )
         .child(list)
         .into_any_element()
@@ -342,7 +356,6 @@ impl PolicyTreeView<'_> {
                 text.child(div().flex().child(today))
             });
         let id = policy.definition.id.clone();
-        let menu_id = id.clone();
         div()
             .id(("policy-node", index))
             .relative()
@@ -374,74 +387,48 @@ impl PolicyTreeView<'_> {
             })
             .child(self.render_policy_node_chevron(ui, row, cx))
             .child(text.into_any_element())
-            .children(
-                (self.menu.as_ref() == Some(&policy.definition.id))
-                    .then(|| self.render_policy_node_menu(ui, &policy.definition.id, cx)),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, _, _, cx| {
-                    this.set_selfreg_menu(Some(menu_id.clone()));
-                    cx.notify();
-                    cx.stop_propagation();
-                }),
-            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.policy_model()
                     .policies_mut()
                     .set_tree_selected(Some(id.clone()));
-                this.set_selfreg_menu(None);
                 cx.notify();
             }))
             .into_any_element()
     }
-    fn render_policy_node_menu(
+    pub(super) fn render_parent_toggle_button(
         &self,
         ui: &Widgets<'_>,
-        object: &wire::selfreg::ProtocolObjectId,
+        policy: &wire::selfreg::PolicyState,
         cx: &Context<SelfRegScreen>,
-    ) -> AnyElement {
-        let edit = object.clone();
-        let parent = object.clone();
-        div()
-            .absolute()
-            .top(px(32.))
-            .right(ui.metrics.space.s)
-            .w(px(200.))
-            .p(ui.metrics.space.xs)
-            .flex()
-            .flex_col()
-            .bg(ui.palette.bg_flyout)
-            .rounded(ui.metrics.radius.overlay)
-            .border_1()
-            .border_color(ui.palette.stroke_surface)
-            .shadow(ui.shadows(&ui.metrics.shadow.overlay))
-            .child(
-                self.selfreg_button(ui, "policy-menu-edit", Msg::SelfregEdit, cx)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.set_selfreg_menu(None);
-                        this.edit_policy(Some(&edit), window, cx);
-                    })),
-            )
-            .child(
-                self.selfreg_button(ui, "policy-menu-parent", Msg::SelfregParent, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.policy_model()
-                            .policies_mut()
-                            .set_parent(Some(parent.clone()));
-                        this.set_selfreg_menu(None);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                self.selfreg_button(ui, "policy-menu-root", Msg::PolicyRoot, cx)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.policy_model().policies_mut().set_parent(None);
-                        this.set_selfreg_menu(None);
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
+    ) -> crate::app::widgets::Button {
+        let shell_formatter = self.context.env.read(cx).formatter;
+        let is_parent = self.selfreg.policies().parent().as_ref() == Some(&policy.definition.id);
+        let parent_id = policy.definition.id.clone();
+        ui.button_in_state(
+            "policy-select-parent",
+            Density::Standard,
+            ButtonContent::Label(String::new()),
+            crate::app::widgets::ButtonStyle::Standard,
+            ControlState::Rest,
+        )
+        .child(ui.design_icon(
+            DesignIcon::Branch,
+            Density::Standard,
+            ui.palette.text_primary,
+        ))
+        .child(shell_formatter.text(if is_parent {
+            Msg::PolicyClearParent
+        } else {
+            Msg::SelfregParent
+        }))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.policy_model().policies_mut().set_parent(if is_parent {
+                None
+            } else {
+                Some(parent_id.clone())
+            });
+            cx.notify();
+        }))
     }
     fn policy_today_chip(
         &self,
@@ -719,39 +706,26 @@ impl PolicyTreeView<'_> {
             ));
         }
         chips = chips.child(self.policy_protection_chips(ui, policy, cx));
-        let parent_id = policy.definition.id.clone();
-        let button = ui
+        let edit_id = policy.definition.id.clone();
+        let edit_disabled = self.selfreg.busy() || !self.selfreg_visible(cx);
+        let edit_button = ui
             .button_in_state(
-                "policy-select-parent",
+                "policy-edit",
                 Density::Standard,
-                ButtonContent::Label(String::new()),
+                ButtonContent::IconLabel(IconName::Pencil, shell_formatter.text(Msg::SelfregEdit)),
                 crate::app::widgets::ButtonStyle::Standard,
-                if parent {
+                if edit_disabled {
                     ControlState::Disabled
                 } else {
                     ControlState::Rest
                 },
             )
-            .child(ui.design_icon(
-                DesignIcon::Branch,
-                Density::Standard,
-                if parent {
-                    ui.palette.text_disabled
-                } else {
-                    ui.palette.text_primary
-                },
-            ))
-            .child(shell_formatter.text(if parent {
-                Msg::PolicyParentSet
-            } else {
-                Msg::SelfregParent
-            }))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.policy_model()
-                    .policies_mut()
-                    .set_parent(Some(parent_id.clone()));
-                cx.notify();
-            }));
+            .on_click(
+                cx.listener(move |this, _, window, cx| {
+                    this.edit_policy(Some(&edit_id), window, cx)
+                }),
+            );
+        let parent_button = self.render_parent_toggle_button(ui, policy, cx);
         let extinguish_id = policy.definition.id.clone();
         let buttons = div()
             .flex()
@@ -760,7 +734,8 @@ impl PolicyTreeView<'_> {
             .justify_end()
             .gap(ui.metrics.space.s)
             .w_full()
-            .child(button)
+            .child(edit_button)
+            .child(parent_button)
             .children(self.policy_protection_actions(ui, policy, cx))
             .child(
                 ui.button(
@@ -791,7 +766,6 @@ impl PolicyTreeView<'_> {
                     .child(shell_formatter.text(reason)),
             );
         }
-        let edit_id = policy.definition.id.clone();
         let head = div()
             .flex()
             .items_start()
@@ -805,13 +779,8 @@ impl PolicyTreeView<'_> {
                     .gap(ui.metrics.space.xxs)
                     .child(
                         div()
-                            .id("policy-edit")
                             .ramp(ui, Ramp::Subtitle)
-                            .cursor_pointer()
-                            .child(policy.definition.name.clone())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.edit_policy(Some(&edit_id), window, cx)
-                            })),
+                            .child(policy.definition.name.clone()),
                     )
                     .child(chips)
                     .when_some(

@@ -63,6 +63,7 @@ impl Render for SelfRegLayer {
                 div()
                     .absolute()
                     .inset_0()
+                    .children(page.render_focus_chain_menu(&ui, cx))
                     .children(page.render_focus_dialog(&ui, cx))
                     .children(page.policy_tree().render_policy_dialog(&ui, cx))
             }

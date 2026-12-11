@@ -1,16 +1,16 @@
 //! Chain cards are boxed at each rendered region so debug builds keep stack frames small.
-use super::{FocusAction, focus_available, object_id, reservation_activity};
+use super::{FocusAction, FocusChainMenu, Tab, focus_available, object_id, reservation_activity};
 use crate::{
     app::{
         metrics::{Density, Ramp},
-        shell::pages::selfreg::SelfRegScreen,
-        widgets::{ButtonContent, ChipTone, RampExt as _, Widgets},
+        shell::{Page, pages::selfreg::SelfRegScreen},
+        widgets::{ButtonContent, ChipTone, ControlState, MenuItem, RampExt as _, Widgets},
     },
     format::{Arg, Msg},
 };
 use gpui_kit::{
-    AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _,
-    component::input::Input, div, prelude::FluentBuilder as _, px,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _, anchored, component::input::Input, div, prelude::FluentBuilder as _, px,
 };
 use quartz_i18n::duration::DurationFormatter;
 use quartz_schema as wire;
@@ -27,7 +27,7 @@ impl SelfRegScreen {
         let wire::selfreg::FocusDefinitionView::Chain { definition } = &state.definition else {
             return div().into_any_element();
         };
-        let reservation = self.selfreg.chains().iter().find(|state| !state.archived && matches!(&state.definition, wire::selfreg::FocusDefinitionView::Reservation { definition: reservation } if reservation.target_chain == definition.id));
+        let reservation = self.focus_reservation(&definition.id);
         let (well, actions) = if let Some(pending) = state.pending.first() {
             self.render_pending_chain_activity(ui, index, state, pending, cx)
         } else if let wire::selfreg::FocusPhase::Running { task } = &state.phase {
@@ -55,9 +55,6 @@ impl SelfRegScreen {
         if self.selfreg_view.start_flyout.as_ref() == Some(&definition.id) {
             card =
                 card.child(self.render_focus_start_flyout(ui, definition, state.node_number, cx));
-        }
-        if self.selfreg_view.menu.as_ref() == Some(&definition.id) {
-            card = card.child(self.render_focus_chain_menu(ui, index, state, reservation, cx));
         }
         card.into_any_element()
     }
@@ -113,11 +110,19 @@ impl SelfRegScreen {
                     shell_formatter.text(Msg::FocusMoreActions),
                     crate::app::widgets::ControlState::Rest,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selfreg_view.menu = if this.selfreg_view.menu.as_ref() == Some(&menu_id) {
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.selfreg_view.menu = if this
+                        .selfreg_view
+                        .menu
+                        .as_ref()
+                        .is_some_and(|menu| menu.object == menu_id)
+                    {
                         None
                     } else {
-                        Some(menu_id.clone())
+                        Some(FocusChainMenu {
+                            object: menu_id.clone(),
+                            position: window.mouse_position(),
+                        })
                     };
                     cx.notify();
                 })),
@@ -632,24 +637,64 @@ impl SelfRegScreen {
         flyout.into_any_element()
     }
 
-    fn render_focus_chain_menu(
+    fn focus_reservation(
+        &self,
+        chain_id: &wire::selfreg::ProtocolObjectId,
+    ) -> Option<&wire::selfreg::FocusObjectState> {
+        self.selfreg.chains().iter().find(|state| {
+            !state.archived
+                && matches!(
+                    &state.definition,
+                    wire::selfreg::FocusDefinitionView::Reservation { definition }
+                        if definition.target_chain == *chain_id
+                )
+        })
+    }
+
+    pub(in crate::app::shell) fn render_focus_chain_menu(
         &self,
         ui: &Widgets<'_>,
-        index: usize,
-        state: &wire::selfreg::FocusObjectState,
-        reservation: Option<&wire::selfreg::FocusObjectState>,
         cx: &Context<Self>,
-    ) -> AnyElement {
-        let id = object_id(state);
-
-        let object = id.clone();
-        let mut menu = self.focus_well(ui).child(
-            self.selfreg_button(ui, ("edit-chain", index), Msg::SelfregEdit, cx)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.selfreg_view.menu = None;
-                    this.edit_chain(Some(&object), window, cx);
-                })),
-        );
+    ) -> Option<AnyElement> {
+        let shell_page = self.context.nav.read(cx).page;
+        let shell_formatter = self.context.env.read(cx).formatter;
+        if shell_page != Page::SelfReg || self.selfreg_view.tab != Tab::Focus {
+            return None;
+        }
+        let menu = self.selfreg_view.menu.clone()?;
+        let state = self.selfreg.chains().iter().find(|state| {
+            matches!(
+                &state.definition,
+                wire::selfreg::FocusDefinitionView::Chain { definition }
+                    if definition.id == menu.object
+            )
+        })?;
+        let reservation = self.focus_reservation(&menu.object);
+        let edit_enabled = !self.selfreg.busy() && self.selfreg_visible(cx);
+        let write_enabled = self.selfreg_write_ready(cx);
+        let edit_object = menu.object.clone();
+        let mut items = vec![
+            ui.menu_item(
+                "focus-menu-edit",
+                MenuItem {
+                    label: &shell_formatter.text(Msg::SelfregEdit),
+                    state: if edit_enabled {
+                        ControlState::Rest
+                    } else {
+                        ControlState::Disabled
+                    },
+                    ..Default::default()
+                },
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.selfreg_view.menu = None;
+                if edit_enabled {
+                    this.edit_chain(Some(&edit_object), window, cx);
+                } else {
+                    cx.notify();
+                }
+            })),
+        ];
         for target in std::iter::once(state).chain(reservation) {
             for (action, label) in [
                 (FocusAction::Report, Msg::SelfregReport),
@@ -657,33 +702,58 @@ impl SelfRegScreen {
             ] {
                 if focus_available(target, action, self.selfreg.display_at()) {
                     let object = object_id(target).clone();
-                    menu = menu.child(self.selfreg_write_button(
-                        ui,
-                        (
-                            action_id(action),
-                            index * 2
-                                + usize::from(matches!(
-                                    target.definition,
-                                    wire::selfreg::FocusDefinitionView::Reservation { .. }
-                                )),
-                        ),
-                        label,
-                        cx.listener(move |this, _, _, cx| this.perform_focus(&object, action, cx)),
-                        cx,
-                    ));
+                    let is_reservation = matches!(
+                        target.definition,
+                        wire::selfreg::FocusDefinitionView::Reservation { .. }
+                    );
+                    items.push(
+                        ui.menu_item(
+                            format!(
+                                "focus-menu-{}-{}",
+                                action_id(action),
+                                usize::from(is_reservation)
+                            ),
+                            MenuItem {
+                                label: &shell_formatter.text(label),
+                                state: if write_enabled {
+                                    ControlState::Rest
+                                } else {
+                                    ControlState::Disabled
+                                },
+                                ..Default::default()
+                            },
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.selfreg_view.menu = None;
+                            if write_enabled {
+                                this.perform_focus(&object, action, cx);
+                            } else {
+                                cx.notify();
+                            }
+                        })),
+                    );
                 }
             }
         }
-
-        div()
-            .absolute()
-            .top(px(40.))
-            .right(ui.metrics.space.l)
-            .w(px(220.))
-            .bg(ui.palette.bg_flyout)
-            .shadow(ui.shadows(&ui.metrics.shadow.overlay))
-            .child(menu)
-            .into_any_element()
+        Some(
+            anchored()
+                .position(menu.position)
+                .snap_to_window_with_margin(ui.metrics.space.s)
+                .child(
+                    ui.menu()
+                        .id("focus-chain-action-menu")
+                        .w(px(200.))
+                        .occlude()
+                        .on_mouse_down_out(cx.listener(
+                            |this, _: &gpui_kit::MouseDownEvent, _, cx| {
+                                this.selfreg_view.menu = None;
+                                cx.notify();
+                            },
+                        ))
+                        .children(items),
+                )
+                .into_any_element(),
+        )
     }
 }
 fn action_id(action: FocusAction) -> &'static str {

@@ -2143,8 +2143,10 @@ selfreg.policy.not_lit_body:
   en: "Add one from the library under the current parent “%{name}”."
 selfreg.policy.parent:
   en: "Parent"
-selfreg.policy.parent_set:
-  en: "Already the parent"
+selfreg.policy.clear_parent:
+  en: "Clear parent"
+selfreg.policy.use_root:
+  en: "Use root"
 selfreg.policy.today_lit:
   en: "Lit today"
 selfreg.policy.today_pending:

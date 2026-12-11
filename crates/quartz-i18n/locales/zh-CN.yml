@@ -2143,8 +2143,10 @@ selfreg.policy.not_lit_body:
   zh-CN: "从国策库加入，它会挂在当前父节点“%{name}”下。"
 selfreg.policy.parent:
   zh-CN: "父节点"
-selfreg.policy.parent_set:
-  zh-CN: "已设为父节点"
+selfreg.policy.clear_parent:
+  zh-CN: "取消父节点"
+selfreg.policy.use_root:
+  zh-CN: "改为根节点"
 selfreg.policy.today_lit:
   zh-CN: "今日点亮"
 selfreg.policy.today_pending:

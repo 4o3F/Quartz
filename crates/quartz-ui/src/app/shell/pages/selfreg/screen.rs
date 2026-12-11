@@ -578,9 +578,6 @@ impl SelfRegScreen {
     pub(super) fn policy_model(&mut self) -> &mut SelfRegPage {
         &mut self.selfreg
     }
-    pub(super) fn set_selfreg_menu(&mut self, menu: Option<wire::selfreg::ProtocolObjectId>) {
-        self.selfreg_view.menu = menu;
-    }
     pub(super) fn policy_panel(
         &self,
         cx: &gpui_kit::App,

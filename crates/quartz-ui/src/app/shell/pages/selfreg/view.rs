@@ -34,6 +34,11 @@ pub(in crate::app::shell) enum Tab {
     Focus,
     Policies,
 }
+#[derive(Debug, Clone)]
+pub(in crate::app::shell) struct FocusChainMenu {
+    pub object: wire::selfreg::ProtocolObjectId,
+    pub position: gpui_kit::Point<gpui_kit::Pixels>,
+}
 #[derive(Debug, Default)]
 pub(in crate::app::shell) struct View {
     pub tab: Tab,
@@ -44,7 +49,7 @@ pub(in crate::app::shell) struct View {
     pub review_timeline: Option<ReviewTimeline>,
     pub show_config_history: bool,
     pub start_flyout: Option<wire::selfreg::ProtocolObjectId>,
-    pub menu: Option<wire::selfreg::ProtocolObjectId>,
+    pub menu: Option<FocusChainMenu>,
     pub forms: super::form_panel::FormPanel,
     pub goals: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
     pub counts: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
