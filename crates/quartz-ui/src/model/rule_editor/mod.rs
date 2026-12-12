@@ -28,6 +28,7 @@ mod template;
 
 use buffer::RuleBuffer;
 pub(crate) use buffer::RuleEditorSession;
+#[cfg(windows)]
 pub(crate) use category_ref::{
     CategoryChoice, CategoryProblem, category_choices, category_problem,
 };

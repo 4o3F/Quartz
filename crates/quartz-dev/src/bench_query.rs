@@ -239,6 +239,9 @@ impl<'path> BenchQuery<'path> {
     }
     pub(crate) fn run(&self) -> Result<(), BenchQueryError> {
         let path = SimulationPath::offline(self.path).context(PathSnafu)?;
+        self.run_validated(&path)
+    }
+    fn run_validated(&self, path: &SimulationPath) -> Result<(), BenchQueryError> {
         if self.input == BenchQueryInput::Prepared {
             let mut reader = ReadOnlyStore::open_facts(path.as_path()).context(OpenSnafu)?;
             let state = reader.rule_sets().load().context(RulesSnafu)?;
@@ -970,7 +973,13 @@ mod tests {
                 BenchQuery::new(&path, 2)
                     .with_input(BenchQueryInput::Prepared)
                     .with_scope(BenchQueryScope::Pipeline)
-                    .run(),
+                    .run_validated(
+                        &SimulationPath::validate(
+                            &path,
+                            &DataDirectory::new(temporary.path().join("production"))
+                        )
+                        .expect("simulation path")
+                    ),
                 Err(BenchQueryError::MissingClassification)
             ),
             "prepared inputs must include builtin classification rules"

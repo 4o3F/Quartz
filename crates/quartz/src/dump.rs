@@ -7,7 +7,9 @@ use quartz_data::{
     store::{ReadFactsError, ReadOnlyStore},
 };
 #[cfg(any(windows, test))]
-use quartz_pipe::{CallCoreError, CoreClient};
+use quartz_pipe::CallCoreError;
+#[cfg(windows)]
+use quartz_pipe::CoreClient;
 use quartz_schema::facts::FactRecord;
 use snafu::{OptionExt, ResultExt, Snafu};
 use std::io::{self, Write};
@@ -153,7 +155,7 @@ impl<'date> DumpDay<'date> {
         );
         self.date.parse().context(DateSnafu)
     }
-    #[cfg(any(windows, test))]
+    #[cfg(windows)]
     pub(crate) fn write_pipe<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         &self,
         connection: Result<CoreClient<T>, CallCoreError>,

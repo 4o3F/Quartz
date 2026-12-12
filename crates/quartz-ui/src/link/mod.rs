@@ -17,9 +17,10 @@ mod settings;
 mod week;
 use crate::failure::Failure;
 use crate::request::{
-    DayData, DayGeneration, DetailData, DetailGeneration, DetailRequest, LoadDataError,
-    QueryProgress, RequestCoreError,
+    DayData, DayGeneration, DetailData, DetailGeneration, LoadDataError, QueryProgress,
 };
+#[cfg(windows)]
+use crate::request::{DetailRequest, RequestCoreError};
 #[cfg(windows)]
 pub(crate) use annotation::AwayAction;
 #[cfg(windows)]
@@ -27,6 +28,7 @@ pub(crate) use day::REFRESH_INDICATOR_DELAY;
 pub use day::{DayLoad, DayRequest, DayView};
 use quartz_pipe::CallCoreError;
 use quartz_protocol::ControlOp;
+#[cfg(windows)]
 use quartz_protocol::{JsonValue, Op, client_request::CoreRequest};
 #[cfg(windows)]
 use quartz_schema::topic::Topic;

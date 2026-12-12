@@ -7,6 +7,7 @@ use quartz_protocol::{
     EncodeFrameError, Envelope, ErrorKind, Event, EventSeq, JsonValue, ProtocolError, RequestId,
     Response, ResponseOutcome, decode_json, encode_json_with_limit,
 };
+#[cfg(any(windows, test))]
 use quartz_protocol::{Hello, HelloRole, MAX_IN_FLIGHT_REQUESTS, Op};
 #[cfg(any(windows, test))]
 use quartz_schema::{

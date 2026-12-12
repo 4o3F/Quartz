@@ -18,10 +18,6 @@ pub(crate) mod rule_editor;
 pub(crate) mod rule_import;
 pub(crate) mod rules;
 mod segment;
-#[cfg_attr(
-    not(windows),
-    expect(dead_code, reason = "view models are consumed by the Windows UI")
-)]
 pub(crate) mod selfreg;
 pub(crate) mod settings;
 mod state;
@@ -61,7 +57,7 @@ pub(crate) use preview::rule::RuleCondition;
 #[cfg(any(test, feature = "preview"))]
 pub(crate) use preview::rule::{Rule, RuleField, RuleId, RuleOperator};
 pub(crate) use progress::{LoadProgress, ProgressUpdate, QueryProgress};
-#[cfg(windows)]
+#[cfg(any(windows, feature = "preview"))]
 pub(crate) use ranking::RankKey;
 pub(crate) use ranking::{DocumentId, DocumentMeta, RankLabel, RankRow, RankingKind};
 pub(crate) use rule_editor::DiagnosticCodeKind;
@@ -97,7 +93,7 @@ pub(crate) use settings::{
     browser_host_presentation, build_claude_desktop_config_json, max_deletable_date,
 };
 pub(crate) use state::{AwayLabel, ClockAnomaly, StateBlock, StateKind};
-#[cfg(feature = "preview")]
+#[cfg(all(windows, feature = "preview"))]
 pub(crate) use summary::CategoryTotal;
 pub(crate) use summary::{DaySummary, HourlyBar, Share};
 pub(crate) use time::{MILLIS_PER_SECOND, SECONDS_PER_MINUTE, TimeOfDay, TimeSpan};
@@ -110,10 +106,11 @@ pub(crate) use unclassified::{
     UNCLASSIFIED_DEBOUNCE_DELAY, UnclassifiedEffect, UnclassifiedEntityKind, UnclassifiedList,
     UnclassifiedQueue, UnclassifiedRow, UnclassifiedSpan, ValidateUnclassifiedSearchError,
 };
+pub(crate) use week::PageVisibility;
 #[cfg(windows)]
 pub(crate) use week::{
-    PageVisibility, WEEK_DAY_COUNT, WeekData, WeekDay, WeekDayKind, WeekEffect, WeekLoadState,
-    WeekPage, weekday_from_protocol,
+    WEEK_DAY_COUNT, WeekData, WeekDay, WeekDayKind, WeekEffect, WeekLoadState, WeekPage,
+    weekday_from_protocol,
 };
 
 #[cfg(test)]
@@ -121,7 +118,7 @@ pub(crate) mod fixture;
 
 #[cfg(windows)]
 pub(crate) use categories::{
-    ArchiveConfirmation, ArchivedVisibility, CategoryEditorDraft, CategoryEditorMode, CategoryItem,
-    CategoryMutation, CategoryOrigin, ReorderDirection, ValidateCategoryNameError,
+    ArchiveConfirmation, ArchivedVisibility, CategoryEditorDraft, CategoryEditorMode,
+    CategoryMutation, ReorderDirection, ValidateCategoryNameError,
 };
-pub(crate) use categories::{CategoryCatalog, ResolvedCategory};
+pub(crate) use categories::{CategoryCatalog, CategoryItem, CategoryOrigin, ResolvedCategory};

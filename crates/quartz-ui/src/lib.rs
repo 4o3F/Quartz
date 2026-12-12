@@ -21,6 +21,10 @@ mod layout;
 #[cfg(any(windows, test))]
 pub mod link;
 #[cfg(any(windows, test))]
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "view models are consumed by the Windows UI")
+)]
 mod model;
 #[cfg(any(windows, test))]
 mod prewarm;

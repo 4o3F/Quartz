@@ -89,6 +89,7 @@ pub(crate) fn policy(
         _ => Err(ProtocolError::new(ErrorKind::UnknownOp)),
     }
 }
+#[cfg(windows)]
 pub(crate) fn signal(
     op: Op,
     body: serde_json::Value,
