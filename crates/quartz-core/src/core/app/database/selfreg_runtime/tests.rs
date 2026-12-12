@@ -1096,12 +1096,19 @@ mod writes {
             .parse()
             .expect("request");
         let definition: ctdp::ChainDefinition = serde_json::from_value(serde_json::json!({"version":1,"id":object,"name":"Retained","marker":"Desk","task":{"kind":"open"},"observability":"on_computer"})).expect("definition");
+        let date = "1970-01-01".parse().expect("logical date");
+        let range = quartz_data::query::calendar::DayCalendar::new(
+            date,
+            quartz_domain::calendar::DayStartOffset::MIDNIGHT,
+        )
+        .expect("local deletion day")
+        .range;
         let context = common::Context {
-            at: UtcMillis::new(0),
+            at: UtcMillis::new(range.start),
             logical_day: common::LogicalDay {
-                date: "1970-01-01".parse().expect("logical date"),
-                start: UtcMillis::new(0),
-                end: UtcMillis::new(86_400_000),
+                date,
+                start: UtcMillis::new(range.start),
+                end: UtcMillis::new(range.end),
             },
         };
         let request = app::selfreg::Request {

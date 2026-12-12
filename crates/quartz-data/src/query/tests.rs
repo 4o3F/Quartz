@@ -1568,9 +1568,10 @@ fn offline_activity_fills_idle_stopped_gap_no_foreground_and_core_offline_as_a_u
         CategoryRef::Unclassified
     );
     let day = DayAggregation::new(
-        DayCalendar::new(
+        DayCalendar::in_zone(
             "1970-01-01".parse().expect("date"),
             crate::query::calendar::DayStartOffset::MIDNIGHT,
+            jiff::tz::TimeZone::UTC,
         )
         .expect("day"),
         &segments,
