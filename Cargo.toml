@@ -29,7 +29,7 @@ rmcp = { version = "=3.13.0", default-features = false, features = ["server", "m
 schemars = "1.2.3"
 tokio-util = { version = "0.7.20", default-features = false, features = ["codec"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
-tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "io-util", "sync", "macros", "time"] }
+tokio = { version = "1.54.2", default-features = false, features = ["rt", "net", "io-util", "sync", "macros", "time"] }
 num_enum = "0.7.6"
 strum = { version = "0.28.0", features = ["derive"] }
 arc-swap = "1.9.5"
