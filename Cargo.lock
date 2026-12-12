@@ -5042,7 +5042,7 @@ dependencies = [
 
 [[package]]
 name = "quartz"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clap",
  "crossbeam-channel",
@@ -5074,7 +5074,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "crossbeam-channel",
  "futures-util",
@@ -5102,7 +5102,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-data"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "diesel",
  "diesel_migrations",
@@ -5125,7 +5125,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-dev"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clap",
  "jiff 1.1.1",
@@ -5144,7 +5144,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-domain"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arc-swap",
  "icu_casemap",
@@ -5162,7 +5162,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-host"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "quartz-pipe",
  "quartz-protocol",
@@ -5175,7 +5175,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-i18n"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "quartz-types",
  "rust-i18n",
@@ -5183,7 +5183,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "jiff 1.1.1",
  "quartz-pipe",
@@ -5198,7 +5198,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-pipe"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "quartz-protocol",
  "quartz-schema",
@@ -5213,7 +5213,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-protocol"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "jiff 1.1.1",
  "quartz-schema",
@@ -5226,7 +5226,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-schema"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "jiff 1.1.1",
  "quartz-types",
@@ -5238,7 +5238,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-types"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "getrandom 0.4.4",
  "num_enum",
@@ -5250,7 +5250,7 @@ dependencies = [
 
 [[package]]
 name = "quartz-ui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
