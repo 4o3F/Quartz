@@ -106,8 +106,14 @@ pub(crate) fn project(
             let mut p = Projection::new(json!({
                 "time_zone":r.time_zone,
                 "day_start_offset_minutes":r.day_start_offset_min,
-                "total_unclassified_minutes":minutes(r.items.iter().map(|x| x.active_ms).sum()),
+                "core_truncated":r.truncated,
             }));
+            let field = if r.truncated {
+                "partial_unclassified_minutes"
+            } else {
+                "total_unclassified_minutes"
+            };
+            p.summary[field] = json!(minutes(r.items.iter().map(|x| x.active_ms).sum()));
             p.truncated = r.truncated;
             for row in r.items {
                 if let Some(entity) = work(&row.entity, privacy) {

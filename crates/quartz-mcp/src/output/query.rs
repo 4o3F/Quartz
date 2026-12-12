@@ -188,8 +188,14 @@ pub(super) fn range(r: QueryRangeResponse, call: &ToolCall, privacy: McpPrivacy)
 pub(super) fn timeline(r: QueryTimelineResponse, privacy: McpPrivacy) -> Projection {
     let mut p = Projection::new(json!({
         "segment_count":r.segments.len(),
-        "total_duration_minutes":minutes(r.segments.iter().map(|s|s.duration_ms).sum()),
+        "core_truncated":r.truncated,
     }));
+    let field = if r.truncated {
+        "partial_duration_minutes"
+    } else {
+        "total_duration_minutes"
+    };
+    p.summary[field] = json!(minutes(r.segments.iter().map(|s| s.duration_ms).sum()));
     p.truncated = r.truncated;
     for s in r.segments {
         let mut row = json!({

@@ -207,6 +207,44 @@ fn unclassified_documents(count: usize, name_size: usize) -> Value {
 }
 
 #[test]
+fn only_complete_core_pages_report_totals_before_mcp_limits() {
+    let groups = tools::parse(
+        "unclassified",
+        json!({"start_date":"2026-01-01","end_date":"2026-01-08","group_by":"document","top_n":1}),
+    )
+    .expect("groups");
+    let timeline =
+        tools::parse("timeline", json!({"start_utc_ms":0,"end_utc_ms":120000})).expect("timeline");
+    for truncated in [false, true] {
+        let mut rows = unclassified_documents(2, 1);
+        rows["truncated"] = json!(truncated);
+        let segments = json!({"versions":"v","truncated":truncated,"segments":[{
+            "start_utc_ms":0,"end_utc_ms":60000,"duration_ms":60000,
+            "activity":{"kind":"active"},"category":{"kind":"unclassified"},
+            "category_source":{"kind":"unclassified"}
+        }]});
+        for (call, data, label, expected) in [
+            (&groups, rows, "unclassified_minutes", 0.05),
+            (&timeline, segments, "duration_minutes", 1.0),
+        ] {
+            let p = project(call, data, McpPrivacy::Detailed).expect("projection");
+            assert_eq!(
+                p.truncated,
+                truncated || call.op == quartz_protocol::Op::QueryUnclassified
+            );
+            assert_eq!(p.summary["core_truncated"], truncated);
+            let (present, absent) = if truncated {
+                ("partial", "total")
+            } else {
+                ("total", "partial")
+            };
+            assert_eq!(p.summary[format!("{present}_{label}")], expected);
+            assert!(p.summary.get(format!("{absent}_{label}")).is_none());
+        }
+    }
+}
+
+#[test]
 fn top_twenty_of_two_hundred_document_handles_all_resolve() {
     let call = tools::parse(
         "unclassified",
