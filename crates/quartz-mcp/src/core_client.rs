@@ -6,9 +6,7 @@ use quartz_pipe::CallCoreError;
 #[cfg(windows)]
 use quartz_protocol::HelloRole;
 use quartz_protocol::{ErrorKind, Op};
-use quartz_schema::{
-    query::QueryDayResponse, selfreg::SELFREG_CREATE_VERSION, settings::McpPrivacy,
-};
+use quartz_schema::{query::QueryDayResponse, settings::McpPrivacy};
 use rmcp::{ErrorData, model::CallToolResult};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -40,6 +38,7 @@ impl CoreClient {
     }
     pub async fn call(&self, call: ToolCall) -> Result<CallToolResult, ErrorData> {
         let (tx, rx) = oneshot::channel();
+        let policy_id = call.body.get("request_uuid").cloned();
         match self.tx.try_send(Request { call, reply: tx }) {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(_)) => {
@@ -51,10 +50,19 @@ impl CoreClient {
         }
         match tokio::time::timeout(Duration::from_secs(150), rx).await {
             Ok(Ok(result)) => result,
+            _ if let Some(id) = policy_id => Ok(unknown_policy_result(&id)),
             _ => Ok(tool_error("timeout", "Quartz 核心请求超时，请稍后重试")),
         }
     }
 }
+fn unknown_policy_result(id: &Value) -> CallToolResult {
+    CallToolResult::structured_error(json!({
+        "privacy": null, "truncated": false, "returned_count": 0,
+        "error": {"code":"write_outcome_unknown", "request_uuid":id,
+            "message":"国策创建结果尚未确认。如需重试，请使用返回的 request_uuid 和相同的国策参数。"},
+    }))
+}
+
 fn tool_error(code: &'static str, message: &'static str) -> CallToolResult {
     CallToolResult::structured_error(json!({
         "privacy": null,
@@ -99,6 +107,10 @@ enum Failure {
     WriteDisabled,
     WriteLimit,
     Conflict,
+    RequestConflict,
+    RequestDeleted,
+    Busy,
+    SelfregDisabled,
     ValidationFailed,
     BadRequest,
     Unavailable,
@@ -117,6 +129,18 @@ impl From<CallCoreError> for Failure {
             CallCoreError::Protocol {
                 kind: ErrorKind::VersionConflict { .. } | ErrorKind::RuleSetStale { .. },
             } => Self::Conflict,
+            CallCoreError::Protocol {
+                kind: ErrorKind::RequestConflict,
+            } => Self::RequestConflict,
+            CallCoreError::Protocol {
+                kind: ErrorKind::RequestDeleted,
+            } => Self::RequestDeleted,
+            CallCoreError::Protocol {
+                kind: ErrorKind::Busy,
+            } => Self::Busy,
+            CallCoreError::Protocol {
+                kind: ErrorKind::SelfregDisabled,
+            } => Self::SelfregDisabled,
             CallCoreError::Protocol {
                 kind: ErrorKind::RuleValidationFailed { .. },
             } => Self::ValidationFailed,
@@ -148,7 +172,11 @@ impl Worker {
                     Ok(result) => result,
                     Err(_) => {
                         self.disconnect();
-                        Ok(tool_error("timeout", "Quartz 核心请求超时，请稍后重试"))
+                        if request.call.op == Op::PolicyCreate {
+                            Ok(unknown_policy_result(&request.call.body["request_uuid"]))
+                        } else {
+                            Ok(tool_error("timeout", "Quartz 核心请求超时，请稍后重试"))
+                        }
                     }
                 };
             let _ = request.reply.send(result);
@@ -208,17 +236,20 @@ impl Worker {
             }
             match self.request(call).await {
                 Ok(result) => return Ok(result),
-                Err(Failure::Arguments(error)) => return Err(error),
-                Err(Failure::WriteDisabled) => return Self::failure(Failure::WriteDisabled),
-                Err(Failure::WriteLimit) => return Self::failure(Failure::WriteLimit),
-                Err(Failure::Conflict) => return Self::failure(Failure::Conflict),
-                Err(Failure::ValidationFailed) => return Self::failure(Failure::ValidationFailed),
-                Err(Failure::BadRequest) => return Self::failure(Failure::BadRequest),
+                Err(Failure::Request) if call.op == Op::PolicyCreate => {
+                    self.disconnect();
+                    return Ok(unknown_policy_result(&call.body["request_uuid"]));
+                }
                 Err(Failure::Forbidden) if attempt == 0 => {
                     self.disconnect();
                 }
                 Err(error) => {
-                    self.disconnect();
+                    if matches!(
+                        error,
+                        Failure::Request | Failure::Forbidden | Failure::Unavailable
+                    ) {
+                        self.disconnect();
+                    }
                     return Self::failure(error);
                 }
             }
@@ -240,6 +271,18 @@ impl Worker {
                 "write_limit",
                 "本次 MCP 会话写入次数已达上限，请重启会话后再试",
             )),
+            Failure::Busy => Ok(tool_error("busy", "Quartz 核心正忙，请稍后重试")),
+            Failure::SelfregDisabled => Ok(tool_error(
+                "selfreg_disabled",
+                "请先在 Quartz 设置中启用自控功能",
+            )),
+            Failure::RequestConflict => Ok(tool_error(
+                "request_conflict",
+                "该请求 UUID 已用于不同的操作或参数",
+            )),
+            Failure::RequestDeleted => {
+                Ok(tool_error("request_deleted", "该请求对应的历史记录已删除"))
+            }
             Failure::Conflict => Ok(tool_error(
                 "conflict",
                 "目标已存在或版本冲突；新建规则集不能覆盖已有 key",
@@ -312,21 +355,9 @@ impl Worker {
                 "end_utc_ms":last.end_utc_ms,
             });
         }
-        let mut created_policy_id = None;
-        if call.policy_create {
-            let request_uuid = quartz_schema::Uuid::new_v4().map_err(|_| Failure::Request)?;
-            let policy_id = quartz_schema::Uuid::new_v4().map_err(|_| Failure::Request)?;
-            body["request_uuid"] = json!(request_uuid);
-            body["expected_version"] = json!(SELFREG_CREATE_VERSION);
-            body["definition"]["id"] = json!(policy_id);
-            created_policy_id = Some(policy_id);
-        }
-        let mut value = connection.transport.request(call.op, &body).await?;
+        let value = connection.transport.request(call.op, &body).await?;
         if call.write_op {
             self.write_count += 1;
-        }
-        if let Some(policy_id) = created_policy_id {
-            value["object_id"] = json!(policy_id);
         }
         output::project(call, value, privacy)
             .map_err(Failure::Arguments)?
@@ -340,6 +371,7 @@ mod tests {
     use super::*;
     use crate::tools;
     use quartz_protocol::{Envelope, ProtocolError, RequestId, Response, ResponseOutcome};
+    use quartz_schema::selfreg::SELFREG_CREATE_VERSION;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     async fn receive(peer: &mut tokio::io::DuplexStream) -> quartz_protocol::Request {
@@ -715,6 +747,54 @@ mod tests {
                 .contains("write_disabled")
         );
         assert!(worker.pending_connections.is_empty());
+    }
+
+    #[tokio::test]
+    async fn lost_policy_reply_returns_an_id_that_recreates_the_same_request() {
+        let (connection, mut peer) = memory_with_write(McpPrivacy::Aggregate, true);
+        let mut worker = Worker {
+            connection: Some(connection),
+            ..Worker::default()
+        };
+        let mut args = json!({
+            "name":"早睡", "description":"按时休息", "kind":"passive",
+            "evaluation":{"kind":"manual"}
+        });
+        let call = tools::parse("create_policy", args.clone()).expect("create");
+        let lost = tokio::spawn(async move { receive(&mut peer).await.body });
+        let result = worker.execute(&call).await.expect("transport error");
+        let first = lost.await.expect("first request");
+        let data = result.structured_content.expect("error");
+        assert_eq!(data["error"]["code"], "write_outcome_unknown");
+        assert_eq!(data["error"]["request_uuid"], first["request_uuid"]);
+        args["request_uuid"] = data["error"]["request_uuid"].clone();
+        let retry = tools::parse("create_policy", args.clone()).expect("retry");
+        assert_eq!(retry.body, first);
+        assert_eq!(first["request_uuid"], first["definition"]["id"]);
+        let (connection, mut peer) = memory_with_write(McpPrivacy::Aggregate, true);
+        worker.connection = Some(connection);
+        let replay = tokio::spawn(async move {
+            let request = receive(&mut peer).await;
+            assert_eq!(request.body, first);
+            respond(
+                &mut peer,
+                request.id,
+                ResponseOutcome::Ok {
+                    body: json!({
+                        "request_uuid":first["request_uuid"],"event_ids":[1],"state_version":1
+                    }),
+                },
+            )
+            .await;
+        });
+        let result = worker.execute(&retry).await.expect("original receipt");
+        replay.await.expect("retry request");
+        assert_eq!(
+            result.structured_content.expect("success")["summary"]["object_id"],
+            args["request_uuid"]
+        );
+        args["request_uuid"] = json!("invalid");
+        assert!(tools::parse("create_policy", args).is_err());
     }
 
     #[tokio::test(flavor = "current_thread")]

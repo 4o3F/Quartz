@@ -101,6 +101,10 @@ enum CreatePolicyEvaluation {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CreatePolicy {
+    #[schemars(
+        description = "本次创建的唯一 UUID。重试时使用原 UUID 和相同参数。省略时由服务生成。"
+    )]
+    request_uuid: Option<String>,
     name: String,
     description: String,
     kind: CreatePolicyKind,
@@ -304,7 +308,15 @@ pub(super) fn parse(name: &str, args: Value) -> Result<ToolCall, ErrorData> {
                     }
                 }
             };
+            // Use one stable identifier for the request and its new policy across retries.
+            let id = match a.request_uuid {
+                Some(value) => quartz_schema::Uuid::parse_canonical(&value)
+                    .map_err(|_| invalid("request_uuid 必须为小写的标准 UUID"))?,
+                None => quartz_schema::Uuid::new_v4()
+                    .map_err(|_| ErrorData::internal_error("无法生成创建请求 UUID", None))?,
+            };
             let mut definition = json!({
+                "id": id,
                 "version": 1,
                 "name": a.name,
                 "description": a.description,
@@ -316,11 +328,14 @@ pub(super) fn parse(name: &str, args: Value) -> Result<ToolCall, ErrorData> {
             }
             let mut c = ToolCall::new(
                 Op::PolicyCreate,
-                json!({ "definition": definition }),
+                json!({
+                    "request_uuid":id,
+                    "expected_version":quartz_schema::selfreg::SELFREG_CREATE_VERSION,
+                    "definition":definition,
+                }),
                 OutputKind::CreatedPolicy,
             );
             c.write_op = true;
-            c.policy_create = true;
             c.budget = budget(a.byte_budget)?;
             c
         }

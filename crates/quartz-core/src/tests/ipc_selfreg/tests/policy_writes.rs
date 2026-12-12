@@ -151,6 +151,26 @@ async fn preview(
     )
     .await)
 }
+#[test]
+fn policy_creation_reuses_the_receipt_when_request_and_policy_share_an_id() {
+    let mut data = Data::new();
+    let mut create: wire::selfreg::PolicyCreateRequest = serde_json::from_value(json!({
+        "request_uuid": id(42), "expected_version": wire::selfreg::SELFREG_CREATE_VERSION,
+        "definition": definition(42),
+    }))
+    .expect("create request");
+    let first = write(&mut data, WriteRequest::Create(create.clone()), 1000).expect("create");
+    let replay = write(&mut data, WriteRequest::Create(create.clone()), 2000).expect("retry");
+    assert_eq!(replay, first);
+    create.definition.name = "Changed".into();
+    let error = write(&mut data, WriteRequest::Create(create), 3000).expect_err("conflict");
+    assert_eq!(error.kind, quartz_protocol::ErrorKind::RequestConflict);
+    assert_eq!(
+        data.service.snapshot().expect("snapshot").last_event_id as u64,
+        first.state_version.0
+    );
+}
+
 #[tokio::test]
 async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
     let data = Arc::new(Mutex::new(Data::new()));

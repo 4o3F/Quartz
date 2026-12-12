@@ -256,14 +256,13 @@ pub(crate) fn project(
             }))
         }
         OutputKind::CreatedPolicy => {
-            let object_id = value
-                .get("object_id")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .ok_or_else(|| ErrorData::internal_error("核心响应缺少国策 ID", None))?;
             let receipt: SelfregReceipt = read(value)?;
+            if json!(receipt.request_uuid) != call.body["request_uuid"] {
+                return Err(ErrorData::internal_error("核心回执与创建请求不匹配", None));
+            }
             Projection::new(json!({
-                "object_id": object_id,
+                "object_id": receipt.request_uuid,
+                "request_uuid": receipt.request_uuid,
                 "lit": false,
                 "state_version": receipt.state_version,
             }))

@@ -78,7 +78,9 @@ claude mcp add quartz -- "C:\Quartz\quartz-mcp.exe"
 | `list_policies` | `view=library`，可选 `tree`；`limit=20`，上限 100；可选 `after`：对象 UUID | 分页读取国策库或当前逻辑日的国策树。 |
 | `policy_review` | `date` | 读取指定逻辑日的国策复盘结果与未知原因。 |
 | `evaluate_policies` | `date`；`limit=20`，上限 100；可选 `after`：对象 UUID | 只读评估国策，返回建议结果、证据时长与未知原因。 |
-| `create_policy` | `name`、`description`、`kind`、`evaluation`；可选 `strengthenable` | 需开启“允许新建草稿”。在国策库新建未点亮的国策，不自动点亮；自动评估/建议引用已保存的 `policy_check` 规则。 |
+| `create_policy` | `name`、`description`、`kind`、`evaluation`；可选 `strengthenable`、`request_uuid` | 需开启“允许新建草稿”。在国策库新建未点亮的国策，不自动点亮；自动评估/建议引用已保存的 `policy_check` 规则。 |
+
+调用 `create_policy` 时，建议客户端为每次新建生成唯一的小写标准 UUID，作为 `request_uuid` 传入。省略时由服务端生成。该值同时用作国策 ID，成功后在 `summary.request_uuid` 和 `summary.object_id` 中返回。若收到 `write_outcome_unknown`，请使用 `error.request_uuid` 和原参数重试，核心会对已提交的请求返回原回执。用同一 UUID 提交不同内容会返回 `request_conflict`。
 
 `range_summary.dimensions` 可指定 1–3 个不同维度；省略时，`aggregate` 使用分类与应用，`detailed` 追加文档。文档维度、文档句柄、未分类的文档或网站分组，以及 `timeline.detail=raw` 均需 `detailed`。`get_rule_set.format=text` 也仅供 `detailed` 使用，且只支持 `view=own`；读取生效规则请使用 `format=structured`、`view=effective`。
 
