@@ -647,6 +647,65 @@ impl RestoreFixture {
 }
 
 #[test]
+fn restore_rejects_unrelated_and_incomplete_databases_before_replacement() {
+    let fixture = RestoreFixture::new();
+    let original = fs::read(fixture.directory.database()).expect("live database");
+    let input = fixture.backup.with_file_name("unrelated.db");
+    fs::write(&input, []).expect("empty file");
+    for sql in [
+        "",
+        "CREATE TABLE unrelated(id INTEGER)",
+        "CREATE TABLE __diesel_schema_migrations(version TEXT PRIMARY KEY); INSERT INTO __diesel_schema_migrations VALUES ('20261116000000')",
+    ] {
+        if !sql.is_empty() {
+            SqliteConnection::establish(input.to_str().expect("path"))
+                .expect("open input")
+                .batch_execute(sql)
+                .expect("fixture");
+        }
+        assert!(matches!(
+            fixture.directory.restore_backup(&input),
+            Err(RestoreBackupError::InvalidBackup)
+        ));
+        assert!(!fixture.directory.staged_restore().exists());
+        assert!(fs::read(fixture.directory.database()).expect("unchanged") == original);
+    }
+    let mut backup =
+        SqliteConnection::establish(fixture.backup.to_str().expect("path")).expect("open backup");
+    backup
+        .batch_execute("DELETE FROM __diesel_schema_migrations WHERE version='20261123000000'")
+        .expect("gap");
+    drop(backup);
+    assert!(matches!(
+        fixture.directory.restore_backup(&fixture.backup),
+        Err(RestoreBackupError::InvalidBackup)
+    ));
+    assert!(fs::read(fixture.directory.database()).expect("unchanged") == original);
+}
+
+#[test]
+fn restore_accepts_an_older_quartz_schema() {
+    let fixture = RestoreFixture::new();
+    fs::write(
+        &fixture.backup,
+        include_bytes!("../../../../tests/fixtures/db/v1.db"),
+    )
+    .expect("v1");
+    fixture
+        .directory
+        .restore_backup(&fixture.backup)
+        .expect("restore v1");
+    let mut store = Store::open(&fixture.directory).expect("upgrade v1");
+    assert_eq!(
+        schema::capture_runs::table
+            .count()
+            .get_result::<i64>(&mut store.writer)
+            .expect("runs"),
+        2
+    );
+}
+
+#[test]
 fn restore_replaces_not_a_database() {
     let fixture = RestoreFixture::new();
     fs::write(fixture.directory.database(), b"not a database").expect("corrupt file");

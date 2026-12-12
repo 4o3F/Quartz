@@ -604,6 +604,8 @@ pub enum RestoreBackupError {
     Open { source: OpenStoreError },
     #[snafu(display("could not validate or stage backup"))]
     Validate { source: diesel::result::Error },
+    #[snafu(display("backup does not contain a supported Quartz database schema"))]
+    InvalidBackup,
     #[snafu(display("backup failed integrity or foreign key checks"))]
     Corrupt,
     #[snafu(display("database is busy; close other database connections before restoring"))]
@@ -616,22 +618,58 @@ pub enum RestoreBackupError {
     Replace { source: std::io::Error },
 }
 
-impl DataDirectory {
-    /// Restores a consistent staged copy; the caller holds the data-directory lock.
-    pub fn restore_backup(&self, file: &Path) -> Result<(), RestoreBackupError> {
-        let mut backup = ReadOnlyStore::connect(file).context(OpenSnafu)?;
-        let source = ApplyMigrationError::from_result(Migrations.migrations())
+impl ReadOnlyStore {
+    fn validate_backup(&mut self) -> Result<(), RestoreBackupError> {
+        let mut source = ApplyMigrationError::from_result(Migrations.migrations())
             .context(LoadMigrationsSnafu)
             .context(OpenSnafu)?;
-        ConnectionSql::new(&mut backup.connection)
+        source.sort_by(|a, b| a.name().version().cmp(&b.name().version()));
+        let applied = ConnectionSql::new(&mut self.connection)
             .inspect(&source)
             .context(OpenSnafu)?;
         snafu::ensure!(
-            ConnectionSql::new(&mut backup.connection)
+            !applied.is_empty()
+                && source
+                    .iter()
+                    .take(applied.len())
+                    .map(|migration| migration.name().version().to_string())
+                    .eq(applied.iter().cloned()),
+            InvalidBackupSnafu
+        );
+        // Rebuild just the recorded schema so older backups are checked against their own version.
+        let mut expected = SqliteConnection::establish(":memory:")
+            .context(ConnectSnafu)
+            .context(OpenSnafu)?;
+        ApplyMigrationError::from_result(expected.applied_migrations())
+            .context(LoadMigrationsSnafu)
+            .context(OpenSnafu)?;
+        for migration in source.iter().take(applied.len()) {
+            ApplyMigrationError::from_result(expected.run_migration(migration.as_ref()))
+                .context(LoadMigrationsSnafu)
+                .context(OpenSnafu)?;
+        }
+        let required = ConnectionSql::new(&mut expected)
+            .table_columns()
+            .context(ValidateSnafu)?;
+        let actual = ConnectionSql::new(&mut self.connection)
+            .table_columns()
+            .context(ValidateSnafu)?;
+        snafu::ensure!(required.is_subset(&actual), InvalidBackupSnafu);
+        snafu::ensure!(
+            ConnectionSql::new(&mut self.connection)
                 .is_healthy()
                 .context(ValidateSnafu)?,
             CorruptSnafu
         );
+        Ok(())
+    }
+}
+
+impl DataDirectory {
+    /// Restores a consistent staged copy; the caller holds the data-directory lock.
+    pub fn restore_backup(&self, file: &Path) -> Result<(), RestoreBackupError> {
+        let mut backup = ReadOnlyStore::connect(file).context(OpenSnafu)?;
+        backup.validate_backup()?;
         let staged = self.staged_restore();
         // A previous interrupted attempt can only leave this staged file, never a partial live DB.
         if staged.exists() {

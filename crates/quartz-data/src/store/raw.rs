@@ -83,6 +83,28 @@ impl<'connection> ConnectionSql<'connection> {
             .load::<TextValue>(self.connection)
             .map(|rows| rows.into_iter().map(|row| row.value).collect())
     }
+    pub(super) fn table_columns(
+        &mut self,
+    ) -> QueryResult<std::collections::BTreeSet<(String, String)>> {
+        #[derive(QueryableByName)]
+        struct Column {
+            #[diesel(sql_type = Text)]
+            table_name: String,
+            #[diesel(sql_type = Text)]
+            column_name: String,
+        }
+        diesel::sql_query(
+            "SELECT t.name AS table_name, c.name AS column_name
+             FROM sqlite_schema t JOIN pragma_table_info(t.name) c
+             WHERE t.type = 'table'",
+        )
+        .load::<Column>(self.connection)
+        .map(|rows| {
+            rows.into_iter()
+                .map(|row| (row.table_name, row.column_name))
+                .collect()
+        })
+    }
     pub(super) fn backup(&mut self, path: &str) -> QueryResult<()> {
         diesel::sql_query(BACKUP)
             .bind::<Text, _>(path)
