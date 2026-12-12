@@ -63,6 +63,8 @@ pub(crate) async fn run_host_bridge<T, W>(
     let mut id_map = RequestIdMap::default();
     loop {
         tokio::select! {
+            // Closing the native port makes the extension reconnect with its latest full state.
+            () = id_map.wait_for_timeout() => break,
             inbound = stdin_rx.recv() => {
                 match inbound {
                     None => break,
@@ -298,6 +300,43 @@ mod tests {
                 body: serde_json::json!({ "accepted": true }),
             }
         );
+    }
+
+    #[tokio::test]
+    async fn bridge_exits_when_a_state_response_never_arrives() {
+        let (stream, mut peer) = tokio::io::duplex(8192);
+        let (tx, rx) = mpsc::channel(STDIN_CHANNEL_CAPACITY);
+        let hello = parse_browser_hello(&serde_json::to_vec(&serde_json::json!({
+            "t":"req","id":1,"op":BROWSER_HELLO_OP,
+            "body":{"profile_instance_id":TEST_UUID,"browser":"chrome","proto":{"min":1,"max":1}}
+        })).expect("hello")).expect("parse hello");
+        let task = tokio::spawn(async move {
+            let mut output = Vec::new();
+            run_host_bridge(hello, AsyncCoreClient::new(stream), rx, &mut output).await;
+            output
+        });
+        let Envelope::Request(request) = read_core_envelope(&mut peer).await else {
+            panic!("hello")
+        };
+        write_core_envelope(
+            &mut peer,
+            &Envelope::Response(Response {
+                id: Some(request.id),
+                outcome: ResponseOutcome::Ok {
+                    body: serde_json::json!({}),
+                },
+            }),
+        )
+        .await;
+        tx.send(Ok(br#"{"t":"req","id":2,"op":"browser.state","body":{"focused":false,"window":null,"tab":null}}"#.to_vec())).await.expect("send state");
+        assert!(
+            matches!(read_core_envelope(&mut peer).await, Envelope::Request(r) if r.op == Op::BrowserState)
+        );
+        let output = tokio::time::timeout(RESPONSE_TIMEOUT * 2, task)
+            .await
+            .expect("state deadline")
+            .expect("bridge");
+        assert_eq!(parse_stdout_envelopes(&output).len(), 1);
     }
 
     #[tokio::test]

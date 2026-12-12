@@ -251,7 +251,7 @@ pub(crate) enum RemapIdError {
 #[cfg(any(windows, test))]
 #[derive(Debug, Default)]
 pub(crate) struct RequestIdMap {
-    core_to_ext: BTreeMap<RequestId, RequestId>,
+    core_to_ext: BTreeMap<RequestId, (RequestId, tokio::time::Instant)>,
 }
 
 #[cfg(any(windows, test))]
@@ -268,6 +268,14 @@ impl RequestIdMap {
     #[must_use]
     pub(crate) fn is_empty(&self) -> bool {
         self.core_to_ext.is_empty()
+    }
+
+    pub(crate) async fn wait_for_timeout(&self) {
+        let deadline = self.core_to_ext.values().map(|(_, sent)| *sent).min();
+        match deadline {
+            Some(sent) => tokio::time::sleep_until(sent + quartz_pipe::RESPONSE_TIMEOUT).await,
+            None => std::future::pending().await,
+        }
     }
 
     /// Whether the map has reached [`MAX_IN_FLIGHT_REQUESTS`].
@@ -291,7 +299,8 @@ impl RequestIdMap {
         if self.core_to_ext.contains_key(&core_id) {
             return Err(RemapIdError::DuplicateCoreId { core_id });
         }
-        self.core_to_ext.insert(core_id, ext_id);
+        self.core_to_ext
+            .insert(core_id, (ext_id, tokio::time::Instant::now()));
         Ok(())
     }
 
@@ -304,7 +313,7 @@ impl RequestIdMap {
         let Some(core_id) = response.id else {
             return Some(response);
         };
-        let ext_id = self.core_to_ext.remove(&core_id)?;
+        let (ext_id, _) = self.core_to_ext.remove(&core_id)?;
         Some(Response {
             id: Some(ext_id),
             outcome: response.outcome,
