@@ -263,6 +263,8 @@ preset = "title_hidden"            # 与下面三项二选一
 | `active_time` | `edge`、`comparison`、`time` | `edge` 为 `first` 或 `last`，`comparison` 为 `before` 或 `after`；时间为 `HH:MM`；可省略 `when` |
 | `continuous_limit` | `max_duration_ms`；可选 `start`、`end`、`max_gap_ms` | 单个连续命中活跃块的最长时长上限（非负整数毫秒，能表示为有符号 64 位整数）；`start`/`end` 须成对出现且起止不同（可跨午夜），省略时评估整个逻辑日；`max_gap_ms` 为块内允许的最大间隔毫秒数（默认 0，不计入块时长）；可省略 `when` |
 
+对于允许省略 `when` 的检查，省略时会计入所有活跃片段，`match` 的取值不影响结果。
+
 例如 `predicate = { kind = "duration_limit", start = "09:00", end = "17:00", max_duration_ms = 1800000 }` 表示该窗口内命中条件的活跃时长最多 30 分钟。`anchor_absence` 表示锚点后指定分钟内不出现命中活动，`first_active` 使用逻辑日内第一次活跃作为锚点，未支持或缺失的锚点返回无法判断；`active_time` 比较当天首次或末次命中条件的活跃时刻，`before` / `after` 使用严格比较，恰等于边界时不满足；`continuous_limit` 检查最长单次连续命中活跃块不超过 `max_duration_ms`（如 `{ kind = "continuous_limit", max_duration_ms = 1800000, max_gap_ms = 120000 }` 表示允许最多 2 分钟短暂切换，单次连续命中不超过 30 分钟），证据时长报告最长连续块时长。
 
 规则引擎负责校验、规范化和编译活动条件，并保留谓词规格。每日满足、未满足或未知的查询求值由 Q1–Q3 实现；普通条件匹配结果保持待查询状态，不生成国策结算或熄灭动作。

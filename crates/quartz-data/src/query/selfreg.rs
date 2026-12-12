@@ -216,7 +216,9 @@ fn compile(
         return Ok(None);
     };
     let RuleBody::PolicyCheck {
-        predicate, mode, ..
+        predicate,
+        mode,
+        when,
     } = &entry.rule.body
     else {
         return Ok(None);
@@ -225,7 +227,12 @@ fn compile(
         .validate()
         .map_err(|_| RunQueryError::InvalidRuleEntry)?;
     let predicate = predicate.clone();
-    let mode = *mode;
+    // An omitted filter selects every active segment, including with match = "any".
+    let mode = if when.is_empty() {
+        MatchMode::All
+    } else {
+        *mode
+    };
     let compiled = EffectiveRules {
         kind: RuleKind::PolicyCheck,
         rules: vec![entry],

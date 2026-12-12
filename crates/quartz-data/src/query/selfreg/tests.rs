@@ -683,6 +683,25 @@ fn website_policy_missing_web_remains_unknown() {
 }
 
 #[test]
+fn omitted_conditions_select_all_activity_in_both_match_modes() {
+    let day = day(0);
+    for predicate in [
+        "{kind='continuous_limit',max_duration_ms=0}",
+        "{kind='active_time',edge='first',comparison='after',time='09:00'}",
+    ] {
+        for mode in ["all", "any"] {
+            let result = evaluate(
+                &day,
+                covered(&day, day.range.start, day.range.start + 60_000),
+                snapshot(predicate, &format!("match='{mode}'")),
+            );
+            assert_eq!(result.evidence.duration_ms, 60_000);
+            assert_eq!(result.result, SettlementResult::Unsatisfied);
+        }
+    }
+}
+
+#[test]
 fn continuous_limit_tracks_longest_run_and_respects_max_gap_and_window() {
     let day = day(0);
     let s = day.range.start;
