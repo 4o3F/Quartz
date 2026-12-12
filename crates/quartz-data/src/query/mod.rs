@@ -1025,10 +1025,13 @@ impl QueryJob {
                 const MAX_COMPACTION_ROUNDS: usize = 12;
                 const MAX_COMPACTION_BUCKET_MS: u64 = 3_600_000;
 
-                let mut segments = projection.into_segments();
-                let mut truncated = false;
-
-                if segments.len() <= TIMELINE_MAX_SEGMENTS {
+                let mut response = QueryTimelineResponse {
+                    reference_range: Some(self.reference_range()),
+                    segments: projection.into_segments(),
+                    versions: self.versions.clone(),
+                    truncated: false,
+                };
+                let attach_references = |response: &mut QueryTimelineResponse| {
                     let mut references = documents::PageDocumentReferences::new(
                         quartz_schema::query::ReferenceRange {
                             start_utc_ms: self.range.start,
@@ -1036,20 +1039,19 @@ impl QueryJob {
                         },
                         &self.versions,
                     );
-                    for segment in &mut segments {
-                        references.attach(segment)?;
-                    }
+                    response
+                        .segments
+                        .iter_mut()
+                        .try_for_each(|segment| references.attach(segment))
+                };
+                // Delay encoding oversized pages until we know which segments will be retained.
+                let over_limit = response.segments.len() > TIMELINE_MAX_SEGMENTS;
+                if !over_limit {
+                    attach_references(&mut response)?;
                 }
 
-                let mut response = QueryTimelineResponse {
-                    reference_range: Some(self.reference_range()),
-                    segments,
-                    versions: self.versions.clone(),
-                    truncated,
-                };
-
                 let needs_compaction = request.detail != quartz_schema::query::TimelineDetail::Raw
-                    && (response.segments.len() > TIMELINE_MAX_SEGMENTS
+                    && (over_limit
                         || JsonBytes::measure(&response)? > self.limits.max_response_bytes);
 
                 if needs_compaction {
@@ -1075,9 +1077,11 @@ impl QueryJob {
 
                 if response.segments.len() > TIMELINE_MAX_SEGMENTS {
                     response.segments.truncate(TIMELINE_MAX_SEGMENTS);
-                    truncated = true;
+                    response.truncated = true;
                 }
-                response.truncated = truncated;
+                if over_limit {
+                    attach_references(&mut response)?;
+                }
                 QueryResponse::Timeline(response)
             }
         })

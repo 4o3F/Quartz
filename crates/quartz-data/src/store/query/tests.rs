@@ -157,6 +157,27 @@ fn day_and_timeline_match_pipeline_and_enforce_caps_with_truncated_flag() {
     );
 }
 #[test]
+fn raw_timeline_keeps_document_references_when_the_segment_cap_is_exceeded() {
+    let mut fixture = QueryFixture::new(quartz_schema::query::TIMELINE_MAX_SEGMENTS as i64);
+    let QueryResponse::Timeline(page) = fixture.run(fixture.request_timeline()).expect("timeline")
+    else {
+        panic!("timeline response")
+    };
+    assert!(page.truncated);
+    assert!(page.segments.iter().any(|s| s.document_ref.is_some()));
+    for segment in &page.segments {
+        assert_eq!(
+            segment.document_ref.is_some(),
+            segment
+                .extraction
+                .as_ref()
+                .and_then(|value| value.document.as_ref())
+                .is_some()
+        );
+    }
+}
+
+#[test]
 fn query_holds_one_snapshot_while_writer_commits_and_next_query_sees_change() {
     let count = i64::try_from(READ_BATCH_ROWS + 10).expect("fixture count");
     let mut fixture = QueryFixture::new(count);
