@@ -64,7 +64,7 @@ quartz-pipe = { path = "crates/quartz-pipe" }
 quartz-ui = { path = "crates/quartz-ui" }
 raw-window-handle = { version = "0.6.2", default-features = false, features = ["std"] }
 rust-i18n = { version = "4.2.4", default-features = false }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 snafu = { version = "0.9.2", default-features = false, features = ["std", "rust_1_81"] }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
